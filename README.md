@@ -44,7 +44,7 @@ Screenshots are not included yet — they will be added after on-device testing 
 
 ### From GitHub Releases
 
-Download the latest `OpenDial-<version>.apk` from the [Releases](../../releases) page and sideload it. The release APK is signed with a test key so it installs directly; if you plan to distribute your own builds, sign them with your own keystore.
+Download the latest `OpenDial-<version>.apk` from the [Releases page](https://github.com/Danish797035/opendial/releases) and sideload it. The release APK is signed with a test key so it installs directly; if you plan to distribute your own builds, sign them with your own keystore.
 
 ### Build from source
 
