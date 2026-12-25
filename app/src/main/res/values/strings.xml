@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">OpenDial</string>
+    <string name="notification_channel_calls">Calls</string>
+    <string name="notification_channel_calls_desc">Incoming and ongoing call controls</string>
+</resources>

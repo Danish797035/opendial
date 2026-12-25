@@ -1,0 +1,22 @@
+package com.danish.opendial.call
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+
+class CallActionReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            ACTION_ANSWER -> InCallManager.answer()
+            ACTION_DECLINE -> InCallManager.reject()
+            ACTION_HANGUP -> InCallManager.hangup()
+        }
+    }
+
+    companion object {
+        const val ACTION_ANSWER = "com.danish.opendial.action.ANSWER_CALL"
+        const val ACTION_DECLINE = "com.danish.opendial.action.DECLINE_CALL"
+        const val ACTION_HANGUP = "com.danish.opendial.action.HANGUP_CALL"
+    }
+}

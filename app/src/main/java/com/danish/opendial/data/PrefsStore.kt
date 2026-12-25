@@ -1,0 +1,99 @@
+package com.danish.opendial.data
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+class PrefsStore(context: Context) {
+
+    private val prefs = context.applicationContext
+        .getSharedPreferences("opendial_prefs", Context.MODE_PRIVATE)
+
+    fun getFavourites(): List<Favourite> {
+        val raw = prefs.getString(KEY_FAVOURITES, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val o = array.optJSONObject(i) ?: continue
+                    val number = o.optString("number").trim()
+                    if (number.isEmpty()) continue
+                    add(
+                        Favourite(
+                            contactId = o.optLong("contactId", -1L),
+                            name = o.optString("name").trim().ifEmpty { number },
+                            number = number
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveFavourites(favourites: List<Favourite>) {
+        val array = JSONArray()
+        favourites.forEach {
+            array.put(
+                JSONObject()
+                    .put("contactId", it.contactId)
+                    .put("name", it.name)
+                    .put("number", it.number)
+            )
+        }
+        prefs.edit().putString(KEY_FAVOURITES, array.toString()).apply()
+    }
+
+    fun getSpeedDialNumbers(): Map<Int, String> {
+        val raw = prefs.getString(KEY_SPEED_DIAL, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            buildMap {
+                for (key in 2..9) {
+                    val number = obj.optString(key.toString()).trim()
+                    if (number.isNotEmpty()) put(key, number)
+                }
+            }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun saveSpeedDialNumbers(map: Map<Int, String>) {
+        val obj = JSONObject()
+        map.forEach { (key, number) -> if (key in 2..9 && number.isNotBlank()) obj.put(key.toString(), number) }
+        prefs.edit().putString(KEY_SPEED_DIAL, obj.toString()).apply()
+    }
+
+    var themeMode: String
+        get() = prefs.getString(KEY_THEME, "system") ?: "system"
+        set(value) {
+            prefs.edit().putString(KEY_THEME, value).apply()
+        }
+
+    fun getBackground(): BackgroundConfig {
+        val type = BackgroundType.fromKey(prefs.getString(KEY_BG_TYPE, null))
+        val path = prefs.getString(KEY_BG_PATH, null)
+        return if (type != BackgroundType.NONE && !path.isNullOrBlank()) {
+            BackgroundConfig(type, path)
+        } else {
+            BackgroundConfig()
+        }
+    }
+
+    fun saveBackground(config: BackgroundConfig) {
+        prefs.edit()
+            .putString(KEY_BG_TYPE, config.type.name)
+            .putString(KEY_BG_PATH, config.path)
+            .apply()
+    }
+
+    companion object {
+        private const val KEY_FAVOURITES = "favourites_json"
+        private const val KEY_SPEED_DIAL = "speed_dial_json"
+        private const val KEY_THEME = "theme_mode"
+        private const val KEY_BG_TYPE = "bg_type"
+        private const val KEY_BG_PATH = "bg_path"
+    }
+}
