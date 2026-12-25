@@ -6,6 +6,7 @@ OpenDial is a free, open-source, offline Android phone dialer built from scratch
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-3DDC84.svg)](#)
+[![Android CI](https://github.com/Danish797035/opendial/actions/workflows/android.yml/badge.svg)](https://github.com/Danish797035/opendial/actions/workflows/android.yml)
 
 ---
 
