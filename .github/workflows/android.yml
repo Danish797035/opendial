@@ -23,11 +23,12 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK platform
-        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "platform-tools"
+      # GitHub-hosted ubuntu runners ship the Android SDK and sdkmanager preinstalled
+      # (ANDROID_HOME is already set), so only the required packages are added here.
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-37.0" "build-tools;36.0.0" "platform-tools"
 
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon --console=plain
