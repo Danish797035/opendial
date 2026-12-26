@@ -14,6 +14,13 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 
 ## What's new
 
+### v2.1.2 (fresh dial pad)
+
+- **Redesigned dial pad** — circular 72 dp keys with 29 sp digits and spaced 11 sp letters, subtle tonal sheet, no divider lines and no long instruction paragraph.
+- **Subtle colour accents** — voicemail icon on 1, `+` on 0 and the `*` / `#` keys use the pink accent; all other digits stay clean and neutral.
+- **Livelier but calmer** — keys shrink slightly on press with ripple + keyboard tap haptic, typed numbers show at 32 sp with a soft "Enter a number" placeholder when empty, and the call button is a round green button with a shadow that only lights up once a number is entered.
+- v2.1.1 fixes included: search bar and all top bars respect the status-bar inset, polished search pill, cleaner Recents buttons.
+
 ### v2.1.1 (search bar & layout fixes)
 
 - **Search bar no longer hides under the status bar.** The home search pill and every inner screen's top bar now respect the system status-bar inset.
@@ -253,7 +260,7 @@ Exports are plain UTF-8 JSON written wherever you choose via the system file pic
 
 ---
 
-## Known limitations (v2.1.1)
+## Known limitations (v2.1.2)
 
 - **No on-device runtime testing yet.** This release was verified by a successful debug + release build, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs is still pending. Bug reports with device/Android version are very welcome.
 - Several switches added for settings parity are saved as preferences but do not yet change call behaviour: Swipe to call or text, Flash alerts, Flip to silence, Contact image as background, Disable proximity sensor during calls and Callback SIM check. Call Bubble and Quick responses show an explanation instead of a toggle.

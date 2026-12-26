@@ -5,13 +5,19 @@ import android.app.TimePickerDialog
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.provider.CallLog
+import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,13 +74,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -1558,11 +1567,25 @@ fun DialpadSheet(
     }
 
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val textPrimary = if (dark) Color.White else Color.Black
-    val keyColor = if (dark) DialpadDark else DialpadLight
-    val callBg = if (dark) Color(0xFF93E484) else CallButtonGreen
-    val callFg = if (dark) Color(0xFF1C1C1C) else Color.White
-    val dividerColor = if (dark) Color(0xFF3E3E3E) else Color(0xFFDDDDDD)
+    val sheetBg = if (dark) Color(0xFF151315) else Color(0xFFFFFFFF)
+    val keyBg = if (dark) Color(0xFF262326) else Color(0xFFF3F2F6)
+    val digitColor = if (dark) Color(0xFFF3EEF1) else Color(0xFF1B161C)
+    val letterColor = digitColor.copy(alpha = 0.60f)
+    val accent = MaterialTheme.colorScheme.primary
+    val callEnabled = draft.isNotBlank()
+    val callBg by animateColorAsState(
+        targetValue = when {
+            callEnabled && dark -> Color(0xFF93E484)
+            callEnabled -> CallButtonGreen
+            else -> keyBg
+        },
+        label = "callButtonColor"
+    )
+    val callFg = when {
+        callEnabled && dark -> Color(0xFF12240E)
+        callEnabled -> Color.White
+        else -> letterColor.copy(alpha = 0.55f)
+    }
     val operatorName = if (!vm.uiPrefs.showOperator) "" else remember(dark) {
         try {
             val tm = context.getSystemService(android.telephony.TelephonyManager::class.java)
@@ -1575,34 +1598,29 @@ fun DialpadSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = sheetBg
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(bottom = 10.dp),
+                .padding(bottom = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(0.4.dp)
-                    .background(dividerColor)
-            )
+            // ---- Number display row -------------------------------------
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp),
+                    .padding(start = 10.dp, end = 10.dp, top = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(modifier = Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     if (draft.isNotEmpty()) {
                         IconButton(onClick = { PhoneUtils.addToContacts(context, draft) }) {
                             Icon(
                                 painterResource(R.drawable.ic_person_add),
                                 contentDescription = "Add to contacts",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = accent,
                                 modifier = Modifier.size(24.dp)
                             )
                         }
@@ -1611,15 +1629,23 @@ fun DialpadSheet(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(56.dp),
+                        .height(62.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (draft.isNotEmpty()) {
+                    if (draft.isEmpty()) {
+                        Text(
+                            "Enter a number",
+                            fontSize = 20.sp,
+                            color = digitColor.copy(alpha = 0.32f)
+                        )
+                    } else {
                         Text(
                             text = draft,
-                            fontSize = 25.sp,
+                            fontSize = 32.sp,
+                            lineHeight = 36.sp,
                             fontWeight = FontWeight.Medium,
-                            color = textPrimary,
+                            letterSpacing = 0.5.sp,
+                            color = digitColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1628,41 +1654,35 @@ fun DialpadSheet(
                 IconButton(
                     onClick = { if (draft.isNotEmpty()) vm.dialDraft = draft.dropLast(1) },
                     enabled = draft.isNotEmpty(),
-                    modifier = Modifier.padding(end = 6.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         painterResource(R.drawable.ic_round_backspace_24),
                         contentDescription = "Delete digit",
-                        tint = if (draft.isNotEmpty()) textPrimary else textPrimary.copy(alpha = 0.3f),
+                        tint = if (draft.isNotEmpty()) digitColor else digitColor.copy(alpha = 0.28f),
                         modifier = Modifier.size(24.dp)
                     )
                 }
             }
             if (matched != null) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ContactAvatar(matched.name, matched.number, matched.contactId, 28.dp)
+                    ContactAvatar(matched.name, matched.number, matched.contactId, 24.dp)
                     Spacer(Modifier.width(8.dp))
                     Text(
                         matched.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(0.4.dp)
-                    .background(dividerColor)
-            )
 
+            // ---- Keys ---------------------------------------------------
             val keys = listOf(
                 Triple("1", "", "voicemail"),
                 Triple("2", "ABC", ""),
@@ -1673,123 +1693,175 @@ fun DialpadSheet(
                 Triple("7", "PQRS", ""),
                 Triple("8", "TUV", ""),
                 Triple("9", "WXYZ", ""),
-                Triple("*", "", ""),
-                Triple("0", "+", ""),
-                Triple("#", "", "")
+                Triple("*", "", "accent"),
+                Triple("0", "", "plus"),
+                Triple("#", "", "accent")
             )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 6.dp, end = 6.dp, top = 10.dp, bottom = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 keys.chunked(3).forEach { rowKeys ->
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 26.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        rowKeys.forEach { (digit, letters, extra) ->
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(64.dp)
-                                    .clip(RoundedCornerShape(28.dp))
-                                    .background(keyColor)
-                                    .combinedClickable(
-                                        onClick = { press(digit) },
-                                        onLongClick = {
-                                            when (digit) {
-                                                "0" -> press("+")
-                                                "1" -> dialVoicemail()
-                                                in "2".."9" -> {
-                                                    val fav = vm.speedDial[digit.toInt()]
-                                                    if (fav != null) {
-                                                        PhoneUtils.call(context, fav.number)
-                                                        onDismiss()
-                                                    } else {
-                                                        Toast.makeText(
-                                                            context,
-                                                            "No speed dial set on $digit. Long-press 2–9 on the keypad dials a favourite.",
-                                                            Toast.LENGTH_SHORT
-                                                        ).show()
-                                                    }
-                                                }
+                        rowKeys.forEach { (digit, letters, badge) ->
+                            DialpadKey(
+                                digit = digit,
+                                letters = letters,
+                                badge = badge,
+                                digitColor = digitColor,
+                                letterColor = letterColor,
+                                accentColor = accent,
+                                keyColor = keyBg,
+                                onClick = { press(digit) },
+                                onLongClick = {
+                                    when (digit) {
+                                        "0" -> press("+")
+                                        "1" -> dialVoicemail()
+                                        in "2".."9" -> {
+                                            val fav = vm.speedDial[digit.toInt()]
+                                            if (fav != null) {
+                                                PhoneUtils.call(context, fav.number)
+                                                onDismiss()
+                                            } else {
+                                                Toast.makeText(
+                                                    context,
+                                                    "No speed dial set on $digit. Long-press 2–9 on the keypad dials a favourite.",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
                                             }
                                         }
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        digit,
-                                        fontSize = 30.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = textPrimary
-                                    )
-                                    when {
-                                        extra == "voicemail" -> Icon(
-                                            painterResource(R.drawable.voicemail_24dp),
-                                            contentDescription = "Voicemail",
-                                            tint = Color(0xFF808080),
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        letters.isNotEmpty() -> Text(
-                                            letters,
-                                            fontSize = 12.sp,
-                                            color = textPrimary.copy(alpha = 0.8f),
-                                            letterSpacing = 0.5.sp
-                                        )
                                     }
                                 }
-                            }
+                            )
                         }
                     }
                 }
             }
-            Button(
-                onClick = {
-                    val number = draft.trim()
-                    if (number.isNotEmpty()) {
-                        PhoneUtils.call(context, number)
-                        vm.dialDraft = ""
-                        onDismiss()
-                    }
-                },
-                enabled = draft.isNotBlank(),
-                shape = RoundedCornerShape(28.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = callBg,
-                    contentColor = callFg,
-                    disabledContainerColor = callBg.copy(alpha = 0.4f),
-                    disabledContentColor = callFg.copy(alpha = 0.6f)
-                ),
-                contentPadding = PaddingValues(horizontal = 25.dp, vertical = 17.dp),
-                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-                modifier = Modifier.padding(top = 6.dp)
+
+            // ---- Call button -------------------------------------------
+            Box(
+                modifier = Modifier
+                    .padding(top = 14.dp)
+                    .size(68.dp)
+                    .shadow(if (callEnabled) 8.dp else 0.dp, CircleShape, clip = false)
+                    .clip(CircleShape)
+                    .background(callBg)
+                    .clickable(enabled = callEnabled) {
+                        val number = draft.trim()
+                        if (number.isNotEmpty()) {
+                            PhoneUtils.call(context, number)
+                            vm.dialDraft = ""
+                            onDismiss()
+                        }
+                    },
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     painterResource(R.drawable.ic_call),
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp)
+                    contentDescription = "Call",
+                    tint = callFg,
+                    modifier = Modifier.size(28.dp)
                 )
-                Spacer(Modifier.width(8.dp))
-                Text("Call", fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
             if (operatorName.isNotBlank()) {
                 Text(
                     operatorName,
                     fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = letterColor,
                     modifier = Modifier.padding(top = 8.dp)
                 )
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DialpadKey(
+    digit: String,
+    letters: String,
+    badge: String,
+    digitColor: Color,
+    letterColor: Color,
+    accentColor: Color,
+    keyColor: Color,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.9f else 1f,
+        label = "dialpadKeyScale"
+    )
+    val view = LocalView.current
+    val isAccentDigit = badge == "accent"
+    Box(
+        modifier = Modifier
+            .size(72.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(keyColor)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    onClick()
+                },
+                onLongClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    onLongClick()
+                }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
             Text(
-                "Long-press 0 for + · Long-press 1 for voicemail · Long-press 2–9 for speed dial",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)
+                text = digit,
+                fontSize = 29.sp,
+                lineHeight = 31.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (isAccentDigit) accentColor else digitColor
             )
+            when (badge) {
+                "voicemail" -> Icon(
+                    painterResource(R.drawable.voicemail_24dp),
+                    contentDescription = "Voicemail",
+                    tint = accentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+                "plus" -> Text(
+                    text = "+",
+                    fontSize = 14.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor
+                )
+                "accent" -> Unit
+                else -> Text(
+                    text = letters,
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    letterSpacing = 1.sp,
+                    color = letterColor
+                )
+            }
         }
     }
 }
