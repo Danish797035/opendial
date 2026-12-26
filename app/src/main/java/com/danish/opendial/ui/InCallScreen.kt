@@ -791,11 +791,8 @@ private fun IncomingCallControls(
 }
 
 /** Picks the gesture actually shown on screen: explicit gestures win; "style" follows the answering style. */
-private fun resolveAnswerGesture(gesture: String, style: String): String {
-    val explicit = setOf("buttons", "swipe_up", "swipe_right", "swipe_left", "swipe_any", "swipe_up_only")
-    if (gesture in explicit) return gesture
-    return if (style == "swipe_up" || style == "glide" || style == "simple_you") "swipe_up" else "buttons"
-}
+private fun resolveAnswerGesture(gesture: String, style: String): String =
+    com.danish.opendial.util.AnswerGestureResolve.resolve(gesture, style)
 
 @Composable
 private fun AnswerButtonsByStyle(

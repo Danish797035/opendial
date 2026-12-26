@@ -1,6 +1,6 @@
 # OpenDial
 
-OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.x was a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (Recents-first bottom navigation, search-first header, customization drawer) — with every feature **free and unlocked**. **v2.1.11** adds the reference-style **Dock dial pad** (rounded panel with number row, red backspace, borderless keys and a green circular call button in a bottom notch), **drag-to-position** on the dial pad, a **Settings search bar**, all dial pad controls consolidated under **Settings › Dial pad**, and a **Pixel** digit font (Silkscreen, OFL-1.1) — on top of v2.1.10's JVM unit tests and CI test job, v2.1.9's vertical position control, v2.1.8's larger preview, preset pulse, 6 digit fonts, number-card/suggestion switches and repository tooling, v2.1.6's blue-white app refresh and v2.1.4–v2.1.5's redesigned call screen and fully customizable pad.
+OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.x was a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (Recents-first bottom navigation, search-first header, customization drawer) — with every feature **free and unlocked**. **v2.1.12** adds a **transparent Dial Pad over Home** (Recents / Contacts show through behind the pad), **drag-from-the-top resize** on the dial pad (Dock and Classic), and **live previews on every customization screen** — on top of v2.1.11's Dock dial pad, drag-to-position, Settings search, consolidated Dial pad settings and Pixel font, v2.1.10's JVM unit tests and CI test job, v2.1.6's blue-white app refresh and v2.1.4–v2.1.5's redesigned call screen and fully customizable pad.
 
 No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking — and **no `INTERNET` permission** at all.
 
@@ -13,6 +13,27 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 ---
 
 ## What's new
+
+### v2.1.12 (transparent dial pad over Home, drag-to-resize & live previews everywhere)
+
+- **Transparent dial pad over Home** — opening the Dial Pad (Dock or Classic) now draws it over the Home screen instead of an opaque gradient page, so your Recents / Contacts list stays visible behind the pad. Only the dial pad itself (floating header pill, Dock panel, Classic keys, number card and action bar) is opaque; the page between and around it is transparent. Home's top bar and bottom navigation stay hidden while the pad is open so nothing clashes, taps on transparent areas are blocked from reaching Home, and Back returns to Home as before.
+- **Drag the top edge to resize the dial pad** — a wide handle at the top of the Dock panel (and the top of the Classic pad block) now resizes the pad directly on the Dial pad screen: drag **up to grow**, drag **down to shrink**. Key size changes from 44 to 92 dp (30 % of the drag distance in dp), and digit / letter sizes scale proportionally inside their supported ranges. A `Size N dp` badge follows the drag; the three values are saved once on release to `dialPadKeySize`, `dialPadDigitSize` and `dialPadLetterSize`. Dragging the rest of the pad still moves it vertically (`Position N%`), and the resize gesture is pure maths in `util/DialPadResize.kt` (covered by JVM tests).
+- **Live previews on every customization screen** — every settings and customization screen now shows a live preview that reacts immediately while you change controls:
+  - **Dial pad settings & on-pad Customize sheet** — the preview is now pinned under the top bar so it stays visible while sliders move, and it reads the in-progress slider values (size, spacing, padding, corner, vertical position) instead of only saved values. The Dock preview now also shows the operator row, suggestion row, letters and voicemail icon, and respects vertical position, background preset, font and key style.
+  - **Customize call screen** — sticky call-screen preview applies your real background blur and tint live, with a crisp sample incoming-call overlay on top.
+  - **Appearance** — live theme + accent preview card (mini OpenDial screen) that re-colours instantly with theme mode and accent palette changes.
+  - **Answering style & Call pick gesture** — pinned miniature incoming-call preview with caller, status and the actual controls for the selected style and effective gesture (buttons, banner, glow, aura, compact, fullscreen / Google sizes, swipe hints, slide-up + decline).
+  - **Personalize** — incoming-call preview reflecting the chosen answering style and call pick gesture.
+  - **App icon** — home-screen tile preview of the selected icon.
+  - **Call status** — preview of the status chip on a mock call screen, both at the top of Call status and inside the emoji/text editor while you pick an emoji and type text.
+  - **Call profiles** — live summary card with name, days, time window, vibrate and rejection rule while editing.
+  - **Call groups** — live summary card with group name, member avatars and background / ringtone labels.
+  - **Auto redial** — mock countdown notification reflecting the on/off switch, interval and maximum attempts.
+  - **After Call Options** — mock after-call summary card plus voicemail shortcut reflecting the summary switch and voicemail number.
+  - **Speed dial** — mini 1–9 keypad preview showing which keys are assigned to which contact.
+- **Shared gesture resolver** — the effective-gesture logic used by the in-call screen is now a shared pure helper (`util/AnswerGestureResolve.kt`) so previews always match the real incoming-call controls; covered by JVM tests.
+- **JVM tests:** `DialPadResizeTest` (drag up/down, clamping, proportional digit/letter scaling) and `AnswerGestureResolveTest` (explicit gesture wins, style-follows rules, labels) — 47 JVM tests total.
+- All v2.1.11 and earlier features remain; offline-first guarantees unchanged: no ads, no tracking, **no `INTERNET` permission**.
 
 ### v2.1.11 (Dock dial pad, drag-to-position, Settings search & Dial pad consolidation)
 
@@ -168,7 +189,7 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 | --- | --- |
 | **Bottom navigation** | **Notes**, **Favourites**, **Recents** (default), **Contacts** — in a blue Material 3 theme (8 accent palettes) with light, dark and system modes. |
 | **Search** | Top search pill — searches contacts, notes and numbers across all tabs, with dial-any-number card. |
-| **Dial pad** | **Full-screen Dial Pad** with two looks: **Dock** (default — rounded panel docked at the bottom with grabber, optional operator name, number row with copy and red backspace, borderless 4×3 keys, green circular call button in a bottom notch, header shortcuts for Customize / Contacts / settings) and **Classic** (full grid with number card, contact suggestion / add-to-contacts, rounded keys and the Customize · Call · Contacts bottom bar). **Drag the pad up or down** on screen to change its vertical position (saved on release), or use **Settings › Dial pad** / the on-pad **Customize** bottom sheet with live auto-scaling preview: vertical position 0–100 % (Top / Upper / Center / Lower / Bottom, default Bottom), key size 44–92 dp (Compact/Normal/Large/Extra large presets), digit 16–40 sp, letters 8–18 sp, corner roundness, separate row/column spacing, left/right/top/bottom padding, Circle / Rounded / Square shape, four key styles (Elevated / Tonal / Outline / Glass), nine background presets (Default / White / Sky / Azure / Mint / Lavender / Warm / Accent / Midnight), seven digit fonts (Default / Regular / Bold / Mono / Serif / Sans / Pixel), show letters, show number card, show suggestion row, key vibration, dial pad tone, operator/SIM name. In-call keypad follows the background preset, shape, key style, spacing, letters and digit font. Long-press `0` for `+`, `1` for voicemail, `2`–`9` for speed dial, DTMF tones. |
+| **Dial pad** | **Full-screen Dial Pad over Home** (transparent page — Recents / Contacts stay visible behind the pad) with two looks: **Dock** (default — rounded panel docked at the bottom with a floating header pill, top resize handle, optional operator name, number row with copy and red backspace, borderless 4×3 keys, green circular call button in a bottom notch, header shortcuts for Customize / Contacts / settings) and **Classic** (full grid with number card, contact suggestion / add-to-contacts, rounded keys and the Customize · Call · Contacts bottom bar). **Drag the top handle up or down to resize** the keys (44–92 dp; digits/letters scale proportionally, `Size N dp` badge, saved on release). **Drag the rest of the pad up or down** to change its vertical position (saved on release), or use **Settings › Dial pad** / the on-pad **Customize** bottom sheet with a pinned live auto-scaling preview: vertical position 0–100 % (Top / Upper / Center / Lower / Bottom, default Bottom), key size 44–92 dp (Compact/Normal/Large/Extra large presets), digit 16–40 sp, letters 8–18 sp, corner roundness, separate row/column spacing, left/right/top/bottom padding, Circle / Rounded / Square shape, four key styles (Elevated / Tonal / Outline / Glass), nine background presets (Default / White / Sky / Azure / Mint / Lavender / Warm / Accent / Midnight), seven digit fonts (Default / Regular / Bold / Mono / Serif / Sans / Pixel), show letters, show number card, show suggestion row, key vibration, dial pad tone, operator/SIM name. In-call keypad follows the background preset, shape, key style, spacing, letters and digit font. Long-press `0` for `+`, `1` for voicemail, `2`–`9` for speed dial, DTMF tones. |
 | **Recents** | Full device call log with type icons, duration, tap-to-call, call-back, multi-select delete to **Recently deleted**, filter (All / Missed / Incoming / Outgoing) and a "Make OpenDial your default dialer" banner when not default. |
 | **Contacts & Favourites** | Searchable contacts with avatars, tap-to-call, favourite starring, ABCD sections, contact detail with call, message, history, note, custom background / ringtone / call status / group. |
 | **Notes** | Local SQLite notes linked to a name/number, searchable, editable, callable; optional date & time reminder notification. |
@@ -193,6 +214,7 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 | **Personalize** | 12 app icons (Default, Black, Blue, Gradient, Green, Minimal, KitKat, Kitty, One, White Blue, Pixel, Rose), answering style, call pick gesture, dial pad size & style, app ringer and default ringtone. |
 | **After-call options** | Toggle the after-call summary, voicemail number, add-note and remind-me shortcuts, full-screen-after-answer. |
 | **In-call options** | Call-waiting sound (Default / Beep / Vibrate / Silent), hold, mute, speaker, add call, merge, swap, DTMF, add note, remind me, call reject messages. |
+| **Live previews** | Every customization screen shows a live preview while you change controls: Dial pad settings & Customize sheet (pinned scaled preview with in-progress slider values), Customize call screen (real blur/tint), Appearance (theme + accent), Personalize, Answering style & Call pick gesture (mini incoming-call controls matching the real gesture), App icon, Call status (including inside the status editor), Call profiles, Call groups, Auto redial notification, After Call Options and Speed dial. |
 | **Settings** | Live **search bar** (matches titles, subtitles, sections and keywords; dial pad sub-settings deep-link to their group), theme, black theme, 8 accent colour palettes, default background, single **Dial pad** entry (look, background, size, spacing, padding, position, key shape/style, font, switches, reset), call pick gesture, wired call switches (swipe to call/text, flash alerts, flip to silence, contact image background, proximity off, auto redial), permissions, default dialer, call screening role, reset to defaults, backup & restore, privacy, about. |
 
 ### Paid in the original → free & offline in OpenDial
@@ -288,7 +310,7 @@ app/src/main/java/com/danish/opendial/
 ├── DialerViewModel.kt         # UI state + actions for the main app
 ├── BuildConfigInfo.kt         # Version constants
 ├── (repo root) tools/repo_checks.py  # Offline / clean-room / version / secrets / test guards
-├── (repo root) app/src/test/java/com/danish/opendial/  # JVM unit tests (PhoneUtils, CustomizationStore, BackupManager)
+├── (repo root) app/src/test/java/com/danish/opendial/  # JVM unit tests (PhoneUtils, CustomizationStore, BackupManager, SettingsSearch, DialPadResize, AnswerGestureResolve)
 ├── call/
 │   ├── OpenDialInCallService.kt      # Telecom InCallService (calls, custom ringer, notifications)
 │   ├── OpenDialCallScreeningService.kt # Blocked numbers + profile reject rules
@@ -312,10 +334,11 @@ app/src/main/java/com/danish/opendial/
 │   ├── Pickers.kt             # Gradient / image / video / ringtone pickers
 │   ├── InCallScreen.kt        # In-call UI: styles, backgrounds, video ringtone, controls
 │   ├── DialPadScreen.kt       # Full-screen dial pad host + Classic look (background presets, fonts, visibility)
-│   ├── DialPadDockScreen.kt   # Dock look dial pad, drag-to-position, Dock preview, suggestion row
+│   ├── DialPadDockScreen.kt   # Dock look dial pad, drag-to-position, top-edge resize, Dock preview
 │   ├── DialPadCustomizeSheet.kt # On-pad bottom-sheet customizer + size presets
 │   ├── DialPadSettingsScreen.kt # Grouped dial pad settings page with search deep-link focus
-│   ├── DialPadStyles.kt       # Dial pad background presets, Dock palette/shape and palette resolver
+│   ├── DialPadStyles.kt       # Dial pad background presets, Dock palette/shape, palette resolver, operator label
+│   ├── LivePreviews.kt        # Shared live preview cards (incoming call, theme, icon, status, profile, group, redial, after-call, speed dial)
 │   ├── AfterCallScreen.kt     # After-call summary
 │   ├── components/            # Wallpapers, avatars, CallBackgroundView, rows, dialogs
 │   └── theme/                 # Material 3 theme (blue default, 8 accent palettes)
@@ -324,6 +347,8 @@ app/src/main/java/com/danish/opendial/
     ├── SystemState.kt         # Permissions, default-dialer and call-screening helpers
     ├── AppIcons.kt            # Launcher icon alias switching
     ├── SettingsSearch.kt      # Case-insensitive multi-word Settings search matcher
+    ├── DialPadResize.kt       # Pure drag-from-top resize maths for key/digit/letter sizes
+    ├── AnswerGestureResolve.kt # Shared call-pick gesture resolver for the in-call screen and previews
     └── NoteReminders.kt       # AlarmManager reminders, notification receiver, boot re-arm
 ```
 
@@ -382,9 +407,12 @@ Exports are plain UTF-8 JSON written wherever you choose via the system file pic
 
 ---
 
-## Known limitations (v2.1.11)
+## Known limitations (v2.1.12)
 
 - **No on-device runtime testing yet.** This release was verified by successful debug + release builds, JVM unit tests, manifest/APK permission inspection, APK signature verification, repository guards and CI runs; real call-flow testing across Android versions and OEM ROMs (including the full-screen Dial Pad, bottom Customize sheet, vertical position control, size presets, digit fonts, visibility switches, in-call keypad presets, blue default theme, redesigned call screen, keypad sheet, pick gestures, dial pad customization, background presets and refreshed home/settings surfaces) is still pending. Bug reports with device/Android version are very welcome.
+- **Transparent Dial Pad hides Home's chrome while open.** The page behind the dial pad shows the Home Recents / Contacts list (the same tab you had selected) without Home's top bar or bottom navigation; the dial pad keeps its own floating header pill and controls on top. Touches on the transparent gaps are intentionally blocked so tapping through cannot trigger Home rows. In Dock look the panel itself is opaque, so the visible Home content is mainly the area above the panel; switch to Classic or lower the vertical position to see more of it. Home rows are non-interactive while the dial pad is open; close the pad (Back) to use them.
+- **Top-edge resize changes size, not the layout preset.** Dragging the top handle updates key size (44–92 dp) and scales digit/letter sizes proportionally; if a drag hits the minimum or maximum the badge stops at 44 dp or 92 dp. The handle consumes vertical drags on the top ~30 dp of the Dock panel (or top ~26 dp of the Classic pad block); drag anywhere else on the pad to move it vertically. If the pad is taller than the screen (scrollable), the handle still resizes instead of scrolling. During the drag only local overrides change; settings are saved once when you release.
+- **Live previews are miniature illustrations.** They are drawn with sample content (caller "Mom", sample time 0:42, sample call rows) rather than live call-log or contact data, and buttons inside previews are visual only. The Customize call screen preview shows your real background with real blur/tint (blur is only visible for image/video backgrounds, as noted below); the Dial pad preview is auto-scaled to fit and reflects in-progress slider values. Preview cards sit pinned under the top bar on most screens, so the option list scrolls beneath them.
 - **Vertical position moves the pad inside the free space.** The 0–100 % value splits the empty space between the header and the bottom edge (it is not an absolute pixel offset); on tall screens 50 % is roughly the screen middle, on short screens or with very large keys the pad stays top-anchored and scrolls when the content is taller than the viewport. In Dock look the panel is docked at the bottom by default (100 %); in Classic look the Customize · Call · Contacts action bar always stays at the bottom. Dragging is disabled while the pad overflows and scrolls instead. The in-call keypad is unaffected (it is a bottom sheet). Reducing top/bottom key padding or switching off the number row/suggestion row gives the position control more room to travel.
 - **Dock look is a fixed panel style.** The Dock panel always uses borderless keys, a red backspace, a green call button and a rounded notch; key shape, key style and corner roundness apply to the Classic look only (they stay editable in Dial pad settings under “Classic look”). Background presets recolor the Dock page and panel (Default is pure black in dark mode, soft blue-white in light mode; fixed presets use their own palette). The Dock look defaults to the Pixel font with letters and the suggestion row off; turn them on in Dial pad settings if you want them.
 - **Settings search is local and literal.** It matches words against each entry's title, subtitle, section and keyword list (case-insensitive, all words required); it does not use fuzzy spelling or search inside sub-screens other than the Dial pad deep links. Dial pad sub-setting results open the Dial pad screen scrolled to the matching group with a brief highlight.
@@ -410,7 +438,7 @@ Exports are plain UTF-8 JSON written wherever you choose via the system file pic
 - Call waiting, add-call, merge and swap depend on the device's Telecom/dual-SIM support; a waiting call's answer/decline controls appear on the in-call screen while the other call is held/active.
 - Auto-redial state is in memory: rebooting or force-stopping OpenDial cancels pending retries.
 - UI strings are English-only for now; no localization files yet.
-- **JVM unit tests cover pure logic only.** Number normalisation, settings normalisation/serialisation, profile/contact parsing and backup document build/parse are covered by `./gradlew testDebugUnitTest` (also run in CI). Compose UI, SQLite repositories, ContentResolver/SAF file I/O, background image base64 decoding, actual customization persistence and Telecom call flows have no automated or instrumented tests yet and still need manual on-device checking.
+- **JVM unit tests cover pure logic only.** Number normalisation, settings normalisation/serialisation, profile/contact parsing, backup document build/parse, Settings search matching, dial pad resize maths and call-pick gesture resolution are covered by `./gradlew testDebugUnitTest` (47 tests, also run in CI). Compose UI, SQLite repositories, ContentResolver/SAF file I/O, background image base64 decoding, actual customization persistence and Telecom call flows have no automated or instrumented tests yet and still need manual on-device checking.
 
 ---
 

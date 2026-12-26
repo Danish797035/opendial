@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -100,6 +101,20 @@ fun DialPadSettingsScreen(
     val previewShape: Shape = dialPadShapeFor(settings.dialPadShape, keySize, corner.roundToInt())
     val previewVisual = dialPadKeyVisual(settings.dialPadKeyStyle, dark)
     val (previewDigitFont, previewDigitWeight) = dialPadDigitFont(settings.dialPadFont)
+    // Live preview settings include in-progress slider values (before release saves them).
+    val previewSettings = settings.copy(
+        dialPadKeySize = keySize.roundToInt(),
+        dialPadDigitSize = digitSize.roundToInt(),
+        dialPadLetterSize = letterSize.roundToInt(),
+        dialPadGap = rowGap.roundToInt(),
+        dialPadColumnGap = columnGap.roundToInt(),
+        dialPadSidePadding = sidePad.roundToInt(),
+        dialPadTopPadding = topPad.roundToInt(),
+        dialPadBottomPadding = bottomPad.roundToInt(),
+        dialPadCorner = corner.roundToInt(),
+        dialPadVerticalPosition = verticalPos.roundToInt()
+    )
+    val operatorLabel = rememberOperatorLabel()
 
     // Deep-link scrolling: remember each group's offset inside the scroll column,
     // scroll to the requested group and briefly highlight it.
@@ -135,60 +150,94 @@ fun DialPadSettingsScreen(
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "Dial pad", onBack = onBack)
-        Column(
+
+        // ---- Sticky live preview: stays on screen while controls are adjusted ----
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .verticalScroll(scrollState)
-                .padding(bottom = 28.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .height(202.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp))
         ) {
-            // ---- Live preview ------------------------------------------------
             if (isDock) {
                 DialPadDockPreview(
-                    settings = settings,
+                    settings = previewSettings,
                     systemDark = systemDark,
                     accent = accent,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                    modifier = Modifier.fillMaxSize(),
+                    showOperator = vm.uiPrefs.showOperator,
+                    operatorName = operatorLabel
                 )
             } else {
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                        .fillMaxSize()
                         .background(Brush.verticalGradient(listOf(palette.top, palette.bottom)))
-                        .border(1.dp, palette.cardBorder, RoundedCornerShape(24.dp))
                 ) {
+                    val availW = (maxWidth.value - 28f).coerceAtLeast(120f)
+                    val baseW = 3f * keySize + 2f * columnGap + 2f * sidePad
+                    val fixedTop = 18f + (if (previewSettings.dialPadShowNumberCard) 24f else 0f) +
+                        (if (previewSettings.dialPadShowSuggestion) 18f else 0f) + 12f
+                    val availH = (maxHeight.value - fixedTop).coerceAtLeast(60f)
+                    val baseH = 2f * keySize + rowGap + topPad + bottomPad
+                    val scale = minOf(0.78f, availW / baseW.coerceAtLeast(1f), availH / baseH.coerceAtLeast(1f))
+                        .coerceIn(0.26f, 0.78f)
+                    val pKey = (keySize * scale).dp
+                    val pDigit = (digitSize * scale).roundToInt().coerceAtLeast(9)
+                    val pLetter = (letterSize * scale).roundToInt().coerceAtLeast(7)
+                    val pRowGap = (rowGap * scale).dp
+                    val pColGap = (columnGap * scale).dp
+                    val pSide = (sidePad * scale).dp
+                    val pTop = (topPad * scale * 0.6f).dp
+                    val pBottom = (bottomPad * scale * 0.6f).dp
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 14.dp, bottom = 10.dp),
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            "Live preview",
-                            style = MaterialTheme.typography.labelMedium,
+                            "Live preview · Classic",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
                             color = palette.subtle
                         )
-                        Spacer(Modifier.height((verticalPos / 100f * 26f).dp))
-                        if (settings.dialPadShowNumberCard) {
-                            Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height((verticalPos / 100f * 8f).dp))
+                        if (previewSettings.dialPadShowNumberCard) {
                             Text(
                                 "123",
-                                fontSize = 30.sp,
-                                lineHeight = 34.sp,
+                                fontSize = (24f * scale).coerceIn(12f, 21f).sp,
+                                lineHeight = (28f * scale).coerceIn(14f, 24f).sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = previewDigitFont,
                                 color = previewDigit
                             )
                         }
-                        Spacer(Modifier.height(4.dp))
+                        if (previewSettings.dialPadShowSuggestion) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    painterResource(R.drawable.ic_shield),
+                                    contentDescription = null,
+                                    tint = palette.subtle,
+                                    modifier = Modifier.size(10.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    "Offline calling · no internet needed",
+                                    fontSize = 8.5.sp,
+                                    color = palette.subtle,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(3.dp))
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(start = sidePad.dp, end = sidePad.dp, top = topPad.dp, bottom = bottomPad.dp),
-                            verticalArrangement = Arrangement.spacedBy(rowGap.dp, Alignment.CenterVertically),
+                                .padding(start = pSide, end = pSide, top = pTop, bottom = pBottom),
+                            verticalArrangement = Arrangement.spacedBy(pRowGap, Alignment.CenterVertically),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             val rows = listOf(
@@ -197,7 +246,7 @@ fun DialPadSettingsScreen(
                             )
                             rows.forEach { rowKeys ->
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(columnGap.dp, Alignment.CenterHorizontally),
+                                    horizontalArrangement = Arrangement.spacedBy(pColGap, Alignment.CenterHorizontally),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     rowKeys.forEach { (digit, letters, badge) ->
@@ -216,12 +265,12 @@ fun DialPadSettingsScreen(
                                                 letterColor = previewLetter,
                                                 accentColor = accent,
                                                 keyColor = previewVisual.keyColor,
-                                                size = keySize.dp,
-                                                digitSize = digitSize.roundToInt(),
+                                                size = pKey,
+                                                digitSize = pDigit,
                                                 shape = previewShape,
-                                                showLetters = settings.dialPadShowLetters,
+                                                showLetters = previewSettings.dialPadShowLetters,
                                                 haptic = false,
-                                                letterSize = letterSize.roundToInt(),
+                                                letterSize = pLetter,
                                                 borderColor = previewVisual.borderColor,
                                                 digitFontFamily = previewDigitFont,
                                                 digitFontWeight = previewDigitWeight,
@@ -236,7 +285,15 @@ fun DialPadSettingsScreen(
                     }
                 }
             }
+        }
 
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(scrollState)
+                .padding(bottom = 28.dp)
+        ) {
             // ---- Look --------------------------------------------------------
             Column(sectionModifier("look")) {
                 SectionTitle("Look")
@@ -576,7 +633,7 @@ fun DialPadSettingsScreen(
                         onFinished = { vm.updateSettings { it.copy(dialPadVerticalPosition = verticalPos.roundToInt()) } }
                     )
                     Text(
-                        "Tip: you can also drag the dial pad up or down directly on the Dial pad screen — the position is saved automatically when you let go. 0% keeps the pad at the top, 100% moves it to the bottom; if the pad is taller than the screen it simply scrolls.",
+                        "Tip: drag the top handle of the dial pad up or down directly on the Dial pad screen to resize the keys (drag up to grow, drag down to shrink) — the size is saved automatically when you let go. Drag the rest of the pad to move it vertically; the position is saved on release. 0% keeps the pad at the top, 100% moves it to the bottom; if the pad is taller than the screen it scrolls instead.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)

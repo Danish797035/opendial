@@ -240,12 +240,20 @@ fun EmojiStatusDialog(
         onDismissRequest = onDismiss,
         title = { Text("Call status") },
         text = {
-            Column(Modifier.fillMaxWidth()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Text(
                     "This emoji and text appear on the call screen when this contact calls.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(Modifier.height(10.dp))
+                LivePreviewCard(label = "Live preview", height = 112.dp) {
+                    CallStatusLivePreview(emoji = emoji, text = text)
+                }
                 Spacer(Modifier.height(10.dp))
                 QuickEmojis.chunked(6).forEach { row ->
                     Row(

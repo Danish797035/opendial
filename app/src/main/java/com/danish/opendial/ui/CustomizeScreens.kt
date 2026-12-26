@@ -75,6 +75,7 @@ import com.danish.opendial.ui.components.SwitchRow
 import com.danish.opendial.ui.components.TextEntryDialog
 import com.danish.opendial.ui.components.TopBar
 import com.danish.opendial.ui.components.wallpaperById
+import com.danish.opendial.util.AnswerGestureResolve
 import com.danish.opendial.util.AppIcons
 import com.danish.opendial.util.PhoneUtils
 import java.io.File
@@ -225,50 +226,89 @@ fun CustomizeCallScreenScreen(
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "Customize call screen", onBack = onBack)
+
+        // Sticky live preview: blur and tint update here while the sliders move below.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .height(186.dp)
+                .clip(RoundedCornerShape(18.dp))
+        ) {
+            CallBackgroundView(
+                path = bg.path,
+                type = bg.type,
+                modifier = Modifier.fillMaxSize(),
+                allowVideo = false,
+                blurRadius = settings.blurRadius,
+                tintPercent = settings.tintPercent,
+                wallpaperId = if (bg.type == BackgroundType.GRADIENT) bg.path else null
+            )
+            // Mini call overlay stays sharp on top of the blurred / tinted background.
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("M", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text("Mom", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("Incoming call…", color = Color.White.copy(alpha = 0.80f), fontSize = 11.sp)
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(40.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(42.dp).clip(CircleShape).background(Color(0xFFE53935)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(painterResource(R.drawable.ic_call_end), contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                }
+                Box(
+                    Modifier.size(42.dp).clip(CircleShape).background(Color(0xFF439546)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(painterResource(R.drawable.ic_call), contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                }
+            }
+            Text(
+                "Live preview · ${backgroundSummary(bg.type, bg.path)} · Blur ${settings.blurRadius} · Tint ${settings.tintPercent}%",
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.35f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(18.dp))
-            ) {
-                CallBackgroundView(
-                    path = bg.path,
-                    type = bg.type,
-                    modifier = Modifier.fillMaxSize(),
-                    allowVideo = false,
-                    blurRadius = 0,
-                    tintPercent = 0,
-                    wallpaperId = if (bg.type == BackgroundType.GRADIENT) bg.path else null
-                )
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(14.dp)
-                ) {
-                    Text(
-                        "Default call screen",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        backgroundSummary(bg.type, bg.path),
-                        color = Color.White.copy(alpha = 0.85f),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
@@ -486,6 +526,13 @@ fun PersonalizeScreen(
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "Personalize", onBack = onBack)
+        LivePreviewCard(
+            label = "Live preview · ${answerStyleLabel(settings.answerStyle)} · ${AnswerGestureResolve.label(settings.answerGesture, settings.answerStyle)}",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            height = 204.dp
+        ) {
+            IncomingCallPreview(style = settings.answerStyle, gesture = settings.answerGesture)
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -595,13 +642,21 @@ fun PersonalizeScreen(
 
 @Composable
 fun AnsweringStylesScreen(vm: DialerViewModel, onBack: () -> Unit, onOpenGesture: () -> Unit) {
-    val current = vm.custom.settings.answerStyle
+    val settings = vm.custom.settings
+    val current = settings.answerStyle
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "Answering style", onBack = onBack)
+        LivePreviewCard(
+            label = "Live preview · ${answerStyleLabel(current)} · ${AnswerGestureResolve.label(settings.answerGesture, current)}",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            height = 204.dp
+        ) {
+            IncomingCallPreview(style = current, gesture = settings.answerGesture)
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -682,13 +737,21 @@ fun AnsweringStylesScreen(vm: DialerViewModel, onBack: () -> Unit, onOpenGesture
 
 @Composable
 fun AnswerGestureScreen(vm: DialerViewModel, onBack: () -> Unit) {
-    val current = vm.custom.settings.answerGesture
+    val settings = vm.custom.settings
+    val current = settings.answerGesture
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "Call pick gesture", onBack = onBack)
+        LivePreviewCard(
+            label = "Live preview · ${answerGestureLabel(current)} · ${AnswerGestureResolve.label(current, settings.answerStyle)}",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            height = 204.dp
+        ) {
+            IncomingCallPreview(style = settings.answerStyle, gesture = current)
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -721,7 +784,7 @@ fun AnswerGestureScreen(vm: DialerViewModel, onBack: () -> Unit) {
 
 // ---- App icon ------------------------------------------------------------
 
-private val IconPreviewColors: Map<String, List<Color>> = mapOf(
+internal val IconPreviewColors: Map<String, List<Color>> = mapOf(
     "default" to listOf(Color(0xFFFF365A), Color(0xFFFF365A)),
     "black" to listOf(Color(0xFF111111), Color(0xFF111111)),
     "blue" to listOf(Color(0xFF2563EB), Color(0xFF2563EB)),
@@ -736,7 +799,7 @@ private val IconPreviewColors: Map<String, List<Color>> = mapOf(
     "pink" to listOf(Color(0xFFEC4899), Color(0xFFEC4899))
 )
 
-private val IconGlyphRes: Map<String, Int> = mapOf(
+internal val IconGlyphRes: Map<String, Int> = mapOf(
     "default" to R.drawable.ic_icon_glyph_default,
     "black" to R.drawable.ic_icon_glyph_black,
     "blue" to R.drawable.ic_icon_glyph_blue,
@@ -760,6 +823,14 @@ fun AppIconScreen(vm: DialerViewModel, onBack: () -> Unit) {
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "App icon", onBack = onBack)
+        val currentOption = AppIcons.option(current)
+        LivePreviewCard(
+            label = "Live preview · ${currentOption.label}",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            height = 112.dp
+        ) {
+            AppIconLivePreview(iconId = current, label = currentOption.label)
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -853,6 +924,18 @@ fun CallStatusScreen(vm: DialerViewModel, onBack: () -> Unit) {
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "Call status", onBack = onBack)
+        val sample = withStatus.firstOrNull()
+        LivePreviewCard(
+            label = if (sample != null) {
+                "Live preview · ${vm.contactName(sample.number) ?: sample.number}"
+            } else {
+                "Live preview · a contact's status on the call screen"
+            },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            height = 112.dp
+        ) {
+            CallStatusLivePreview(emoji = sample?.statusEmoji.orEmpty(), text = sample?.statusText.orEmpty())
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1178,6 +1261,20 @@ fun ProfileEditorScreen(
                 ) { Text("Save", fontWeight = FontWeight.SemiBold) }
             }
         )
+        LivePreviewCard(
+            label = "Live preview · ${name.trim().ifEmpty { "Profile" }}",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            height = 132.dp
+        ) {
+            ProfileLivePreview(
+                name = name,
+                daysMask = daysMask,
+                startHour = startHour,
+                endHour = endHour,
+                action = action,
+                vibrate = vibrate
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1513,6 +1610,21 @@ fun GroupEditorScreen(vm: DialerViewModel, groupId: String, onBack: () -> Unit) 
                 }
             }
         )
+        LivePreviewCard(
+            label = "Live preview · ${group.name}",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            height = 148.dp
+        ) {
+            GroupLivePreview(
+                name = group.name,
+                members = group.numbers.map { number ->
+                    val contact = vm.findContact(number)
+                    (contact?.name ?: number) to (contact?.number ?: number)
+                },
+                backgroundLabel = if (group.hasBackground) backgroundSummary(group.backgroundType, group.backgroundPath) else "None",
+                ringtoneLabel = if (group.hasRingtone) "Custom" else "System default"
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1771,6 +1883,17 @@ fun AutoRedialScreen(vm: DialerViewModel, onBack: () -> Unit) {
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "Auto redial", onBack = onBack)
+        LivePreviewCard(
+            label = "Live preview · notification",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            height = 112.dp
+        ) {
+            AutoRedialLivePreview(
+                enabled = settings.autoRedial,
+                intervalMs = settings.autoRedialIntervalMs,
+                maxCount = settings.autoRedialMaxCount
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1816,6 +1939,13 @@ fun SpeedDialScreen(vm: DialerViewModel, onBack: () -> Unit) {
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "Speed dial", onBack = onBack)
+        LivePreviewCard(
+            label = "Live preview · long-press a key 2–9 to call",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            height = 186.dp
+        ) {
+            SpeedDialLivePreview(speedDial = vm.speedDial, highlightKey = pickForKey)
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1903,6 +2033,14 @@ fun AfterCallSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "After Call Options", onBack = onBack)
+        val effectiveVoicemail = settings.voicemailNumber.ifBlank { systemVoicemail.orEmpty() }
+        LivePreviewCard(
+            label = "Live preview · after-call summary & voicemail",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            height = 132.dp
+        ) {
+            AfterCallLivePreview(summaryEnabled = settings.afterCallSummary, voicemail = effectiveVoicemail)
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()

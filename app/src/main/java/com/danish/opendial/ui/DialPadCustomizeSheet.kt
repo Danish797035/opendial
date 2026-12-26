@@ -107,6 +107,20 @@ fun DialPadCustomizeSheet(
     val previewShape = dialPadShapeFor(settings.dialPadShape, keySize, corner.roundToInt())
     val previewVisual = dialPadKeyVisual(settings.dialPadKeyStyle, palette.dark)
     val (digitFontFamily, digitFontWeight) = dialPadDigitFont(settings.dialPadFont)
+    // Live preview settings include in-progress slider values before release saves them.
+    val previewSettings = settings.copy(
+        dialPadKeySize = keySize.roundToInt(),
+        dialPadDigitSize = digitSize.roundToInt(),
+        dialPadLetterSize = letterSize.roundToInt(),
+        dialPadGap = rowGap.roundToInt(),
+        dialPadColumnGap = columnGap.roundToInt(),
+        dialPadSidePadding = sidePad.roundToInt(),
+        dialPadTopPadding = topPad.roundToInt(),
+        dialPadBottomPadding = bottomPad.roundToInt(),
+        dialPadCorner = corner.roundToInt(),
+        dialPadVerticalPosition = verticalPos.roundToInt()
+    )
+    val operatorLabel = rememberOperatorLabel()
     val pulse = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
     val activePreset = DialPadSizePresets.firstOrNull { preset ->
@@ -203,7 +217,7 @@ fun DialPadCustomizeSheet(
                     // ---- Live preview -----------------------------------------
                     if (settings.dialPadLook == "dock") {
                         DialPadDockPreview(
-                            settings = settings,
+                            settings = previewSettings,
                             systemDark = systemDark,
                             accent = accent,
                             modifier = Modifier
@@ -211,7 +225,9 @@ fun DialPadCustomizeSheet(
                                 .graphicsLayer {
                                     scaleX = pulse.value
                                     scaleY = pulse.value
-                                }
+                                },
+                            showOperator = vm.uiPrefs.showOperator,
+                            operatorName = operatorLabel
                         )
                     } else {
                         BoxWithConstraints(

@@ -1307,6 +1307,18 @@ fun AppearanceScreen(vm: DialerViewModel, onBack: () -> Unit) {
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "Appearance", onBack = onBack)
+        val themeSummary = when (current) {
+            "dark" -> "Dark"
+            "light" -> "Light"
+            else -> "System default"
+        }
+        LivePreviewCard(
+            label = "Live preview · $themeSummary · ${accentLabel(vm.uiPrefs.accentColor)}",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            height = 168.dp
+        ) {
+            ThemeLivePreview()
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()

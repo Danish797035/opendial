@@ -1,0 +1,38 @@
+package com.danish.opendial.util
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AnswerGestureResolveTest {
+
+    @Test
+    fun explicitGestureWinsOverStyle() {
+        assertEquals("buttons", AnswerGestureResolve.resolve("buttons", "swipe_up"))
+        assertEquals("swipe_right", AnswerGestureResolve.resolve("swipe_right", "two_button"))
+        assertEquals("swipe_any", AnswerGestureResolve.resolve("swipe_any", "glow"))
+    }
+
+    @Test
+    fun styleFollowsSwipeStyles() {
+        assertEquals("swipe_up", AnswerGestureResolve.resolve("style", "swipe_up"))
+        assertEquals("swipe_up", AnswerGestureResolve.resolve("style", "glide"))
+        assertEquals("swipe_up", AnswerGestureResolve.resolve("style", "simple_you"))
+    }
+
+    @Test
+    fun styleFollowsButtonsForOtherStyles() {
+        assertEquals("buttons", AnswerGestureResolve.resolve("style", "two_button"))
+        assertEquals("buttons", AnswerGestureResolve.resolve("style", "banner"))
+        assertEquals("buttons", AnswerGestureResolve.resolve("style", "google"))
+        assertEquals("buttons", AnswerGestureResolve.resolve("style", "unknown"))
+    }
+
+    @Test
+    fun labelsDescribeEffectiveControls() {
+        assertEquals("Swipe up to answer · down to decline", AnswerGestureResolve.label("style", "glide"))
+        assertEquals("Decline and answer buttons", AnswerGestureResolve.label("style", "banner"))
+        assertTrue(AnswerGestureResolve.label("swipe_any", "banner").contains("answer"))
+        assertTrue(AnswerGestureResolve.label("swipe_up_only", "glow").contains("Slide up"))
+    }
+}

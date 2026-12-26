@@ -12,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -263,7 +264,11 @@ private fun DialerRoot(
         }
     }
 
-    if (route == "home") {
+    val keypadOverHome = route == "keypad"
+    if (route == "home" || keypadOverHome) {
+        // The dial pad is drawn on top of Home with a transparent backdrop, so the
+        // Recents / Contacts list behind it stays visible while it is open.
+        Box(modifier = Modifier.fillMaxSize()) {
         ModalNavigationDrawer(
             drawerState = drawerState,
             drawerContent = {
@@ -291,51 +296,55 @@ private fun DialerRoot(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = MaterialTheme.colorScheme.background,
                 topBar = {
-                    HomeTopBar(
-                        searchActive = searchActive,
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
-                        onMenu = { scope.launch { drawerState.open() } },
-                        onActivateSearch = { searchActive = true },
-                        onDeactivateSearch = {
-                            searchActive = false
-                            searchQuery = ""
-                        },
-                        onFilter = { showFilterDialog = true },
-                        filterLabel = currentFilter.label
-                    )
+                    if (!keypadOverHome) {
+                        HomeTopBar(
+                            searchActive = searchActive,
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            onMenu = { scope.launch { drawerState.open() } },
+                            onActivateSearch = { searchActive = true },
+                            onDeactivateSearch = {
+                                searchActive = false
+                                searchQuery = ""
+                            },
+                            onFilter = { showFilterDialog = true },
+                            filterLabel = currentFilter.label
+                        )
+                    }
                 },
                 bottomBar = {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 0.dp
-                    ) {
-                        BottomTab.entries.forEach { tab ->
-                            val active = selectedTab == tab && !searchActive
-                            NavigationBarItem(
-                                selected = active,
-                                onClick = {
-                                    selectedTabName = tab.name
-                                    searchActive = false
-                                    searchQuery = ""
-                                    if (tab == BottomTab.RECENTS && vm.hasCallLogPermission) vm.reloadCallLog()
-                                    if (tab == BottomTab.CONTACTS && vm.hasContactsPermission) vm.reloadContacts()
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                icon = {
-                                    Icon(
-                                        painterResource(if (active) tab.iconSelected else tab.icon),
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = { Text(tab.label, maxLines = 1) }
-                            )
+                    if (!keypadOverHome) {
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp
+                        ) {
+                            BottomTab.entries.forEach { tab ->
+                                val active = selectedTab == tab && !searchActive
+                                NavigationBarItem(
+                                    selected = active,
+                                    onClick = {
+                                        selectedTabName = tab.name
+                                        searchActive = false
+                                        searchQuery = ""
+                                        if (tab == BottomTab.RECENTS && vm.hasCallLogPermission) vm.reloadCallLog()
+                                        if (tab == BottomTab.CONTACTS && vm.hasContactsPermission) vm.reloadContacts()
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    icon = {
+                                        Icon(
+                                            painterResource(if (active) tab.iconSelected else tab.icon),
+                                            contentDescription = tab.label
+                                        )
+                                    },
+                                    label = { Text(tab.label, maxLines = 1) }
+                                )
+                            }
                         }
                     }
                 }
@@ -383,6 +392,29 @@ private fun DialerRoot(
                     }
                 }
             }
+        }
+        if (keypadOverHome) {
+            // Invisible touch blocker: stops taps on the transparent gaps from reaching Home.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+            )
+            DialPadScreen(
+                vm = vm,
+                onBack = { pop() },
+                onOpenSettings = { push("dialpad") },
+                onOpenContacts = {
+                    stack = listOf("home")
+                    selectedTabName = BottomTab.CONTACTS.name
+                    searchActive = false
+                }
+            )
+        }
         }
     } else {
         Box(
@@ -455,16 +487,6 @@ private fun DialerRoot(
                     vm = vm,
                     onBack = { pop() },
                     focusSection = route.removePrefix("dialpad:").ifBlank { null }
-                )
-                route == "keypad" -> DialPadScreen(
-                    vm = vm,
-                    onBack = { pop() },
-                    onOpenSettings = { push("dialpad") },
-                    onOpenContacts = {
-                        stack = listOf("home")
-                        selectedTabName = BottomTab.CONTACTS.name
-                        searchActive = false
-                    }
                 )
                 route == "icons" -> AppIconScreen(vm = vm, onBack = { pop() })
                 route == "status" -> CallStatusScreen(vm = vm, onBack = { pop() })

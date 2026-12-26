@@ -1,5 +1,7 @@
 package com.danish.opendial.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
@@ -10,6 +12,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -243,4 +246,19 @@ class DockPadShape(
         result.op(body, cutout, PathOperation.Difference)
         return Outline.Generic(result)
     }
+}
+
+/** Operator / SIM name shown on the dial pad, with a neutral preview fallback. */
+@Composable
+fun rememberOperatorLabel(fallback: String = "Operator"): String {
+    val context = LocalContext.current
+    val name = remember {
+        try {
+            val tm = context.getSystemService(android.telephony.TelephonyManager::class.java)
+            tm?.networkOperatorName.orEmpty().ifBlank { tm?.simOperatorName.orEmpty() }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+    return name.ifBlank { fallback }
 }
