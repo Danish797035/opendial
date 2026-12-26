@@ -72,6 +72,32 @@ class PrefsStore(context: Context) {
             prefs.edit().putString(KEY_THEME, value).apply()
         }
 
+    fun getUiPrefs(): UiPrefs = UiPrefs(
+        blackTheme = prefs.getBoolean("ui_black_theme", false),
+        dialPadTone = prefs.getBoolean("ui_dial_pad_tone", true),
+        showOperator = prefs.getBoolean("ui_show_operator", false),
+        swipeToCall = prefs.getBoolean("ui_swipe_to_call", true),
+        flashAlerts = prefs.getBoolean("ui_flash_alerts", false),
+        flipToSilence = prefs.getBoolean("ui_flip_to_silence", false),
+        contactImageBackground = prefs.getBoolean("ui_contact_image_background", false),
+        disableProximity = prefs.getBoolean("ui_disable_proximity", false),
+        callbackSimCheck = prefs.getBoolean("ui_callback_sim_check", false)
+    )
+
+    fun saveUiPrefs(p: UiPrefs) {
+        prefs.edit()
+            .putBoolean("ui_black_theme", p.blackTheme)
+            .putBoolean("ui_dial_pad_tone", p.dialPadTone)
+            .putBoolean("ui_show_operator", p.showOperator)
+            .putBoolean("ui_swipe_to_call", p.swipeToCall)
+            .putBoolean("ui_flash_alerts", p.flashAlerts)
+            .putBoolean("ui_flip_to_silence", p.flipToSilence)
+            .putBoolean("ui_contact_image_background", p.contactImageBackground)
+            .putBoolean("ui_disable_proximity", p.disableProximity)
+            .putBoolean("ui_callback_sim_check", p.callbackSimCheck)
+            .apply()
+    }
+
     fun getBackground(): BackgroundConfig {
         val type = BackgroundType.fromKey(prefs.getString(KEY_BG_TYPE, null))
         val path = prefs.getString(KEY_BG_PATH, null)
@@ -98,3 +124,15 @@ class PrefsStore(context: Context) {
         private const val KEY_BG_PATH = "bg_path"
     }
 }
+
+data class UiPrefs(
+    val blackTheme: Boolean = false,
+    val dialPadTone: Boolean = true,
+    val showOperator: Boolean = false,
+    val swipeToCall: Boolean = true,
+    val flashAlerts: Boolean = false,
+    val flipToSilence: Boolean = false,
+    val contactImageBackground: Boolean = false,
+    val disableProximity: Boolean = false,
+    val callbackSimCheck: Boolean = false
+)

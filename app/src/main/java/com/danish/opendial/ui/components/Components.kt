@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.danish.opendial.R
+import com.danish.opendial.ui.theme.AccentPink
 import com.danish.opendial.data.BackgroundManager
 import com.danish.opendial.data.BackgroundType
 import com.danish.opendial.data.ContactItem
@@ -269,7 +270,8 @@ fun TopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(64.dp)
+            .background(MaterialTheme.colorScheme.surface)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -278,7 +280,7 @@ fun TopBar(
                 Icon(
                     painter = painterResource(R.drawable.ic_arrow_back),
                     contentDescription = "Back",
-                    tint = MaterialTheme.colorScheme.onBackground
+                    tint = MaterialTheme.colorScheme.onSurface
                 )
             }
         } else {
@@ -287,8 +289,8 @@ fun TopBar(
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
@@ -302,13 +304,17 @@ fun TopBar(
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.SemiBold,
-        modifier = modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp)
+        style = MaterialTheme.typography.bodyMedium,
+        color = AccentPink,
+        fontWeight = FontWeight.Medium,
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp)
     )
 }
 
+/**
+ * Material 3 preference row, matching the reference dialer's settings list:
+ * 26dp icon in a 56dp leading column, 16sp title, 14sp grey summary.
+ */
 @Composable
 fun SettingRow(
     title: String,
@@ -316,32 +322,29 @@ fun SettingRow(
     @DrawableRes iconRes: Int? = null,
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
-    iconTint: Color = MaterialTheme.colorScheme.primary,
-    enabled: Boolean = true
+    iconTint: Color = MaterialTheme.colorScheme.onSurface,
+    enabled: Boolean = true,
+    showChevron: Boolean = false
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (iconRes != null) {
             Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(iconTint.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
+                modifier = Modifier.width(56.dp),
+                contentAlignment = Alignment.CenterStart
             ) {
                 Icon(
                     painter = painterResource(iconRes),
                     contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(21.dp)
+                    tint = if (enabled) iconTint else iconTint.copy(alpha = 0.38f),
+                    modifier = Modifier.size(26.dp)
                 )
             }
-            Spacer(Modifier.width(14.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(
@@ -349,23 +352,24 @@ fun SettingRow(
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (enabled) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-                fontWeight = FontWeight.Medium
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             if (!subtitle.isNullOrBlank()) {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        Spacer(Modifier.width(10.dp))
         if (trailing != null) {
+            Spacer(Modifier.width(12.dp))
             trailing()
-        } else if (onClick != null) {
+        } else if (showChevron) {
             Icon(
                 painter = painterResource(R.drawable.ic_chevron_right),
                 contentDescription = null,
@@ -380,16 +384,20 @@ fun SwitchRow(
     title: String,
     subtitle: String? = null,
     @DrawableRes iconRes: Int? = null,
+    iconTint: Color = MaterialTheme.colorScheme.onSurface,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     SettingRow(
         title = title,
         subtitle = subtitle,
         iconRes = iconRes,
-        onClick = { onCheckedChange(!checked) },
+        iconTint = iconTint,
+        enabled = enabled,
+        onClick = { if (enabled) onCheckedChange(!checked) },
         trailing = {
-            Switch(checked = checked, onCheckedChange = onCheckedChange)
+            Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
         }
     )
 }

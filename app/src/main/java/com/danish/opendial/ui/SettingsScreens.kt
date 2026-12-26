@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -57,9 +59,11 @@ import com.danish.opendial.ui.components.ConfirmDialog
 import com.danish.opendial.ui.components.EmptyState
 import com.danish.opendial.ui.components.RadioRow
 import com.danish.opendial.ui.components.SettingRow
+import com.danish.opendial.ui.components.SwitchRow
 import com.danish.opendial.ui.components.TopBar
 import com.danish.opendial.util.AppIcons
 import com.danish.opendial.util.PhoneUtils
+import com.danish.opendial.ui.theme.AccentPink
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -68,17 +72,51 @@ import java.util.Locale
 private fun SettingsSection(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 4.dp)
+        style = MaterialTheme.typography.bodyMedium,
+        color = AccentPink,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp)
     )
 }
 
 @Composable
+private fun SettingsPickerDialog(
+    title: String,
+    options: List<Pair<String, () -> Unit>>,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                options.forEach { (label, action) ->
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                action()
+                                onDismiss()
+                            }
+                            .padding(vertical = 12.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+/** Root settings screen, laid out like the reference Material 3 preference list. */
+@Composable
 fun SettingsScreen(
     vm: DialerViewModel,
     onBack: () -> Unit,
+    onOpenAppIcons: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenRecentlyDeleted: () -> Unit,
@@ -88,13 +126,33 @@ fun SettingsScreen(
     onOpenPersonalize: () -> Unit,
     onOpenManageCalls: () -> Unit,
     onOpenAfterCall: () -> Unit,
+    onOpenAutoRedial: () -> Unit,
+    onOpenBlocked: () -> Unit,
+    onOpenSpeedDial: () -> Unit,
     onRequestDefaultDialer: () -> Unit,
     onRequestPermissions: () -> Unit,
     onRequestCallScreening: () -> Unit
 ) {
     val context = LocalContext.current
     var confirmReset by remember { mutableStateOf(false) }
+    var themeDialog by remember { mutableStateOf(false) }
+    var blurDialog by remember { mutableStateOf(false) }
+    var incomingDialog by remember { mutableStateOf(false) }
+    var languageDialog by remember { mutableStateOf(false) }
+    var quickResponsesDialog by remember { mutableStateOf(false) }
+    var bubbleDialog by remember { mutableStateOf(false) }
+    var simDialog by remember { mutableStateOf(false) }
+    var miscDialog by remember { mutableStateOf(false) }
+    var infoDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     val missing = vm.missingCorePermissions
+
+    fun launchSystem(intent: Intent, failMessage: String) {
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(context, failMessage, Toast.LENGTH_LONG).show()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -108,153 +166,415 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp)
         ) {
-            SettingsSection("Setup")
-            if (vm.isDefaultDialer) {
-                SettingRow(
-                    title = "Default dialer",
-                    subtitle = "OpenDial is your default dialer · call screen, blocking and call log editing enabled",
-                    iconRes = R.drawable.ic_check_circle,
-                    iconTint = MaterialTheme.colorScheme.primary
-                )
-            } else {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                ) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text(
-                            "Make OpenDial your default dialer",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Required for the in-call screen, blocking calls and editing the call log. OpenDial still works as a normal dialer without it.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Button(onClick = onRequestDefaultDialer) { Text("Set as default dialer") }
-                    }
+            // ---------------- Appearance ----------------
+            SettingsSection("Appearance")
+            SettingRow(
+                title = "App icon",
+                subtitle = "Customize icon which appears on your home screen",
+                iconRes = R.drawable.category_fill,
+                onClick = onOpenAppIcons
+            )
+            SettingRow(
+                title = "Color",
+                subtitle = "Rose",
+                iconRes = R.drawable.palette_fill_w200,
+                iconTint = MaterialTheme.colorScheme.primary,
+                onClick = onOpenAppearance
+            )
+            SettingRow(
+                title = "Tabs",
+                subtitle = "Change visible tabs, order and default tab",
+                iconRes = R.drawable.shelf_auto_hide,
+                onClick = {
+                    infoDialog = "Tabs" to "OpenDial keeps the four home tabs fixed: Notes, Favourites, Recent and Contacts."
                 }
-            }
-            if (missing.isNotEmpty()) {
-                SettingRow(
-                    title = "Permissions needed",
-                    subtitle = "Missing ${missing.size} permission(s): ${missing.joinToString(", ") { it.substringAfterLast('.') }}",
-                    iconRes = R.drawable.ic_shield,
-                    iconTint = MaterialTheme.colorScheme.error,
-                    onClick = onRequestPermissions
-                )
-            } else {
-                SettingRow(
-                    title = "Permissions",
-                    subtitle = "Contacts, call log, phone, notifications granted",
-                    iconRes = R.drawable.ic_check_circle
-                )
-            }
-            SettingRow(
-                title = "Call screening access",
-                subtitle = if (vm.isCallScreeningRole) "Granted · blocked numbers and profile reject rules are active"
-                else "Not granted · needed to reject blocked numbers and profile rules",
-                iconRes = R.drawable.ic_shield,
-                iconTint = if (vm.isCallScreeningRole) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                onClick = onRequestCallScreening
-            )
-
-            SettingsSection("Calls & customization")
-            SettingRow(
-                title = "Customize call screen",
-                subtitle = "Backgrounds, videos, blur, tint, call screen options",
-                iconRes = R.drawable.ic_wallpaper,
-                onClick = onOpenCustomize
             )
             SettingRow(
-                title = "Personalize",
-                subtitle = "Answering style, app icon, app ringer, call waiting sound",
-                iconRes = R.drawable.ic_palette,
-                onClick = onOpenPersonalize
+                title = "Contact avatar",
+                subtitle = "Contact photos come from your phone contacts",
+                iconRes = R.drawable.account_circle_fill,
+                onClick = {
+                    infoDialog = "Contact avatar" to "OpenDial reads contact photos from this phone. Sharing an avatar with other phones needs an online service, which OpenDial does not use."
+                }
             )
             SettingRow(
-                title = "Manage calls",
-                subtitle = "Profiles, groups, blocked numbers, auto redial, speed dial",
-                iconRes = R.drawable.ic_style,
-                onClick = onOpenManageCalls
-            )
-            SettingRow(
-                title = "After Call Options",
-                subtitle = "Voicemail number, after-call summary",
-                iconRes = R.drawable.ic_voicemail,
-                onClick = onOpenAfterCall
-            )
-
-            SettingsSection("App")
-            SettingRow(
-                title = "Appearance",
+                title = "Theme",
                 subtitle = when (vm.themeMode) {
                     "dark" -> "Dark"
                     "light" -> "Light"
                     else -> "System default"
                 },
-                iconRes = R.drawable.ic_dark_mode,
-                onClick = onOpenAppearance
+                iconRes = R.drawable.dark_mode_fill,
+                onClick = { themeDialog = true }
             )
             SettingRow(
-                title = "Backup & restore",
-                subtitle = "Local JSON backup via the system file picker",
-                iconRes = R.drawable.ic_backup,
+                title = "Call screen blur",
+                subtitle = when (vm.custom.settings.blurRadius) {
+                    0 -> "Turned off"
+                    in 1..4 -> "Low"
+                    in 5..11 -> "Medium"
+                    else -> "High"
+                },
+                iconRes = R.drawable.blur_on_fill,
+                onClick = { blurDialog = true }
+            )
+            SwitchRow(
+                title = "Black theme",
+                subtitle = "Use a pure black dark theme in dark mode",
+                checked = vm.uiPrefs.blackTheme,
+                onCheckedChange = { value -> vm.updateUiPrefs { it.copy(blackTheme = value) } }
+            )
+
+            // ---------------- Dial Pad ----------------
+            SettingsSection("Dial Pad")
+            SwitchRow(
+                title = "Dial pad tone",
+                subtitle = "Play a tone when you tap dial pad keys",
+                iconRes = R.drawable.dialpad_fill_pref,
+                checked = vm.uiPrefs.dialPadTone,
+                onCheckedChange = { value -> vm.updateUiPrefs { it.copy(dialPadTone = value) } }
+            )
+            SwitchRow(
+                title = "Operator/SIM Name",
+                subtitle = "Show operator and SIM name in dialer",
+                iconRes = R.drawable.info_fill,
+                checked = vm.uiPrefs.showOperator,
+                onCheckedChange = { value -> vm.updateUiPrefs { it.copy(showOperator = value) } }
+            )
+
+            // ---------------- OpenDial Configuration ----------------
+            SettingsSection("OpenDial Configuration")
+            SettingRow(
+                title = "App language",
+                subtitle = "English",
+                iconRes = R.drawable.language_fill,
+                onClick = { languageDialog = true }
+            )
+            SettingRow(
+                title = "Backup",
+                subtitle = "Backup all your configurations and settings",
+                iconRes = R.drawable.backup_fill,
                 onClick = onOpenBackup
             )
             SettingRow(
-                title = "Recently deleted",
-                subtitle = "${vm.deletedCalls.size} deleted call(s) · kept for ${vm.custom.settings.recentlyDeletedDays} days",
-                iconRes = R.drawable.ic_delete,
-                onClick = onOpenRecentlyDeleted
+                title = "Display Incoming Call As",
+                subtitle = if (vm.custom.settings.callScreenEnabled) "Full screen" else "Notification",
+                iconRes = R.drawable.phone_callback_fill,
+                onClick = { incomingDialog = true }
+            )
+            SwitchRow(
+                title = "Full screen calls",
+                subtitle = "Show incoming calls in full screen",
+                iconRes = R.drawable.fullscreen_fill,
+                checked = vm.custom.settings.callScreenEnabled,
+                onCheckedChange = { value ->
+                    vm.updateSettings { it.copy(callScreenEnabled = value) }
+                }
             )
             SettingRow(
-                title = "Restore default settings",
-                subtitle = "Reset call screen, theme, answering style and app icon. Contacts, groups, profiles and blocks stay.",
-                iconRes = R.drawable.ic_refresh,
-                onClick = { confirmReset = true }
+                title = "Auto redial",
+                subtitle = if (vm.custom.settings.autoRedial)
+                    "Every ${vm.custom.settings.autoRedialIntervalMs / 1000}s · up to ${vm.custom.settings.autoRedialMaxCount} times"
+                else "Off",
+                iconRes = R.drawable.autorenew_fill,
+                onClick = onOpenAutoRedial
+            )
+            SwitchRow(
+                title = "Swipe to call or text",
+                subtitle = "Swipe right to call and left to text in call history",
+                iconRes = R.drawable.swipe_fill,
+                checked = vm.uiPrefs.swipeToCall,
+                onCheckedChange = { value -> vm.updateUiPrefs { it.copy(swipeToCall = value) } }
+            )
+            SwitchRow(
+                title = "Flash alerts",
+                subtitle = "Flash the screen when you get an incoming call",
+                iconRes = R.drawable.flash_on_fill,
+                checked = vm.uiPrefs.flashAlerts,
+                onCheckedChange = { value -> vm.updateUiPrefs { it.copy(flashAlerts = value) } }
+            )
+            SwitchRow(
+                title = "Flip To Silence",
+                subtitle = "Flip your phone to silence incoming calls",
+                iconRes = R.drawable.vibration_fill,
+                checked = vm.uiPrefs.flipToSilence,
+                onCheckedChange = { value -> vm.updateUiPrefs { it.copy(flipToSilence = value) } }
+            )
+            SwitchRow(
+                title = "Contact Image as Background",
+                subtitle = "Use contact image (if available) as background when no custom background is assigned",
+                iconRes = R.drawable.person_book_fill,
+                checked = vm.uiPrefs.contactImageBackground,
+                onCheckedChange = { value -> vm.updateUiPrefs { it.copy(contactImageBackground = value) } }
+            )
+            SwitchRow(
+                title = "Disable proximity sensor during calls",
+                checked = vm.uiPrefs.disableProximity,
+                onCheckedChange = { value -> vm.updateUiPrefs { it.copy(disableProximity = value) } }
+            )
+
+            // ---------------- Call ----------------
+            SettingsSection("Call")
+            SettingRow(
+                title = "Default SIM Card",
+                subtitle = "Always ask",
+                iconRes = R.drawable.sim_card_2_fill,
+                onClick = { simDialog = true }
+            )
+            SwitchRow(
+                title = "Callback SIM check",
+                subtitle = "Check the SIM card before calling back",
+                iconRes = R.drawable.safety_check_fill,
+                checked = vm.uiPrefs.callbackSimCheck,
+                onCheckedChange = { value -> vm.updateUiPrefs { it.copy(callbackSimCheck = value) } }
             )
             SettingRow(
-                title = "Share OpenDial",
-                subtitle = "Tell a friend about this free and private dialer",
-                iconRes = R.drawable.ic_share,
+                title = "SIM ringtones",
+                subtitle = "Choose the ringtone used for calls",
+                iconRes = R.drawable.notifications_active_fill,
+                onClick = onOpenPersonalize
+            )
+            SwitchRow(
+                title = "Use OpenDial Ringtone",
+                subtitle = "Use the built-in OpenDial ringtone instead of the system ringtone",
+                iconRes = R.drawable.phonelink_ring_fill,
+                checked = vm.custom.settings.appRingerEnabled,
+                onCheckedChange = { value ->
+                    vm.updateSettings { it.copy(appRingerEnabled = value) }
+                }
+            )
+            SettingRow(
+                title = "Sound & vibration",
+                subtitle = "Manage system sound and vibration for calls",
+                iconRes = R.drawable.notifications_active_fill,
                 onClick = {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, "OpenDial – free & private dialer")
-                        putExtra(
-                            Intent.EXTRA_TEXT,
-                            "OpenDial is a full-featured, offline, open-source dialer with no ads and no internet permission: https://github.com/Danish797035/opendial"
-                        )
-                    }
+                    launchSystem(Intent(Settings.ACTION_SOUND_SETTINGS), "Could not open sound settings")
+                }
+            )
+            SettingRow(
+                title = "Quick responses",
+                subtitle = "Edit quick responses for rejecting calls",
+                iconRes = R.drawable.chat_fill,
+                onClick = { quickResponsesDialog = true }
+            )
+            SettingRow(
+                title = "Blocked numbers",
+                subtitle = "Manage blocked numbers",
+                iconRes = R.drawable.block_fill,
+                onClick = onOpenBlocked
+            )
+            SwitchRow(
+                title = "Call Bubble",
+                subtitle = "Show call in a floating bubble while using other apps",
+                iconRes = R.drawable.bubbles_fill,
+                checked = false,
+                onCheckedChange = { if (it) bubbleDialog = true }
+            )
+            SettingRow(
+                title = "Manage Speed Dial",
+                subtitle = "Assign speed dial keys 2–9",
+                iconRes = R.drawable.dialpad_fill_pref,
+                onClick = onOpenSpeedDial
+            )
+            SettingRow(
+                title = "Call waiting sound",
+                subtitle = "Choose the sound played for call waiting",
+                iconRes = R.drawable.ring_volume_fill,
+                onClick = onOpenPersonalize
+            )
+
+            // ---------------- Others ----------------
+            SettingsSection("Others")
+            SettingRow(
+                title = "Calling accounts",
+                onClick = {
+                    launchSystem(
+                        Intent("android.telecom.action.CHANGE_PHONE_ACCOUNTS"),
+                        "Calling accounts are not available on this device"
+                    )
+                }
+            )
+            SettingRow(
+                title = "Accessibility",
+                onClick = {
+                    launchSystem(
+                        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                        "Could not open accessibility settings"
+                    )
+                }
+            )
+            SettingRow(
+                title = "Other settings",
+                subtitle = "Change default phone app and system call settings",
+                onClick = {
+                    launchSystem(
+                        Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+                        "Could not open Android default apps settings"
+                    )
+                }
+            )
+            SettingRow(
+                title = "Clear cache",
+                subtitle = "Clear temporary files and free up storage",
+                onClick = {
                     try {
-                        context.startActivity(Intent.createChooser(send, "Share OpenDial"))
+                        context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+                        Toast.makeText(context, "Cache cleared", Toast.LENGTH_SHORT).show()
                     } catch (_: Exception) {
                     }
                 }
             )
             SettingRow(
-                title = "Privacy",
-                subtitle = "No internet permission · no ads · no tracking",
-                iconRes = R.drawable.ic_lock,
-                onClick = onOpenPrivacy
+                title = "Miscellaneous",
+                subtitle = "Recently deleted, privacy and about OpenDial",
+                onClick = { miscDialog = true }
             )
-            SettingRow(
-                title = "About OpenDial",
-                subtitle = "Version ${BuildConfigInfo.VERSION_NAME} · GPL-3.0 · source code",
-                iconRes = R.drawable.ic_info,
-                onClick = onOpenAbout
+
+            // ---------------- Setup status (only when something needs attention) ----------------
+            if (!vm.isDefaultDialer || missing.isNotEmpty() || !vm.isCallScreeningRole) {
+                SettingsSection("Setup")
+                if (!vm.isDefaultDialer) {
+                    SettingRow(
+                        title = "Default phone app",
+                        subtitle = "Tap to make OpenDial your default dialer (needed for call screen, blocking and call log editing)",
+                        iconRes = R.drawable.settings_fill,
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        onClick = onRequestDefaultDialer
+                    )
+                }
+                if (missing.isNotEmpty()) {
+                    SettingRow(
+                        title = "Permissions needed",
+                        subtitle = "Missing ${missing.size}: ${missing.joinToString(", ") { it.substringAfterLast('.') }}",
+                        iconRes = R.drawable.safety_check_fill,
+                        iconTint = MaterialTheme.colorScheme.error,
+                        onClick = onRequestPermissions
+                    )
+                }
+                if (!vm.isCallScreeningRole) {
+                    SettingRow(
+                        title = "Call screening access",
+                        subtitle = "Needed to reject blocked numbers and profile rules",
+                        iconRes = R.drawable.safety_check_fill,
+                        iconTint = MaterialTheme.colorScheme.error,
+                        onClick = onRequestCallScreening
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "OpenDial ${BuildConfigInfo.VERSION_NAME} · GPL-3.0 · no ads · no internet permission",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
             )
         }
     }
 
+    if (themeDialog) {
+        SettingsPickerDialog(
+            title = "Theme",
+            options = listOf(
+                "System default" to { vm.updateThemeMode("system") },
+                "Light" to { vm.updateThemeMode("light") },
+                "Dark" to { vm.updateThemeMode("dark") }
+            ),
+            onDismiss = { themeDialog = false }
+        )
+    }
+    if (blurDialog) {
+        SettingsPickerDialog(
+            title = "Call screen blur",
+            options = listOf(
+                "Turned off" to { vm.updateSettings { it.copy(blurRadius = 0) } },
+                "Low" to { vm.updateSettings { it.copy(blurRadius = 3) } },
+                "Medium" to { vm.updateSettings { it.copy(blurRadius = 8) } },
+                "High" to { vm.updateSettings { it.copy(blurRadius = 16) } }
+            ),
+            onDismiss = { blurDialog = false }
+        )
+    }
+    if (incomingDialog) {
+        SettingsPickerDialog(
+            title = "Display Incoming Call As",
+            options = listOf(
+                "Full screen" to { vm.updateSettings { it.copy(callScreenEnabled = true) } },
+                "Notification" to { vm.updateSettings { it.copy(callScreenEnabled = false) } }
+            ),
+            onDismiss = { incomingDialog = false }
+        )
+    }
+    if (languageDialog) {
+        SettingsPickerDialog(
+            title = "App language",
+            options = listOf("English" to {}),
+            onDismiss = { languageDialog = false }
+        )
+    }
+    if (quickResponsesDialog) {
+        AlertDialog(
+            onDismissRequest = { quickResponsesDialog = false },
+            title = { Text("Quick responses") },
+            text = {
+                Text("Quick replies for rejecting a call with a message are not editable in this offline build.")
+            },
+            confirmButton = {
+                TextButton(onClick = { quickResponsesDialog = false }) { Text("OK") }
+            }
+        )
+    }
+    if (bubbleDialog) {
+        AlertDialog(
+            onDismissRequest = { bubbleDialog = false },
+            title = { Text("Call Bubble") },
+            text = {
+                Text("A floating call bubble needs the display-over-other-apps permission and is not included in this offline build.")
+            },
+            confirmButton = {
+                TextButton(onClick = { bubbleDialog = false }) { Text("OK") }
+            }
+        )
+    }
+    if (simDialog) {
+        AlertDialog(
+            onDismissRequest = { simDialog = false },
+            title = { Text("Default SIM Card") },
+            text = {
+                Text("Android asks which SIM to use for each call. You can change the default SIM in the system SIM settings.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    simDialog = false
+                    launchSystem(Intent(Settings.ACTION_WIRELESS_SETTINGS), "Could not open SIM settings")
+                }) { Text("Open SIM settings") }
+            },
+            dismissButton = {
+                TextButton(onClick = { simDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+    if (miscDialog) {
+        SettingsPickerDialog(
+            title = "Miscellaneous",
+            options = listOf(
+                "Recently deleted" to onOpenRecentlyDeleted,
+                "Privacy policy" to onOpenPrivacy,
+                "About OpenDial" to onOpenAbout,
+                "Restore default settings" to { confirmReset = true }
+            ),
+            onDismiss = { miscDialog = false }
+        )
+    }
+    infoDialog?.let { (title, message) ->
+        AlertDialog(
+            onDismissRequest = { infoDialog = null },
+            title = { Text(title) },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = { infoDialog = null }) { Text("OK") }
+            }
+        )
+    }
     if (confirmReset) {
         ConfirmDialog(
             title = "Restore default settings?",

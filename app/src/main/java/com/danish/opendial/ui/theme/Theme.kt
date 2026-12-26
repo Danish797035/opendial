@@ -2,11 +2,18 @@ package com.danish.opendial.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import com.danish.opendial.R
 
+// Legacy accent colours used by the call screen controls.
 val CallGreen = Color(0xFF439546)
 val CallRed = Color(0xFFE53935)
 val StarAmber = Color(0xFFF59E0B)
@@ -14,91 +21,159 @@ val BrandPink = Color(0xFFFF365A)
 val MissedRed = Color(0xFFE0230E)
 val OutgoingGreen = Color(0xFF2E9E5B)
 
+// Colours taken from the reference pink Material 3 palette.
+val AccentPink = Color(0xFFFF365A) // colorAccent (preference category headings, highlights)
+val ArrowIncoming = Color(0xFF2196F3)
+val ArrowOutgoing = Color(0xFF33D627)
+val ArrowMissed = Color(0xFFE0230E)
+val CallButtonGreen = Color(0xFF359523)
+val DialpadLight = Color(0xFFF4F4F4)
+val DialpadDark = Color(0xFF1C1C1C)
+val BottomNavLight = Color(0xFFFFFFFF)
+val BottomNavDark = Color(0xFF1E1E1E)
+val TextGrey = Color(0xFF757575)
+
 private val LightColors = lightColorScheme(
-    primary = Color(0xFFFF365A),
+    primary = Color(0xFFBC0049),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFFD6DE),
-    onPrimaryContainer = Color(0xFF3F0012),
-    secondary = Color(0xFF8E4B5B),
+    primaryContainer = Color(0xFFFFD9DF),
+    onPrimaryContainer = Color(0xFF400013),
+    secondary = Color(0xFF76565B),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFFFDCE3),
-    onSecondaryContainer = Color(0xFF3A0715),
-    tertiary = Color(0xFF6C5CA8),
+    secondaryContainer = Color(0xFFFFD9DE),
+    onSecondaryContainer = Color(0xFF2B1519),
+    tertiary = Color(0xFF795831),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFE8DEFF),
-    onTertiaryContainer = Color(0xFF23105B),
-    background = Color(0xFFFBFBFB),
-    onBackground = Color(0xFF111111),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF111111),
-    surfaceVariant = Color(0xFFF5F5F5),
-    onSurfaceVariant = Color(0xFF757575),
-    outline = Color(0xFFBDBDBD),
-    outlineVariant = Color(0xFFEEEEEE),
-    error = Color(0xFFD32F2F),
+    tertiaryContainer = Color(0xFFFFDDB8),
+    onTertiaryContainer = Color(0xFF2C1700),
+    error = Color(0xFFBA1B1B),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002),
+    errorContainer = Color(0xFFFFDAD4),
+    onErrorContainer = Color(0xFF410001),
+    background = Color(0xFFFCFCFC),
+    onBackground = Color(0xFF201A1B),
+    surface = Color(0xFFFCFCFC),
+    onSurface = Color(0xFF201A1B),
+    surfaceVariant = Color(0xFFF4DDDF),
+    onSurfaceVariant = Color(0xFF524345),
+    outline = Color(0xFF79747E),
+    outlineVariant = Color(0xFFCAC4D0),
+    inverseSurface = Color(0xFF362F30),
+    inverseOnSurface = Color(0xFFFAEEEE),
+    inversePrimary = Color(0xFFFFB2C0),
+    surfaceTint = Color(0xFFBC0049),
+    scrim = Color(0xFF000000),
+    // Baseline Material 3 containers (the reference theme leaves these untouched).
+    surfaceBright = Color(0xFFFEF7FF),
+    surfaceDim = Color(0xFFDED8E1),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFAFAFA),
-    surfaceContainer = Color(0xFFF5F5F5),
-    surfaceContainerHigh = Color(0xFFF1F1F1),
-    surfaceContainerHighest = Color(0xFFECECEC),
-    surfaceBright = Color(0xFFFFFFFF),
-    surfaceDim = Color(0xFFE0E0E0),
-    inverseSurface = Color(0xFF2B2B2B),
-    inverseOnSurface = Color(0xFFF2F2F2),
-    inversePrimary = Color(0xFFFFB1C1),
-    scrim = Color(0xFF000000)
+    surfaceContainerLow = Color(0xFFF7F2FA),
+    surfaceContainer = Color(0xFFF3EDF7),
+    surfaceContainerHigh = Color(0xFFECE6F0),
+    surfaceContainerHighest = Color(0xFFE6E0E9)
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFFF6B85),
-    onPrimary = Color(0xFF4F0018),
-    primaryContainer = Color(0xFF7A1730),
-    onPrimaryContainer = Color(0xFFFFD6DE),
-    secondary = Color(0xFFFFB2C1),
-    onSecondary = Color(0xFF571D2C),
-    secondaryContainer = Color(0xFF713342),
-    onSecondaryContainer = Color(0xFFFFDCE3),
-    tertiary = Color(0xFFCFBDFF),
-    onTertiary = Color(0xFF3B2975),
-    tertiaryContainer = Color(0xFF53418E),
-    onTertiaryContainer = Color(0xFFE8DEFF),
-    background = Color(0xFF121212),
-    onBackground = Color(0xFFEDEDED),
-    surface = Color(0xFF1A1A1A),
-    onSurface = Color(0xFFEDEDED),
-    surfaceVariant = Color(0xFF2A2A2A),
-    onSurfaceVariant = Color(0xFFB0B0B0),
-    outline = Color(0xFF7A7A7A),
-    outlineVariant = Color(0xFF333333),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
-    surfaceContainerLowest = Color(0xFF0E0E0E),
-    surfaceContainerLow = Color(0xFF191919),
-    surfaceContainer = Color(0xFF1F1F1F),
-    surfaceContainerHigh = Color(0xFF272727),
-    surfaceContainerHighest = Color(0xFF303030),
-    surfaceBright = Color(0xFF3A3A3A),
-    surfaceDim = Color(0xFF121212),
-    inverseSurface = Color(0xFFEDEDED),
-    inverseOnSurface = Color(0xFF2B2B2B),
-    inversePrimary = Color(0xFFFF365A),
-    scrim = Color(0xFF000000)
+    primary = Color(0xFFFFB2C0),
+    onPrimary = Color(0xFF670024),
+    primaryContainer = Color(0xFF900036),
+    onPrimaryContainer = Color(0xFFFFD9DF),
+    secondary = Color(0xFFE5BDC2),
+    onSecondary = Color(0xFF43292D),
+    secondaryContainer = Color(0xFF5C3F43),
+    onSecondaryContainer = Color(0xFFFFD9DE),
+    tertiary = Color(0xFFEBBF90),
+    onTertiary = Color(0xFF452B08),
+    tertiaryContainer = Color(0xFF5F411C),
+    onTertiaryContainer = Color(0xFFFFDDB8),
+    error = Color(0xFFFFB4A9),
+    onError = Color(0xFF680003),
+    errorContainer = Color(0xFF930006),
+    onErrorContainer = Color(0xFFFFDAD4),
+    background = Color(0xFF201A1B),
+    onBackground = Color(0xFFECE0E0),
+    surface = Color(0xFF201A1B),
+    onSurface = Color(0xFFECE0E0),
+    surfaceVariant = Color(0xFF524345),
+    onSurfaceVariant = Color(0xFFD6C1C3),
+    outline = Color(0xFF938F99),
+    outlineVariant = Color(0xFF49454F),
+    inverseSurface = Color(0xFFECE0E0),
+    inverseOnSurface = Color(0xFF352F2F),
+    inversePrimary = Color(0xFFBC0049),
+    surfaceTint = Color(0xFFFFB2C0),
+    scrim = Color(0xFF000000),
+    surfaceBright = Color(0xFF3B383E),
+    surfaceDim = Color(0xFF141218),
+    surfaceContainerLowest = Color(0xFF141218),
+    surfaceContainerLow = Color(0xFF1D1B20),
+    surfaceContainer = Color(0xFF211F26),
+    surfaceContainerHigh = Color(0xFF2B2930),
+    surfaceContainerHighest = Color(0xFF36343B)
+)
+
+/** Pure black variant of the dark scheme (Black theme switch). */
+private val BlackColors = DarkColors.copy(
+    background = Color(0xFF000000),
+    surface = Color(0xFF000000),
+    surfaceBright = Color(0xFF1C1B1F),
+    surfaceDim = Color(0xFF000000),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF0A0A0A),
+    surfaceContainer = Color(0xFF101010),
+    surfaceContainerHigh = Color(0xFF161616),
+    surfaceContainerHighest = Color(0xFF1E1E1E)
+)
+
+private val InterFamily = FontFamily(
+    Font(R.font.inter, weight = FontWeight.Normal),
+    Font(R.font.inter, weight = FontWeight.Light),
+    Font(R.font.inter_medium, weight = FontWeight.Medium),
+    Font(R.font.inter_medium, weight = FontWeight.SemiBold),
+    Font(R.font.inter_medium, weight = FontWeight.Bold)
+)
+
+private fun TextStyle.jolt(weight: FontWeight = FontWeight.Normal): TextStyle =
+    copy(fontFamily = InterFamily, fontWeight = weight)
+
+private val BaseTypography = Typography()
+
+private val JoltTypography = Typography(
+    displayLarge = BaseTypography.displayLarge.jolt(FontWeight.Bold),
+    displayMedium = BaseTypography.displayMedium.jolt(FontWeight.Bold),
+    displaySmall = BaseTypography.displaySmall.jolt(FontWeight.Bold),
+    headlineLarge = BaseTypography.headlineLarge.jolt(FontWeight.Bold),
+    headlineMedium = BaseTypography.headlineMedium.jolt(FontWeight.Bold),
+    headlineSmall = BaseTypography.headlineSmall.jolt(FontWeight.Bold),
+    titleLarge = BaseTypography.titleLarge.jolt(FontWeight.Bold),
+    titleMedium = BaseTypography.titleMedium.jolt(FontWeight.Medium),
+    titleSmall = BaseTypography.titleSmall.jolt(FontWeight.Medium),
+    bodyLarge = BaseTypography.bodyLarge.jolt(),
+    bodyMedium = BaseTypography.bodyMedium.jolt(),
+    bodySmall = BaseTypography.bodySmall.jolt(),
+    labelLarge = BaseTypography.labelLarge.jolt(FontWeight.Bold),
+    labelMedium = BaseTypography.labelMedium.jolt(FontWeight.Medium),
+    labelSmall = BaseTypography.labelSmall.jolt(FontWeight.Medium)
 )
 
 @Composable
-fun OpenDialTheme(themeMode: String, content: @Composable () -> Unit) {
+fun OpenDialTheme(
+    themeMode: String,
+    blackTheme: Boolean = false,
+    content: @Composable () -> Unit
+) {
     val darkTheme = when (themeMode) {
         "dark" -> true
         "light" -> false
         else -> isSystemInDarkTheme()
     }
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = when {
+            darkTheme && blackTheme -> BlackColors
+            darkTheme -> DarkColors
+            else -> LightColors
+        },
+        typography = JoltTypography,
         content = content
     )
 }

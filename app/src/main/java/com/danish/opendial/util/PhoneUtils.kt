@@ -119,6 +119,20 @@ object PhoneUtils {
         }
     }
 
+    fun formatCallTimeOnly(timestamp: Long): String {
+        if (timestamp <= 0) return ""
+        val now = Calendar.getInstance()
+        val then = Calendar.getInstance().apply { timeInMillis = timestamp }
+        val sameYear = now.get(Calendar.YEAR) == then.get(Calendar.YEAR)
+        val dayDiff = now.get(Calendar.DAY_OF_YEAR) - then.get(Calendar.DAY_OF_YEAR)
+        return when {
+            sameYear && dayDiff == 0 -> SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(timestamp))
+            sameYear && dayDiff == 1 -> "Yesterday"
+            sameYear -> SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(timestamp))
+            else -> SimpleDateFormat("dd/MM/yy", Locale.getDefault()).format(Date(timestamp))
+        }
+    }
+
     fun formatDay(timestamp: Long): String {
         if (timestamp <= 0) return ""
         val now = Calendar.getInstance()

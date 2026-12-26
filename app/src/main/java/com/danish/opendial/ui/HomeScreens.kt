@@ -9,11 +9,13 @@ import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,12 +27,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -63,8 +69,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -84,17 +92,24 @@ import com.danish.opendial.ui.components.EmptyState
 import com.danish.opendial.ui.components.PermissionPrompt
 import com.danish.opendial.ui.components.SectionLabel
 import com.danish.opendial.ui.components.TopBar
+import com.danish.opendial.ui.theme.CallButtonGreen
 import com.danish.opendial.ui.theme.CallGreen
+import com.danish.opendial.ui.theme.DialpadDark
+import com.danish.opendial.ui.theme.DialpadLight
 import com.danish.opendial.ui.theme.MissedRed
 import com.danish.opendial.ui.theme.OutgoingGreen
 import com.danish.opendial.util.PhoneUtils
 import java.util.Calendar
 
-enum class BottomTab(val label: String, @DrawableRes val icon: Int) {
-    NOTES("Notes", R.drawable.ic_notes),
-    FAVOURITES("Favourites", R.drawable.ic_star),
-    RECENTS("Recents", R.drawable.ic_history),
-    CONTACTS("Contacts", R.drawable.ic_contacts)
+enum class BottomTab(
+    val label: String,
+    @DrawableRes val icon: Int,
+    @DrawableRes val iconSelected: Int
+) {
+    NOTES("Notes", R.drawable.outline_event_note_24, R.drawable.baseline_event_note_24),
+    FAVOURITES("Favourites", R.drawable.ic_star_outline, R.drawable.ic_star_fill),
+    RECENTS("Recents", R.drawable.ic_recents_outline, R.drawable.ic_recents_fill),
+    CONTACTS("Contacts", R.drawable.ic_contacts_outline, R.drawable.ic_contacts_fill)
 }
 
 enum class RecentFilter(val label: String) {
@@ -113,8 +128,7 @@ fun HomeTopBar(
     onActivateSearch: () -> Unit,
     onDeactivateSearch: () -> Unit,
     onFilter: () -> Unit,
-    filterLabel: String,
-    onGroups: () -> Unit
+    filterLabel: String
 ) {
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(searchActive) {
@@ -125,122 +139,118 @@ fun HomeTopBar(
             }
         }
     }
+    val iconTint = MaterialTheme.colorScheme.onSurface
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 20.dp, vertical = 10.dp)
     ) {
-        if (searchActive) {
-            IconButton(onClick = onDeactivateSearch) {
-                Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
-            }
-            Surface(
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_search),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier
-                            .weight(1f)
-                            .focusRequester(focusRequester),
-                        decorationBox = { inner ->
-                            Box(contentAlignment = Alignment.CenterStart) {
-                                if (query.isEmpty()) {
-                                    Text(
-                                        "Search name or number",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                inner()
-                            }
-                        }
-                    )
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(
-                                painterResource(R.drawable.ic_close),
-                                contentDescription = "Clear",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        } else {
-            Surface(
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest
+        ) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp),
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                tonalElevation = 1.dp
+                    .padding(5.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = if (searchActive) onDeactivateSearch else onMenu),
+                    contentAlignment = Alignment.Center
                 ) {
-                    IconButton(onClick = onMenu) {
-                        Icon(painterResource(R.drawable.ic_menu), contentDescription = "Menu")
-                    }
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable(onClick = onActivateSearch)
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_search),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    Icon(
+                        painterResource(if (searchActive) R.drawable.ic_arrow_back else R.drawable.ic_menu),
+                        contentDescription = if (searchActive) "Back" else "Menu",
+                        tint = iconTint,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(if (searchActive) Modifier else Modifier.clickable(onClick = onActivateSearch))
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (searchActive) {
+                        BasicTextField(
+                            value = query,
+                            onValueChange = onQueryChange,
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                fontSize = 16.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester),
+                            decorationBox = { inner ->
+                                Box(contentAlignment = Alignment.CenterStart) {
+                                    if (query.isEmpty()) {
+                                        Text(
+                                            "Search name or number",
+                                            fontSize = 16.sp,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    inner()
+                                }
+                            }
                         )
-                        Spacer(Modifier.width(10.dp))
+                    } else {
                         Text(
                             "Search name or number",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 16.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    IconButton(onClick = onFilter) {
+                }
+                if (searchActive && query.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable { onQueryChange("") },
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
-                            painterResource(R.drawable.ic_filter_list),
-                            contentDescription = "Filter: $filterLabel",
-                            tint = if (filterLabel == RecentFilter.ALL.label) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            }
+                            painterResource(R.drawable.ic_close),
+                            contentDescription = "Clear",
+                            tint = iconTint,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
-                    IconButton(onClick = onGroups) {
-                        Icon(
-                            painterResource(R.drawable.ic_groups),
-                            contentDescription = "Groups",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onFilter),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_filter_list),
+                        contentDescription = "Filter: $filterLabel",
+                        tint = iconTint,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    if (filterLabel != RecentFilter.ALL.label) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 10.dp, bottom = 10.dp)
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
                         )
                     }
                 }
@@ -365,10 +375,11 @@ fun RecentsTab(
                     item(key = "day_$day") {
                         Text(
                             text = day,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp)
+                            fontSize = 13.sp,
+                            color = Color(0xFF808080),
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.03.sp,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 7.dp)
                         )
                     }
                     items(calls, key = { it.id }) { item ->
@@ -377,10 +388,9 @@ fun RecentsTab(
                         val isExpanded = expanded == item.id
                         val selecting = selection.isNotEmpty()
                         val checked = item.id in selection
-                        Card(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
                                 .combinedClickable(
                                     onClick = {
                                         if (selecting) {
@@ -392,125 +402,79 @@ fun RecentsTab(
                                     onLongClick = {
                                         selection = if (checked) selection - item.id else selection + item.id
                                     }
-                                ),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                                )
                         ) {
-                            Column(Modifier.fillMaxWidth()) {
-                                Row(
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (selecting) {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = { value ->
+                                            selection = if (value) selection + item.id else selection - item.id
+                                        }
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                }
+                                ContactAvatar(
+                                    name = contact?.name ?: item.cachedName,
+                                    number = item.number,
+                                    contactId = contact?.contactId ?: -1L,
+                                    size = 30.dp
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = displayName,
+                                    fontSize = 17.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(2.dp))
+                                Text(
+                                    text = PhoneUtils.formatCallTimeOnly(item.date),
+                                    fontSize = 14.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Icon(
+                                    painterResource(callTypeIcon(item.type)),
+                                    contentDescription = callTypeLabel(item.type),
+                                    tint = callTypeColor(item.type),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            if (isExpanded && !selecting) {
+                                Surface(
+                                    shape = RoundedCornerShape(25),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 8.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)
                                 ) {
-                                    if (selecting) {
-                                        Checkbox(
-                                            checked = checked,
-                                            onCheckedChange = { value ->
-                                                selection = if (value) selection + item.id else selection - item.id
-                                            }
-                                        )
-                                    } else {
-                                        Spacer(Modifier.width(4.dp))
-                                    }
-                                    ContactAvatar(
-                                        name = contact?.name ?: item.cachedName,
-                                        number = item.number,
-                                        contactId = contact?.contactId ?: -1L,
-                                        size = 46.dp
-                                    )
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            text = displayName,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (item.type == CallLog.Calls.MISSED_TYPE || item.type == CallLog.Calls.REJECTED_TYPE) MissedRed
-                                            else MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(Modifier.height(3.dp))
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                painterResource(callTypeIcon(item.type)),
-                                                contentDescription = callTypeLabel(item.type),
-                                                tint = callTypeColor(item.type),
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                            val duration = if (item.durationSec > 0) " · ${PhoneUtils.formatDuration(item.durationSec)}" else ""
-                                            Text(
-                                                text = "${callTypeLabel(item.type)}$duration",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1
-                                            )
-                                        }
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(
-                                            text = PhoneUtils.formatCallDate(item.date),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1
-                                        )
-                                    }
-                                    IconButton(onClick = {
-                                        PhoneUtils.call(context, item.number)
-                                    }) {
-                                        Icon(
-                                            painterResource(R.drawable.ic_call),
-                                            contentDescription = "Call",
-                                            tint = CallGreen
-                                        )
-                                    }
-                                    if (!selecting) {
-                                        IconButton(onClick = { expanded = if (isExpanded) null else item.id }) {
-                                            Icon(
-                                                painterResource(R.drawable.ic_expand_more),
-                                                contentDescription = if (isExpanded) "Hide options" else "Show options",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.rotate(if (isExpanded) 180f else 0f)
-                                            )
-                                        }
-                                    }
-                                }
-                                if (isExpanded && !selecting) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(start = 16.dp, end = 8.dp, bottom = 10.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            .padding(vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        RecentAction(R.drawable.ic_call, "Call now") { PhoneUtils.call(context, item.number) }
+                                        Spacer(Modifier.width(30.dp))
                                         if (contact != null) {
-                                            RecentOption(
-                                                icon = R.drawable.ic_view_contact,
-                                                label = "View contact",
-                                                modifier = Modifier.weight(1f)
-                                            ) { onOpenContact(item.number) }
+                                            RecentAction(R.drawable.ic_view_contact, "View contact") { onOpenContact(item.number) }
                                         } else {
-                                            RecentOption(
-                                                icon = R.drawable.ic_person_add,
-                                                label = "Add contact",
-                                                modifier = Modifier.weight(1f)
-                                            ) { PhoneUtils.addToContacts(context, item.number) }
+                                            RecentAction(R.drawable.ic_person_add, "Add contact") { PhoneUtils.addToContacts(context, item.number) }
                                         }
-                                        RecentOption(
-                                            icon = R.drawable.ic_chat,
-                                            label = "Message",
-                                            modifier = Modifier.weight(1f)
-                                        ) { PhoneUtils.sendSms(context, item.number) }
-                                        RecentOption(
-                                            icon = R.drawable.ic_history,
-                                            label = "History",
-                                            modifier = Modifier.weight(1f)
-                                        ) { onOpenHistory(item.number) }
-                                        RecentOption(
-                                            icon = R.drawable.ic_call,
-                                            label = "Call now",
-                                            modifier = Modifier.weight(1f)
-                                        ) { PhoneUtils.call(context, item.number) }
+                                        Spacer(Modifier.width(30.dp))
+                                        RecentAction(R.drawable.ic_chat, "Message") { PhoneUtils.sendSms(context, item.number) }
+                                        Spacer(Modifier.width(30.dp))
+                                        RecentAction(R.drawable.ic_history, "History") { onOpenHistory(item.number) }
                                     }
                                 }
                             }
@@ -566,32 +530,25 @@ fun RecentsTab(
 }
 
 @Composable
-private fun RecentOption(
+private fun RecentAction(
     @DrawableRes icon: Int,
     label: String,
-    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp, horizontal = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Box(
+        modifier = Modifier
+            .size(50.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
         Icon(
             painterResource(icon),
             contentDescription = label,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(Modifier.height(3.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            modifier = Modifier.size(24.dp)
         )
     }
 }
@@ -616,8 +573,9 @@ private fun callTypeLabel(type: Int): String = when (type) {
 
 @Composable
 private fun callTypeColor(type: Int): Color = when (type) {
-    CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE -> MissedRed
-    CallLog.Calls.OUTGOING_TYPE -> OutgoingGreen
+    CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE -> com.danish.opendial.ui.theme.ArrowMissed
+    CallLog.Calls.OUTGOING_TYPE -> com.danish.opendial.ui.theme.ArrowOutgoing
+    CallLog.Calls.INCOMING_TYPE -> com.danish.opendial.ui.theme.ArrowIncoming
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
@@ -728,6 +686,7 @@ fun ContactsTab(
 
 // ---- Favourites ----------------------------------------------------------
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FavouritesTab(
     vm: DialerViewModel,
@@ -736,6 +695,7 @@ fun FavouritesTab(
     val context = LocalContext.current
     var showPicker by remember { mutableStateOf(false) }
     var pendingRemove by remember { mutableStateOf<Favourite?>(null) }
+    var actionFor by remember { mutableStateOf<Favourite?>(null) }
 
     Box(Modifier.fillMaxSize()) {
         if (vm.favourites.isEmpty()) {
@@ -747,107 +707,109 @@ fun FavouritesTab(
                 onAction = { showPicker = true }
             )
         } else {
-            LazyColumn(
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp)
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    start = 10.dp, end = 10.dp, top = 20.dp, bottom = 96.dp
+                )
             ) {
                 item(key = "add_fav") {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .clickable { showPicker = true }
+                            .padding(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        OutlinedButton(onClick = { showPicker = true }) {
-                            Icon(painterResource(R.drawable.ic_person_add), contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Add favourite")
+                        Box(
+                            modifier = Modifier
+                                .size(100.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_person_add),
+                                contentDescription = "Add favourite",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(36.dp)
+                            )
                         }
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            "Add favourite",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
-                items(vm.favourites, key = { PhoneUtils.normalize(it.number) + it.number }) { favourite ->
-                    val index = vm.favourites.indexOf(favourite)
+                itemsIndexed(
+                    vm.favourites,
+                    key = { _, f -> PhoneUtils.normalize(f.number) + f.number }
+                ) { index, favourite ->
                     val normalized = PhoneUtils.normalize(favourite.number)
                     val contact = vm.findContact(favourite.number)
                     val speedKey = vm.speedDial.entries.firstOrNull {
                         PhoneUtils.normalize(it.value.number) == normalized
                     }?.key
-                    Card(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                            .clickable { onOpenContact(favourite.number) },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                            .combinedClickable(
+                                onClick = { onOpenContact(favourite.number) },
+                                onLongClick = { actionFor = favourite }
+                            )
+                            .padding(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Box {
                             ContactAvatar(
                                 name = contact?.name ?: favourite.name,
                                 number = favourite.number,
                                 contactId = contact?.contactId ?: favourite.contactId,
-                                size = 46.dp
+                                size = 100.dp
                             )
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    contact?.name ?: favourite.name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    favourite.number,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                                if (speedKey != null) {
-                                    Text(
-                                        "Speed dial $speedKey",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = { vm.reorderFavourite(index, index - 1) },
-                                enabled = index > 0,
-                                modifier = Modifier.size(36.dp)
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+                                    .clickable { actionFor = favourite },
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    painterResource(R.drawable.ic_expand_more),
-                                    contentDescription = "Move up",
-                                    modifier = Modifier.rotate(180f)
-                                )
-                            }
-                            IconButton(
-                                onClick = { vm.reorderFavourite(index, index + 1) },
-                                enabled = index < vm.favourites.lastIndex,
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(painterResource(R.drawable.ic_expand_more), contentDescription = "Move down")
-                            }
-                            IconButton(onClick = { PhoneUtils.call(context, favourite.number) }) {
-                                Icon(
-                                    painterResource(R.drawable.ic_call),
-                                    contentDescription = "Call",
-                                    tint = CallGreen
-                                )
-                            }
-                            IconButton(onClick = { pendingRemove = favourite }) {
-                                Icon(
-                                    painterResource(R.drawable.ic_star),
-                                    contentDescription = "Remove favourite",
-                                    tint = MaterialTheme.colorScheme.primary
+                                    painterResource(R.drawable.ic_drag_indicator),
+                                    contentDescription = "Favourite options",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            contact?.name ?: favourite.name,
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            if (speedKey != null) "Speed dial $speedKey · ${favourite.number}" else favourite.number,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -863,6 +825,80 @@ fun FavouritesTab(
                 showPicker = false
             },
             onDismiss = { showPicker = false }
+        )
+    }
+    actionFor?.let { fav ->
+        val index = vm.favourites.indexOf(fav)
+        AlertDialog(
+            onDismissRequest = { actionFor = null },
+            title = { Text(fav.name) },
+            text = {
+                Column {
+                    Text(
+                        "Call",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                actionFor = null
+                                PhoneUtils.call(context, fav.number)
+                            }
+                            .padding(vertical = 12.dp)
+                    )
+                    Text(
+                        "Open contact",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                actionFor = null
+                                onOpenContact(fav.number)
+                            }
+                            .padding(vertical = 12.dp)
+                    )
+                    if (index > 0) {
+                        Text(
+                            "Move left",
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    actionFor = null
+                                    vm.reorderFavourite(index, index - 1)
+                                }
+                                .padding(vertical = 12.dp)
+                        )
+                    }
+                    if (index in 0 until vm.favourites.lastIndex) {
+                        Text(
+                            "Move right",
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    actionFor = null
+                                    vm.reorderFavourite(index, index + 1)
+                                }
+                                .padding(vertical = 12.dp)
+                        )
+                    }
+                    Text(
+                        "Remove favourite",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                actionFor = null
+                                pendingRemove = fav
+                            }
+                            .padding(vertical = 12.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { actionFor = null }) { Text("Close") }
+            }
         )
     }
     pendingRemove?.let { fav ->
@@ -919,102 +955,91 @@ fun NotesTab(
                         note.number.isNotBlank() -> note.number
                         else -> "Note"
                     }
-                    Card(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                            .clickable { onOpenNote(note.id) },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                            .clickable { onOpenNote(note.id) }
+                            .padding(start = 23.dp, end = 12.dp, top = 13.dp, bottom = 13.dp)
                     ) {
-                        Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                title,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (note.number.isNotBlank()) {
+                                IconButton(
+                                    onClick = { PhoneUtils.call(context, note.number) },
+                                    modifier = Modifier.size(36.dp)
                                 ) {
                                     Icon(
-                                        painterResource(R.drawable.ic_edit_note),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        title,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (note.name.isNotBlank() && note.number.isNotBlank()) {
-                                        Text(
-                                            note.number,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                                if (note.number.isNotBlank()) {
-                                    IconButton(onClick = { PhoneUtils.call(context, note.number) }) {
-                                        Icon(
-                                            painterResource(R.drawable.ic_call),
-                                            contentDescription = "Call",
-                                            tint = CallGreen
-                                        )
-                                    }
-                                }
-                                IconButton(onClick = { pendingDelete = note }) {
-                                    Icon(
-                                        painterResource(R.drawable.ic_delete),
-                                        contentDescription = "Delete note",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        painterResource(R.drawable.ic_call),
+                                        contentDescription = "Call",
+                                        tint = CallGreen,
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                             }
-                            Spacer(Modifier.height(6.dp))
+                            IconButton(
+                                onClick = { pendingDelete = note },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.ic_delete),
+                                    contentDescription = "Delete note",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        if (note.text.isNotBlank()) {
+                            Spacer(Modifier.height(5.dp))
                             Text(
                                 note.text,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(end = 12.dp)
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(end = 12.dp)
-                            ) {
-                                Text(
-                                    PhoneUtils.formatShortDateTime(note.createdAt),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (note.reminderAt > 0) {
-                                    Spacer(Modifier.width(12.dp))
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (note.reminderAt > 0) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(25.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Icon(
                                         painterResource(R.drawable.ic_bell),
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
-                                    Spacer(Modifier.width(4.dp))
+                                    Spacer(Modifier.width(6.dp))
                                     Text(
                                         "Reminder ${PhoneUtils.formatShortDateTime(note.reminderAt)}" +
                                             if (note.reminderAt <= System.currentTimeMillis()) " (done)" else "",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
+                                Spacer(Modifier.width(10.dp))
                             }
+                            Text(
+                                (if (note.name.isNotBlank() && note.number.isNotBlank()) note.number + " · " else "") +
+                                    PhoneUtils.formatShortDateTime(note.createdAt),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -1419,7 +1444,6 @@ fun DialpadSheet(
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var lastKey by remember { mutableStateOf("") }
     val tone = remember {
         try {
             ToneGenerator(AudioManager.STREAM_DTMF, 70)
@@ -1437,7 +1461,7 @@ fun DialpadSheet(
     }
 
     fun playTone(key: String) {
-        lastKey = key
+        if (!vm.uiPrefs.dialPadTone) return
         val code = when (key) {
             "0" -> ToneGenerator.TONE_DTMF_0
             "1" -> ToneGenerator.TONE_DTMF_1
@@ -1490,6 +1514,21 @@ fun DialpadSheet(
         playTone(key)
     }
 
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val textPrimary = if (dark) Color.White else Color.Black
+    val keyColor = if (dark) DialpadDark else DialpadLight
+    val callBg = if (dark) Color(0xFF93E484) else CallButtonGreen
+    val callFg = if (dark) Color(0xFF1C1C1C) else Color.White
+    val dividerColor = if (dark) Color(0xFF3E3E3E) else Color(0xFFDDDDDD)
+    val operatorName = if (!vm.uiPrefs.showOperator) "" else remember(dark) {
+        try {
+            val tm = context.getSystemService(android.telephony.TelephonyManager::class.java)
+            tm?.networkOperatorName.orEmpty().ifBlank { tm?.simOperatorName.orEmpty() }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -1498,37 +1537,69 @@ fun DialpadSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
                 .navigationBarsPadding()
-                .padding(bottom = 12.dp),
+                .padding(bottom = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(0.4.dp)
+                    .background(dividerColor)
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = draft.ifEmpty { "Enter a number" },
-                    style = if (draft.isEmpty()) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineMedium,
-                    color = if (draft.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    fontWeight = if (draft.isEmpty()) FontWeight.Normal else FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (draft.isNotEmpty()) {
-                    IconButton(onClick = { vm.dialDraft = draft.dropLast(1) }) {
-                        Icon(painterResource(R.drawable.ic_backspace), contentDescription = "Delete digit")
+                Box(modifier = Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+                    if (draft.isNotEmpty()) {
+                        IconButton(onClick = { PhoneUtils.addToContacts(context, draft) }) {
+                            Icon(
+                                painterResource(R.drawable.ic_person_add),
+                                contentDescription = "Add to contacts",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
                     }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (draft.isNotEmpty()) {
+                        Text(
+                            text = draft,
+                            fontSize = 25.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { if (draft.isNotEmpty()) vm.dialDraft = draft.dropLast(1) },
+                    enabled = draft.isNotEmpty(),
+                    modifier = Modifier.padding(end = 6.dp)
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_round_backspace_24),
+                        contentDescription = "Delete digit",
+                        tint = if (draft.isNotEmpty()) textPrimary else textPrimary.copy(alpha = 0.3f),
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
             }
             if (matched != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 4.dp),
+                        .padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     ContactAvatar(matched.name, matched.number, matched.contactId, 28.dp)
@@ -1542,9 +1613,15 @@ fun DialpadSheet(
                     )
                 }
             }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(0.4.dp)
+                    .background(dividerColor)
+            )
 
             val keys = listOf(
-                Triple("1", "", ""),
+                Triple("1", "", "voicemail"),
                 Triple("2", "ABC", ""),
                 Triple("3", "DEF", ""),
                 Triple("4", "GHI", ""),
@@ -1558,21 +1635,23 @@ fun DialpadSheet(
                 Triple("#", "", "")
             )
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 6.dp, end = 6.dp, top = 10.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 keys.chunked(3).forEach { rowKeys ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        rowKeys.forEach { (digit, letters, _) ->
+                        rowKeys.forEach { (digit, letters, extra) ->
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(62.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                    .height(64.dp)
+                                    .clip(RoundedCornerShape(28.dp))
+                                    .background(keyColor)
                                     .combinedClickable(
                                         onClick = { press(digit) },
                                         onLongClick = {
@@ -1600,16 +1679,22 @@ fun DialpadSheet(
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
                                         digit,
-                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontSize = 30.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = textPrimary
                                     )
-                                    if (letters.isNotEmpty()) {
-                                        Text(
+                                    when {
+                                        extra == "voicemail" -> Icon(
+                                            painterResource(R.drawable.voicemail_24dp),
+                                            contentDescription = "Voicemail",
+                                            tint = Color(0xFF808080),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        letters.isNotEmpty() -> Text(
                                             letters,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            letterSpacing = 1.sp
+                                            fontSize = 12.sp,
+                                            color = textPrimary.copy(alpha = 0.8f),
+                                            letterSpacing = 0.5.sp
                                         )
                                     }
                                 }
@@ -1618,63 +1703,49 @@ fun DialpadSheet(
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Button(
+                onClick = {
+                    val number = draft.trim()
+                    if (number.isNotEmpty()) {
+                        PhoneUtils.call(context, number)
+                        vm.dialDraft = ""
+                        onDismiss()
+                    }
+                },
+                enabled = draft.isNotBlank(),
+                shape = RoundedCornerShape(28.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = callBg,
+                    contentColor = callFg,
+                    disabledContainerColor = callBg.copy(alpha = 0.4f),
+                    disabledContentColor = callFg.copy(alpha = 0.6f)
+                ),
+                contentPadding = PaddingValues(horizontal = 25.dp, vertical = 17.dp),
+                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                modifier = Modifier.padding(top = 6.dp)
             ) {
-                IconButton(
-                    onClick = { PhoneUtils.addToContacts(context, draft) },
-                    enabled = draft.isNotBlank()
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_person_add),
-                        contentDescription = "Add to contacts",
-                        tint = if (draft.isNotBlank()) MaterialTheme.colorScheme.onSurfaceVariant
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(66.dp)
-                        .clip(CircleShape)
-                        .background(CallGreen)
-                        .clickable {
-                            val number = draft.trim()
-                            if (number.isNotEmpty()) {
-                                PhoneUtils.call(context, number)
-                                vm.dialDraft = ""
-                                onDismiss()
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_call),
-                        contentDescription = "Call",
-                        tint = Color.White,
-                        modifier = Modifier.size(30.dp)
-                    )
-                }
-                IconButton(
-                    onClick = { if (draft.isNotEmpty()) vm.dialDraft = draft.dropLast(1) },
-                    enabled = draft.isNotEmpty()
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_backspace),
-                        contentDescription = "Backspace",
-                        tint = if (draft.isNotEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-                    )
-                }
+                Icon(
+                    painterResource(R.drawable.ic_call),
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Call", fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
-            Spacer(Modifier.height(4.dp))
+            if (operatorName.isNotBlank()) {
+                Text(
+                    operatorName,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
             Text(
                 "Long-press 0 for + · Long-press 1 for voicemail · Long-press 2–9 for speed dial",
-                style = MaterialTheme.typography.labelSmall,
+                fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp)
             )
         }
     }

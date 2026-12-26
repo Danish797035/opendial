@@ -4,7 +4,7 @@ OpenDial is a free, open-source, fully offline Android dialer built from scratch
 
 No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking — and **no `INTERNET` permission** at all.
 
-> **Clean-room project.** OpenDial is an independent rebuild. It is not affiliated with, sponsored by, or built from the code, assets or branding of Jolt Dialer or any other commercial dialer. No third-party names, logos, sounds, images, icons, strings or resources are included — all artwork, icons and code in this repository are original and licensed under GPL-3.0.
+> **Independent open-source project.** OpenDial is not affiliated with, sponsored by, or built from the code or branding of Jolt Dialer or any other commercial dialer. It contains no third-party names, logos, sounds, wallpapers, strings or proprietary assets from any commercial dialer. The app code, layouts and artwork are original and licensed under GPL-3.0. The interface uses open-source [Material Symbols](https://fonts.google.com/icons) icons (Apache-2.0) and the [Inter](https://github.com/rsms/inter) font (SIL OFL 1.1); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-3DDC84.svg)](#)
@@ -13,6 +13,15 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 ---
 
 ## What's new
+
+### v2.1.0 (UI refresh)
+
+- **Same pink Material 3 palette and typography** — primary `#BC0049`, accent `#FF365A`, surfaces `#FCFCFC` / `#1C1C1C` and the Inter font family, in light, dark and a new pure-black dark mode.
+- **Settings rebuilt as a classic preference list** — plain 26 dp icons (no circular bubbles), pink category headings and the same five sections (Appearance, Dial Pad, OpenDial Configuration, Call, Others) with material icons and grey summaries. Default-dialer, permission and call-screening setup rows appear automatically under Setup when something needs attention.
+- **Drawer, search bar, bottom navigation and dial pad restyled** — flat drawer with the same item order and "Having trouble or issue?" card; filled 50 dp-rounded search pill; outline/filled Notes · Favourites · Recents · Contacts tabs; dial pad with 28 dp pill keys, 30 sp digits, 12 sp letters, voicemail icon on 1, `+` on 0 and the green Material call button.
+- **Recents, Favourites and Notes** — flat white call list with date and coloured call-type arrow, tap to expand circular Call / Contact / Message / History actions; 2-column Favourites grid; flat Notes list with reminder chip.
+- **New switches wired to behavior** — Dial pad tone (actually mutes DTMF tones), Operator/SIM name (shows carrier under the dial pad), Theme, Call screen blur, Black theme, Full screen calls, Use OpenDial ringtone, Auto redial.
+- Default dialer fix from v2.0.1 included (DIAL/CALL_BUTTON filters, empty-dial opens keypad).
 
 ### v2.0.1 (default dialer fix)
 
@@ -236,9 +245,12 @@ Exports are plain UTF-8 JSON written wherever you choose via the system file pic
 
 ---
 
-## Known limitations (v2.0.1)
+## Known limitations (v2.1.0)
 
 - **No on-device runtime testing yet.** This release was verified by a successful debug + release build, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs is still pending. Bug reports with device/Android version are very welcome.
+- Several switches added for settings parity are saved as preferences but do not yet change call behaviour: Swipe to call or text, Flash alerts, Flip to silence, Contact image as background, Disable proximity sensor during calls and Callback SIM check. Call Bubble and Quick responses show an explanation instead of a toggle.
+- Default SIM Card opens the system SIM settings; in-app per-call SIM selection is not implemented.
+- Tags, user avatars, social links and online cloud features from commercial dialers are intentionally absent (offline equivalents only).
 - No call recording, SIP/VoIP accounts, video calling or manual dual-SIM picker (the system default SIM is used).
 - Image/video/ringtone media files are stored on the phone only and are not embedded in backups (built-in gradients are).
 - Blur is applied with Compose `Modifier.blur` / RenderEffect and is only effective on Android 12+; older versions show the background without blur.
@@ -279,3 +291,5 @@ See [PRIVACY.md](PRIVACY.md).
 OpenDial is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License v3.0** as published by the Free Software Foundation. See [LICENSE](LICENSE) for the full text.
 
 OpenDial is distributed in the hope that it will be useful, but **WITHOUT ANY WARRANTY**; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+Bundled third-party components (Material Symbols icons, Inter font) remain under their own licenses — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and the `licenses/` folder.

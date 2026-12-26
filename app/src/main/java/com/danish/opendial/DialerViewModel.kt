@@ -27,6 +27,7 @@ import com.danish.opendial.data.Note
 import com.danish.opendial.data.NotesRepository
 import com.danish.opendial.data.PrefsStore
 import com.danish.opendial.data.RecentlyDeletedRepository
+import com.danish.opendial.data.UiPrefs
 import com.danish.opendial.util.AppIcons
 import com.danish.opendial.util.NoteReminders
 import com.danish.opendial.util.PhoneUtils
@@ -57,6 +58,8 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
     var custom by mutableStateOf(CustomizationData())
         private set
     var themeMode by mutableStateOf(prefs.themeMode)
+        private set
+    var uiPrefs by mutableStateOf(prefs.getUiPrefs())
         private set
     var background by mutableStateOf(prefs.getBackground())
         private set
@@ -95,6 +98,7 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
                 ?.let { key to it }
         }.toMap()
         themeMode = prefs.themeMode
+        uiPrefs = prefs.getUiPrefs()
         background = prefs.getBackground()
     }
 
@@ -271,6 +275,11 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
         prefs.themeMode = mode
     }
 
+    fun updateUiPrefs(transform: (UiPrefs) -> UiPrefs) {
+        uiPrefs = transform(uiPrefs)
+        prefs.saveUiPrefs(uiPrefs)
+    }
+
     // ---- call screen / media --------------------------------------------
 
     fun setBackgroundFromUri(uri: Uri, type: BackgroundType) {
@@ -343,10 +352,12 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
             withContext(Dispatchers.IO) {
                 BackgroundManager.remove(getApplication())
                 prefs.themeMode = "system"
+                prefs.saveUiPrefs(UiPrefs())
                 val data = customStore.load()
                 customStore.save(data.copy(settings = AppCustomSettings()))
             }
             themeMode = prefs.themeMode
+            uiPrefs = prefs.getUiPrefs()
             background = BackgroundConfig()
             custom = customStore.load()
             AppIcons.apply(getApplication(), custom.settings.appIcon)

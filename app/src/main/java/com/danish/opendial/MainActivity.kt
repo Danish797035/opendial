@@ -36,6 +36,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
@@ -49,12 +50,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.danish.opendial.ui.AboutScreen
 import com.danish.opendial.ui.AnsweringStylesScreen
 import com.danish.opendial.ui.AppIconScreen
@@ -107,7 +109,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val vm = viewModel
-            OpenDialTheme(themeMode = vm.themeMode) {
+            OpenDialTheme(themeMode = vm.themeMode, blackTheme = vm.uiPrefs.blackTheme) {
                 DialerRoot(
                     vm = vm,
                     dialRequest = pendingDial.value,
@@ -295,15 +297,15 @@ private fun DialerRoot(
                             searchQuery = ""
                         },
                         onFilter = { showFilterDialog = true },
-                        filterLabel = currentFilter.label,
-                        onGroups = { push("groups") }
+                        filterLabel = currentFilter.label
                     )
                 },
                 bottomBar = {
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                         BottomTab.entries.forEach { tab ->
+                            val active = selectedTab == tab && !searchActive
                             NavigationBarItem(
-                                selected = selectedTab == tab && !searchActive,
+                                selected = active,
                                 onClick = {
                                     selectedTabName = tab.name
                                     searchActive = false
@@ -312,7 +314,10 @@ private fun DialerRoot(
                                     if (tab == BottomTab.CONTACTS && vm.hasContactsPermission) vm.reloadContacts()
                                 },
                                 icon = {
-                                    Icon(painterResource(tab.icon), contentDescription = tab.label)
+                                    Icon(
+                                        painterResource(if (active) tab.iconSelected else tab.icon),
+                                        contentDescription = tab.label
+                                    )
                                 },
                                 label = { Text(tab.label, maxLines = 1) }
                             )
@@ -392,6 +397,7 @@ private fun DialerRoot(
                 route == "settings" -> SettingsScreen(
                     vm = vm,
                     onBack = { pop() },
+                    onOpenAppIcons = { push("icons") },
                     onOpenAppearance = { push("appearance") },
                     onOpenBackup = { push("backup") },
                     onOpenRecentlyDeleted = { push("deleted") },
@@ -401,6 +407,9 @@ private fun DialerRoot(
                     onOpenPersonalize = { push("personalize") },
                     onOpenManageCalls = { push("manage") },
                     onOpenAfterCall = { push("aftercall") },
+                    onOpenAutoRedial = { push("autoredial") },
+                    onOpenBlocked = { push("blocked") },
+                    onOpenSpeedDial = { push("speeddial") },
                     onRequestDefaultDialer = requestDefaultDialer,
                     onRequestPermissions = requestPermissions,
                     onRequestCallScreening = requestCallScreening
@@ -497,6 +506,8 @@ private fun DrawerContent(
     onNavigate: (String) -> Unit,
     onShare: () -> Unit
 ) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val textPrimary = if (dark) Color.White else Color.Black
     ModalDrawerSheet(
         drawerContainerColor = MaterialTheme.colorScheme.surface,
         modifier = Modifier.width(304.dp)
@@ -505,108 +516,106 @@ private fun DrawerContent(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .padding(top = 20.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        Brush.linearGradient(
-                            listOf(Color(0xFFFF365A), Color(0xFFB3123A))
-                        )
-                    )
-                    .padding(horizontal = 20.dp, vertical = 24.dp)
+                    .padding(20.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.White.copy(alpha = 0.2f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_icon_glyph_default),
-                            contentDescription = null,
-                            tint = Color.Unspecified,
-                            modifier = Modifier.size(40.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column {
-                        Text(
-                            "OpenDial",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                        Text(
-                            "Private dialer · no ads · no internet",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.9f)
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
                 Text(
-                    "Full-featured dialer · every feature unlocked free",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.92f)
+                    "OpenDial",
+                    fontSize = 35.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = textPrimary
+                )
+                Text(
+                    "The customizable offline dialer",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = textPrimary
+                )
+                Text(
+                    "Version ${BuildConfigInfo.VERSION_NAME}",
+                    fontSize = 12.sp,
+                    color = com.danish.opendial.ui.theme.TextGrey
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            DrawerItem(R.drawable.ic_wallpaper, "Customize call screen") { onNavigate("customize") }
-            DrawerItem(R.drawable.ic_palette, "Personalize") { onNavigate("personalize") }
-            DrawerItem(R.drawable.ic_mood, "Call Status") { onNavigate("status") }
-            DrawerItem(R.drawable.ic_notes, "Notes") { onNavigate("notes") }
-            DrawerItem(R.drawable.ic_style, "Manage Calls") { onNavigate("manage") }
-            DrawerItem(R.drawable.ic_voicemail, "After Call Options") { onNavigate("aftercall") }
-            DrawerItem(R.drawable.ic_settings, "Settings") { onNavigate("settings") }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            Text(
-                "MORE",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 22.dp, top = 4.dp, bottom = 4.dp)
+            DrawerItem(R.drawable.ic_phonelink_setup_fill_2, "Customize call screen", textPrimary) { onNavigate("customize") }
+            DrawerItem(R.drawable.palette_fill_w200, "Personalize", textPrimary) { onNavigate("personalize") }
+            DrawerItem(R.drawable.stream_apps_fill, "Call Status", textPrimary) { onNavigate("status") }
+            DrawerItem(R.drawable.event_note_fill, "Notes", textPrimary) { onNavigate("notes") }
+            DrawerItem(R.drawable.ic_settings_phone_fill, "Manage Calls", textPrimary) { onNavigate("manage") }
+            DrawerItem(R.drawable.rule_settings_fill, "After Call Options", textPrimary) { onNavigate("aftercall") }
+            DrawerItem(R.drawable.settings_fill, "Settings", textPrimary) { onNavigate("settings") }
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.padding(vertical = 5.dp)
             )
-            DrawerItem(R.drawable.ic_delete, "Recently deleted") { onNavigate("deleted") }
-            DrawerItem(R.drawable.ic_backup, "Backup & restore") { onNavigate("backup") }
-            DrawerItem(R.drawable.ic_share, "Share OpenDial") { onShare() }
-            DrawerItem(R.drawable.ic_lock, "Privacy") { onNavigate("privacy") }
-            DrawerItem(R.drawable.ic_info, "About OpenDial") { onNavigate("about") }
-            Spacer(Modifier.height(16.dp))
+            DrawerItem(R.drawable.ic_contact_support_fill, "Contact us", textPrimary) { onNavigate("about") }
+            DrawerItem(R.drawable.ic_ios_share_fill, "Share OpenDial", textPrimary) { onShare() }
+            DrawerItem(R.drawable.ic_favorite_fill, "Give feedback", textPrimary) { onNavigate("about") }
+            DrawerItem(R.drawable.privacy_tip_fill, "Privacy policy", textPrimary) { onNavigate("privacy") }
+
+            // Reference-style filled "Having trouble?" card at the bottom of the list.
+            val troubleRed = Color(0xFFE04231)
+            Surface(
+                onClick = { onNavigate("about") },
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 15.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 15.dp, end = 22.dp, top = 15.dp, bottom = 15.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_report_fill),
+                        contentDescription = null,
+                        tint = troubleRed,
+                        modifier = Modifier.size(26.dp)
+                    )
+                    Spacer(Modifier.width(20.dp))
+                    Text(
+                        "Having trouble or issue?",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = troubleRed
+                    )
+                }
+            }
             Text(
-                "Version ${BuildConfigInfo.VERSION_NAME} · GPL-3.0\nNo ads · No tracking · No INTERNET permission",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp)
+                "OpenDial ${BuildConfigInfo.VERSION_NAME} · GPL-3.0\nNo ads · No tracking · No INTERNET permission",
+                fontSize = 12.sp,
+                color = com.danish.opendial.ui.theme.TextGrey,
+                modifier = Modifier.padding(horizontal = 25.dp, vertical = 18.dp)
             )
-            Spacer(Modifier.height(12.dp))
         }
     }
 }
 
 @Composable
-private fun DrawerItem(iconRes: Int, label: String, onClick: () -> Unit) {
+private fun DrawerItem(iconRes: Int, label: String, tint: Color, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 13.dp),
+            .padding(horizontal = 25.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             painterResource(iconRes),
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(22.dp)
+            tint = tint,
+            modifier = Modifier.size(26.dp)
         )
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(20.dp))
         Text(
             label,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface
+            fontSize = 14.sp,
+            color = tint
         )
     }
 }
+
