@@ -235,8 +235,8 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                     title = "Key size",
                     valueText = "${keySize.roundToInt()} dp",
                     value = keySize,
-                    range = 56f..92f,
-                    steps = 17,
+                    range = 44f..92f,
+                    steps = 23,
                     onValueChange = { keySize = it },
                     onFinished = { vm.updateSettings { it.copy(dialPadKeySize = keySize.roundToInt()) } }
                 )
@@ -244,8 +244,8 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                     title = "Digit size",
                     valueText = "${digitSize.roundToInt()} sp",
                     value = digitSize,
-                    range = 18f..40f,
-                    steps = 21,
+                    range = 16f..40f,
+                    steps = 23,
                     onValueChange = { digitSize = it },
                     onFinished = { vm.updateSettings { it.copy(dialPadDigitSize = digitSize.roundToInt()) } }
                 )

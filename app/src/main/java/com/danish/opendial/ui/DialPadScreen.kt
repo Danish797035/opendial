@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -40,6 +41,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -167,8 +170,8 @@ fun DialPadScreen(
     val letterColor = palette.letter
     val subtleText = palette.subtle
     val topBtnBg = palette.topButtonBg
-    val keySize = dpSettings.dialPadKeySize.coerceIn(56, 92)
-    val digitSize = dpSettings.dialPadDigitSize.coerceIn(18, 40)
+    val keySize = dpSettings.dialPadKeySize.coerceIn(44, 92)
+    val digitSize = dpSettings.dialPadDigitSize.coerceIn(16, 40)
     val letterSize = dpSettings.dialPadLetterSize.coerceIn(8, 18)
     val rowGap = dpSettings.dialPadGap.coerceIn(2, 24)
     val columnGap = dpSettings.dialPadColumnGap.coerceIn(2, 24)
@@ -184,6 +187,8 @@ fun DialPadScreen(
         ((screenWidthDp - sidePad * 2 - columnGap * 2) / 3).coerceAtLeast(40)
     )
     val callEnabled = draft.isNotBlank()
+    var showCustomize by remember { mutableStateOf(false) }
+    BackHandler(enabled = showCustomize) { showCustomize = false }
 
     val operatorName = if (!vm.uiPrefs.showOperator) "" else remember {
         try {
@@ -540,18 +545,36 @@ fun DialPadScreen(
                 }
             }
 
-            // ---- Bottom actions: call pill + contacts / add contact ----------
+            // ---- Bottom actions: customize · call pill · contacts / add -----
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.Center,
+                    .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Quick customization panel (bottom sheet with all size / style controls).
                 Box(
                     modifier = Modifier
-                        .width(108.dp)
-                        .height(50.dp)
+                        .size(46.dp)
+                        .shadow(if (dark) 0.dp else 2.dp, CircleShape, clip = false)
+                        .clip(CircleShape)
+                        .background(cardBg)
+                        .border(1.dp, cardBorder, CircleShape)
+                        .clickable { showCustomize = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_style),
+                        contentDescription = "Customize dial pad",
+                        tint = accent,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(116.dp)
+                        .height(52.dp)
                         .shadow(if (callEnabled) 10.dp else 0.dp, RoundedCornerShape(50), clip = false)
                         .clip(RoundedCornerShape(50))
                         .background(
@@ -571,10 +594,9 @@ fun DialPadScreen(
                         painterResource(R.drawable.ic_call),
                         contentDescription = "Call",
                         tint = if (callEnabled) onAccent else if (dark) letterColor else Color(0xFF93A9CC),
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(23.dp)
                     )
                 }
-                Spacer(Modifier.width(14.dp))
                 Box(
                     modifier = Modifier
                         .size(50.dp)
@@ -607,6 +629,18 @@ fun DialPadScreen(
             } else {
                 Spacer(Modifier.height(8.dp))
             }
+        }
+
+        if (showCustomize) {
+            DialPadCustomizeSheet(
+                vm = vm,
+                systemDark = systemDark,
+                onDismiss = { showCustomize = false },
+                onOpenFullSettings = {
+                    showCustomize = false
+                    onOpenSettings()
+                }
+            )
         }
     }
 }

@@ -1,6 +1,6 @@
 # OpenDial
 
-OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.x was a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (Recents-first bottom navigation, search-first header, customization drawer) — with every feature **free and unlocked**. **v2.1.6** finishes the clean blue-white refresh across the whole app: **9 dial pad background presets** (including accent tint and Midnight), finer Jolt-style dial pad polish, and a matching blue-white look for Home, Recents, Contacts, Notes, the bottom navigation bar, Settings and every inner screen — on top of v2.1.5's fully customizable Dial Pad and v2.1.4's in-call redesign.
+OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.x was a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (Recents-first bottom navigation, search-first header, customization drawer) — with every feature **free and unlocked**. **v2.1.7** adds a **Customize** button right on the Dial Pad that opens a bottom-sheet panel with everything in one place: one-tap size presets (**Compact / Normal / Large / Extra large**), key/digit/letters/corner/spacing/padding sliders, 9 background presets, shape, key style, letters/vibration/tone switches and a live scaled preview — on top of v2.1.6's blue-white app refresh and v2.1.4–v2.1.5's redesigned call screen and fully customizable pad.
 
 No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking — and **no `INTERNET` permission** at all.
 
@@ -13,6 +13,20 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 ---
 
 ## What's new
+
+### v2.1.7 (bottom customization panel on the Dial Pad)
+
+- **Customize button on the Dial Pad** — a small style button now sits at the bottom-left of the Dial Pad, balancing the call pill and contacts/add-contact button. Tapping it opens a rounded **bottom-sheet panel** over the pad with a live scaled preview (2-row key grid + number) that updates as you drag.
+- **One-tap dial pad size presets** — **Compact** (48 dp keys, 16 sp digits, tight 4/4 dp spacing, 12 dp side padding), **Normal** (68 dp / 24 sp / 8/8 dp / 20 dp), **Large** (80 dp / 28 sp / 10/10 dp / 16 dp) and **Extra large** (90 dp / 32 sp / 12/12 dp / 12 dp). Any mismatch highlights no preset, and sliders fine-tune from there.
+- **Everything adjustable from the bottom panel:**
+  - Key size **44–92 dp** (lower minimum than before so the pad can go truly small), digit size **16–40 sp**, letters size 8–18 sp, corner roundness 8–50 %.
+  - Row spacing 2–24 dp, column spacing 2–24 dp, left/right padding 0–40 dp, top padding 0–40 dp, bottom padding 0–40 dp.
+  - 9 background presets (Default, White, Sky, Azure, Mint, Lavender, Warm, Accent, Midnight), 3 key shapes, 4 key styles (Elevated, Tonal, Outline, Glass).
+  - Show letters, key press vibration and dial pad tone switches.
+  - **Reset dial pad to defaults** button and an **All settings** shortcut to the full Dial Pad customization screen.
+- **Dial Pad bottom bar rebalanced** — customize circle (46 dp) on the left, call pill (116 × 52 dp) in the centre, contacts/add-contact square (50 dp) on the right; the call pill keeps the brighter enabled state and deeper shadow.
+- All existing v2.1.6/v2.1.5 features remain: blue-white app theme, card-style Recents/Contacts/Notes, white nav bar and search pill, white settings list, dial pad background presets, in-call keypad styling and in-call redesign.
+- Offline-first guarantees unchanged: no ads, no tracking, **no `INTERNET` permission**.
 
 ### v2.1.6 (all-in-one blue-white refresh)
 
@@ -28,7 +42,7 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 
 - **Country row removed** — the Dial Pad no longer shows a country name/dial code row or country picker; it opens straight into the clean number card, suggestion row and keys.
 - **Dial Pad customization on all four sides** in Settings › Dial Pad (or Personalize › Dial pad customization), with a live two-row preview:
-  - **Keys:** key size 56–92 dp, digit size 18–40 sp, letters size 8–18 sp, corner roundness 8–50 %.
+  - **Keys:** key size 44–92 dp, digit size 16–40 sp, letters size 8–18 sp, corner roundness 8–50 %.
   - **Spacing:** row spacing 2–24 dp and column spacing 2–24 dp (separately adjustable).
   - **Padding:** left/right padding 0–40 dp, top padding 0–40 dp, bottom padding 0–40 dp.
   - **Key shape:** Circle, Rounded, Square (corner slider controls how round Rounded/Square appear).
@@ -36,7 +50,7 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
   - Existing switches kept: Show letters, Key press vibration, Dial pad tone, Operator/SIM name.
 - **In-call keypad matches your style** — the bottom-sheet DTMF keypad now uses your chosen shape, corner roundness, key style, column/row spacing and letter/digit sizing (scaled down slightly so all rows fit).
 - **Cleaner look** — more breathing room above the number card, softer blue-tinted surfaces, consistent blue accent and white/soft keys; keys shrink automatically only if an extreme custom size would not fit the screen width.
-- All new values are saved with the other dial pad settings and included in local backups (`schema v2`). Reset dial pad to defaults restores 68 dp keys, 24 sp digits, 10 sp letters, 8/8 dp spacing, 20/8/8 dp padding, 30 % corner, Rounded shape and Elevated style.
+- All new values are saved with the other dial pad settings and included in local backups (`schema v2`). Reset dial pad to defaults restores 68 dp keys, 24 sp digits, 10 sp letters, 8/8 dp spacing, 20/8/8 dp padding, 30 % corner, Rounded shape, Elevated style and the Default background (v2.1.7 also adds the on-pad Customize bottom sheet; the minimum key size is now 44 dp).
 - Offline-first guarantees unchanged: no ads, no tracking, **no `INTERNET` permission**. v2.1.4 and earlier features remain included.
 
 ### v2.1.4 (fresh dial pad, call screen & in-call keypad)
@@ -108,7 +122,7 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 | --- | --- |
 | **Bottom navigation** | **Notes**, **Favourites**, **Recents** (default), **Contacts** — in a blue Material 3 theme (8 accent palettes) with light, dark and system modes. |
 | **Search** | Top search pill — searches contacts, notes and numbers across all tabs, with dial-any-number card. |
-| **Dial pad** | **Full-screen Dial Pad** with header + settings shortcut, number card with copy/backspace, contact suggestion / add-to-contacts, clean rounded keys and pill call button. Fully customizable from all sides: key size 56–92 dp, digit 18–40 sp, letters 8–18 sp, corner roundness, separate row/column spacing, left/right/top/bottom padding, Circle / Rounded / Square shape, four key styles (Elevated / Tonal / Outline / Glass), nine background presets, letters, haptics, live preview. Long-press `0` for `+`, `1` for voicemail, `2`–`9` for speed dial, DTMF tones. |
+| **Dial pad** | **Full-screen Dial Pad** with header + settings shortcut, number card with copy/backspace, contact suggestion / add-to-contacts, clean rounded keys and pill call button. Fully customizable from all sides: key size 44–92 dp (with Compact/Normal/Large/Extra large presets in the on-pad Customize sheet), digit 16–40 sp, letters 8–18 sp, corner roundness, separate row/column spacing, left/right/top/bottom padding, Circle / Rounded / Square shape, four key styles (Elevated / Tonal / Outline / Glass), nine background presets, letters, haptics, live preview. Long-press `0` for `+`, `1` for voicemail, `2`–`9` for speed dial, DTMF tones. |
 | **Recents** | Full device call log with type icons, duration, tap-to-call, call-back, multi-select delete to **Recently deleted**, filter (All / Missed / Incoming / Outgoing) and a "Make OpenDial your default dialer" banner when not default. |
 | **Contacts & Favourites** | Searchable contacts with avatars, tap-to-call, favourite starring, ABCD sections, contact detail with call, message, history, note, custom background / ringtone / call status / group. |
 | **Notes** | Local SQLite notes linked to a name/number, searchable, editable, callable; optional date & time reminder notification. |
@@ -305,9 +319,11 @@ Exports are plain UTF-8 JSON written wherever you choose via the system file pic
 
 ---
 
-## Known limitations (v2.1.6)
+## Known limitations (v2.1.7)
 
-- **No on-device runtime testing yet.** This release was verified by successful debug + release builds, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs (including the new full-screen Dial Pad, blue default theme, redesigned call screen, keypad sheet, pick gestures, dial pad customization, background presets and refreshed home/settings surfaces) is still pending. Bug reports with device/Android version are very welcome.
+- **No on-device runtime testing yet.** This release was verified by successful debug + release builds, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs (including the new full-screen Dial Pad, bottom Customize sheet, size presets, blue default theme, redesigned call screen, keypad sheet, pick gestures, dial pad customization, background presets and refreshed home/settings surfaces) is still pending. Bug reports with device/Android version are very welcome.
+- **Customize sheet preview is scaled (~62 %).** The mini preview inside the bottom panel shows proportions faithfully but smaller than the real pad; close the panel to see the pad at full size.
+- **Preset matching is exact.** Size presets stay highlighted only while every size value matches the preset exactly; moving any slider clears the highlight.
 - **Fixed background presets override the system theme on the Dial Pad only.** Choosing White/Sky/Azure/Mint/Lavender/Warm/Accent/Midnight always uses that pad palette (with readable text) regardless of light/dark mode; all other screens follow the app theme. The in-call keypad still follows the app light/dark theme rather than the Dial Pad background preset.
 - **No country/dial-code row.** The Dial Pad deliberately omits the country picker and dial-code banner; type an international prefix manually (`+` via long-press `0`).
 - **Auto-shrink safeguard.** If a very large key size combined with wide side/column spacing would overflow the screen width, keys are drawn slightly smaller than the chosen size so all three columns stay visible; the settings preview shows the true chosen size.
