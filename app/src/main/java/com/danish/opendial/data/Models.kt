@@ -129,7 +129,15 @@ data class AppCustomSettings(
     /** circle | rounded | square */
     val dialPadShape: String = "rounded",
     val dialPadShowLetters: Boolean = true,
-    val dialPadHaptic: Boolean = true
+    val dialPadHaptic: Boolean = true,
+    val dialPadLetterSize: Int = 10,
+    val dialPadColumnGap: Int = 8,
+    val dialPadSidePadding: Int = 20,
+    val dialPadTopPadding: Int = 8,
+    val dialPadBottomPadding: Int = 8,
+    val dialPadCorner: Int = 30,
+    /** elevated | tonal | outline | glass */
+    val dialPadKeyStyle: String = "elevated"
 )
 
 data class CustomizationData(

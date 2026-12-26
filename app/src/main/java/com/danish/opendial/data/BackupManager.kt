@@ -104,7 +104,6 @@ object BackupManager {
                     .put("contactImageBackground", ui.contactImageBackground)
                     .put("disableProximity", ui.disableProximity)
                     .put("callbackSimCheck", ui.callbackSimCheck)
-                    .put("dialCountry", ui.dialCountry)
             )
 
             val deletedArray = JSONArray()
@@ -234,8 +233,7 @@ object BackupManager {
                     contactImageBackground = o.optBoolean("contactImageBackground", defaults.contactImageBackground),
                     disableProximity = o.optBoolean("disableProximity", defaults.disableProximity),
                     callbackSimCheck = o.optBoolean("callbackSimCheck", defaults.callbackSimCheck),
-                    accentColor = o.optString("accentColor", defaults.accentColor).ifBlank { defaults.accentColor },
-                    dialCountry = o.optString("dialCountry", defaults.dialCountry).ifBlank { defaults.dialCountry }
+                    accentColor = o.optString("accentColor", defaults.accentColor).ifBlank { defaults.accentColor }
                 )
             }
 

@@ -1,6 +1,6 @@
 # OpenDial
 
-OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.x was a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (Recents-first bottom navigation, search-first header, customization drawer) — with every feature **free and unlocked**. **v2.1.4** refreshes the interface: blue default accent, a full-screen **Dial Pad** with an offline country selector, a blue-gradient in-call screen with concentric-ring contact photo and glass pill controls, and a white bottom-sheet in-call keypad.
+OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.x was a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (Recents-first bottom navigation, search-first header, customization drawer) — with every feature **free and unlocked**. **v2.1.5** streamlines the **Dial Pad** (country row removed) and makes it fully customizable on every side — key size, digit/letter size, corner roundness, row & column spacing, left/right/top/bottom padding, shape and key style — alongside the v2.1.4 blue default accent, full-screen Dial Pad, blue-gradient in-call screen with concentric-ring contact photo and glass pill controls, and white bottom-sheet in-call keypad.
 
 No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking — and **no `INTERNET` permission** at all.
 
@@ -13,6 +13,21 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 ---
 
 ## What's new
+
+### v2.1.5 (cleaner, fully customizable Dial Pad)
+
+- **Country row removed** — the Dial Pad no longer shows a country name/dial code row or country picker; it opens straight into the clean number card, suggestion row and keys.
+- **Dial Pad customization on all four sides** in Settings › Dial Pad (or Personalize › Dial pad customization), with a live two-row preview:
+  - **Keys:** key size 56–92 dp, digit size 18–40 sp, letters size 8–18 sp, corner roundness 8–50 %.
+  - **Spacing:** row spacing 2–24 dp and column spacing 2–24 dp (separately adjustable).
+  - **Padding:** left/right padding 0–40 dp, top padding 0–40 dp, bottom padding 0–40 dp.
+  - **Key shape:** Circle, Rounded, Square (corner slider controls how round Rounded/Square appear).
+  - **Key style:** Elevated (white keys with soft shadow — default), Tonal (soft blue fill), Outline (transparent with border) and Glass (translucent).
+  - Existing switches kept: Show letters, Key press vibration, Dial pad tone, Operator/SIM name.
+- **In-call keypad matches your style** — the bottom-sheet DTMF keypad now uses your chosen shape, corner roundness, key style, column/row spacing and letter/digit sizing (scaled down slightly so all rows fit).
+- **Cleaner look** — more breathing room above the number card, softer blue-tinted surfaces, consistent blue accent and white/soft keys; keys shrink automatically only if an extreme custom size would not fit the screen width.
+- All new values are saved with the other dial pad settings and included in local backups (`schema v2`). Reset dial pad to defaults restores 68 dp keys, 24 sp digits, 10 sp letters, 8/8 dp spacing, 20/8/8 dp padding, 30 % corner, Rounded shape and Elevated style.
+- Offline-first guarantees unchanged: no ads, no tracking, **no `INTERNET` permission**. v2.1.4 and earlier features remain included.
 
 ### v2.1.4 (fresh dial pad, call screen & in-call keypad)
 
@@ -83,7 +98,7 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 | --- | --- |
 | **Bottom navigation** | **Notes**, **Favourites**, **Recents** (default), **Contacts** — in a blue Material 3 theme (8 accent palettes) with light, dark and system modes. |
 | **Search** | Top search pill — searches contacts, notes and numbers across all tabs, with dial-any-number card. |
-| **Dial pad** | **Full-screen Dial Pad** with header + settings shortcut, offline country row & selector (40 countries, `+code · Offline`), number card with copy/backspace, contact suggestion / add-to-contacts, rounded-square soft keys (adjustable size 56–88 dp, digit size, spacing, Circle / Rounded / Square shapes, letters, haptics, live preview in settings), pill call button; long-press `0` for `+`, `1` for voicemail, `2`–`9` for speed dial, DTMF tones. |
+| **Dial pad** | **Full-screen Dial Pad** with header + settings shortcut, number card with copy/backspace, contact suggestion / add-to-contacts, clean rounded keys and pill call button. Fully customizable from all sides: key size 56–92 dp, digit 18–40 sp, letters 8–18 sp, corner roundness, separate row/column spacing, left/right/top/bottom padding, Circle / Rounded / Square shape, four key styles (Elevated / Tonal / Outline / Glass), letters, haptics, live preview. Long-press `0` for `+`, `1` for voicemail, `2`–`9` for speed dial, DTMF tones. |
 | **Recents** | Full device call log with type icons, duration, tap-to-call, call-back, multi-select delete to **Recently deleted**, filter (All / Missed / Incoming / Outgoing) and a "Make OpenDial your default dialer" banner when not default. |
 | **Contacts & Favourites** | Searchable contacts with avatars, tap-to-call, favourite starring, ABCD sections, contact detail with call, message, history, note, custom background / ringtone / call status / group. |
 | **Notes** | Local SQLite notes linked to a name/number, searchable, editable, callable; optional date & time reminder notification. |
@@ -274,19 +289,21 @@ Exports are plain UTF-8 JSON written wherever you choose via the system file pic
 ```
 
 - Restoring **validates the whole file first**, then replaces favourites, speed-dial keys, notes, theme, background, customization (statuses, groups, profiles, blocked numbers, app settings) and recently deleted calls. Invalid files abort without touching your data.
-- UI preferences (theme, accent palette, dial pad shape/size/letters/haptics, selected dial country, wired switches) are saved in the export as `uiPrefs`.
+- UI preferences (theme, accent palette, dial pad tone, operator name and wired switches) are saved in the export as `uiPrefs`; the dial pad dimensions/shape/style live in `customization.settings`.
 - Only the default photo background up to 4 MB is embedded (`imageBase64`). Built-in gradients are restored by their `wallpaperId`. Video backgrounds, custom ringtones, video ringtones and contact/group/profile image-video files are stored on the phone only and are not embedded, so on another phone those fall back to defaults.
 - The importer accepts schema 1 (v1.0.0) and schema 2 files and rejects anything else.
 
 ---
 
-## Known limitations (v2.1.4)
+## Known limitations (v2.1.5)
 
-- **No on-device runtime testing yet.** This release was verified by successful debug + release builds, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs (including the new full-screen Dial Pad, blue default theme, redesigned call screen, keypad sheet, pick gestures and sensor-based switches) is still pending. Bug reports with device/Android version are very welcome.
-- **Offline country list only.** The Dial Pad country selector is a bundled list of 40 countries/dial codes for display and prefilling; it does not detect your SIM region online or add international dialling prefixes automatically (type `+` with long-press `0`).
+- **No on-device runtime testing yet.** This release was verified by successful debug + release builds, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs (including the new full-screen Dial Pad, blue default theme, redesigned call screen, keypad sheet, pick gestures, dial pad customization and sensor-based switches) is still pending. Bug reports with device/Android version are very welcome.
+- **No country/dial-code row.** The Dial Pad deliberately omits the country picker and dial-code banner; type an international prefix manually (`+` via long-press `0`).
+- **Auto-shrink safeguard.** If a very large key size combined with wide side/column spacing would overflow the screen width, keys are drawn slightly smaller than the chosen size so all three columns stay visible; the settings preview shows the true chosen size.
+- **In-call keypad is compact by design.** It follows your shape, corner, key style, spacing and letter/digit preferences but caps key size (52–64 dp) so the keypad sheet fits comfortably on screen.
 - **Minimize uses Android task backgrounding.** The top-left button sends OpenDial's task to the back (`moveTaskToBack`); the call keeps running in the foreground service with its ongoing notification. Behaviour of the return-to-call notification depends on your OEM's battery policy.
 - **Extra in-call actions are one tap away.** Hold, Add call, Note, Swap and Merge live behind the top-right "more" glass button so the main row keeps the reference's three pill controls (Mute, Keypad, Speaker).
-- **Design is reference-inspired, not a pixel-exact clone.** It follows the reference layout (blue-white dial pad, blue gradient call screen, ringed photo, glass pills, white keypad sheet) using OpenDial's own colors, icons and offline wording; commercial rate banners and online features are intentionally not reproduced.
+- **Design is reference-inspired, not a pixel-exact clone.** It follows the clean blue-white dial pad, blue gradient call screen, ringed photo, glass pills and keypad sheet layout using OpenDial's own colors, icons and offline wording; commercial rate banners, online features and proprietary assets are intentionally not reproduced.
 - **Still preference-only / informational:** Callback SIM check is saved as a preference but does not change call behaviour yet; Call Bubble and Quick responses show an explanation instead of a toggle.
 - **Sensor-based features depend on hardware and OEM battery policies:** Flip to silence uses the accelerometer while ringing (silences the ringtone and vibration, it does not reject the call); Disable proximity sensor uses a proximity wake lock during earpiece calls; Flash alerts pulses a white screen overlay (not the camera LED flash); Contact image as background only applies when no custom background is assigned and the contact has a photo.
 - Default SIM Card opens the system SIM settings; in-app per-call SIM selection is not implemented.

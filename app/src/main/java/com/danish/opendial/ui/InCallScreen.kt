@@ -100,6 +100,7 @@ import androidx.compose.ui.window.Dialog
 import com.danish.opendial.AfterCallActivity
 import com.danish.opendial.R
 import com.danish.opendial.call.InCallManager
+import com.danish.opendial.data.AppCustomSettings
 import com.danish.opendial.data.BackgroundType
 import com.danish.opendial.data.ContactsRepository
 import com.danish.opendial.data.CustomizationStore
@@ -618,8 +619,7 @@ fun InCallScreen() {
                 },
                 onSpeaker = { InCallManager.toggleSpeaker() },
                 speakerOn = current.isSpeaker,
-                haptic = settings.dialPadHaptic,
-                showLetters = settings.dialPadShowLetters,
+                pad = settings,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
@@ -1512,17 +1512,22 @@ private fun InCallKeypadSheet(
     onEnd: () -> Unit,
     onSpeaker: () -> Unit,
     speakerOn: Boolean,
-    haptic: Boolean,
-    showLetters: Boolean,
+    pad: AppCustomSettings,
     modifier: Modifier = Modifier
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val sheetBg = if (dark) Color(0xFF17191F) else Color.White
+    val sheetBg = if (dark) Color(0xFF17191F) else Color(0xFFF4F7FD)
     val keyBg = if (dark) Color(0xFF262932) else Color(0xFFF2F5FA)
     val digitColor = if (dark) Color(0xFFF3F4F6) else Color(0xFF111827)
     val letterColor = digitColor.copy(alpha = 0.42f)
     val subtle = if (dark) Color(0xFF9AA3B2) else Color(0xFF6B7280)
     val accent = MaterialTheme.colorScheme.primary
+    val visual = dialPadKeyVisual(pad.dialPadKeyStyle, dark)
+    val keySize = pad.dialPadKeySize.coerceIn(52, 64)
+    val digitSize = pad.dialPadDigitSize.coerceIn(18, 30)
+    val letterSize = pad.dialPadLetterSize.coerceIn(8, 16)
+    val rowGap = pad.dialPadGap.coerceIn(4, 12)
+    val columnGap = pad.dialPadColumnGap.coerceIn(4, 14)
     val keys = listOf(
         Triple("1", "", ""),
         Triple("2", "ABC", ""),
@@ -1537,8 +1542,7 @@ private fun InCallKeypadSheet(
         Triple("0", "", ""),
         Triple("#", "", "")
     )
-    val keySize = 60
-    val keyShape = dialPadShapeFor("rounded", keySize.toFloat())
+    val keyShape = dialPadShapeFor(pad.dialPadShape, keySize.toFloat(), pad.dialPadCorner)
     val sheetInteraction = remember { MutableInteractionSource() }
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -1594,18 +1598,18 @@ private fun InCallKeypadSheet(
             }
             Spacer(Modifier.height(6.dp))
             Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                verticalArrangement = Arrangement.spacedBy(rowGap.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 keys.chunked(3).forEach { rowKeys ->
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        horizontalArrangement = Arrangement.spacedBy(columnGap.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         rowKeys.forEach { (digit, letters, badge) ->
                             Box(
                                 modifier = Modifier.shadow(
-                                    elevation = if (dark) 0.dp else 1.5.dp,
+                                    elevation = visual.shadowElevation,
                                     shape = keyShape,
                                     clip = false
                                 )
@@ -1617,12 +1621,14 @@ private fun InCallKeypadSheet(
                                     digitColor = digitColor,
                                     letterColor = letterColor,
                                     accentColor = accent,
-                                    keyColor = keyBg,
+                                    keyColor = visual.keyColor,
                                     size = keySize.dp,
-                                    digitSize = 22,
+                                    digitSize = digitSize,
                                     shape = keyShape,
-                                    showLetters = showLetters,
-                                    haptic = haptic,
+                                    showLetters = pad.dialPadShowLetters,
+                                    haptic = pad.dialPadHaptic,
+                                    letterSize = letterSize,
+                                    borderColor = visual.borderColor,
                                     onClick = { onDigit(digit) },
                                     onLongClick = { onDigit(digit) }
                                 )

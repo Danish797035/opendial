@@ -505,8 +505,9 @@ fun PersonalizeScreen(
                 onClick = onOpenAnswerGesture
             )
             SettingRow(
-                title = "Dial pad size & style",
+                title = "Dial pad customization",
                 subtitle = "${settings.dialPadKeySize} dp keys · ${dialPadShapeLabel(settings.dialPadShape)} · " +
+                    "${settings.dialPadGap}/${settings.dialPadColumnGap} dp spacing · " +
                     (if (settings.dialPadShowLetters) "letters on" else "letters off"),
                 iconRes = R.drawable.dialpad_fill_pref,
                 onClick = onOpenDialPad

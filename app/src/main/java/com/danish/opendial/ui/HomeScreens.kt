@@ -1823,10 +1823,40 @@ fun DialpadSheet(
 }
 
 /** Shape used by every dial pad key: percentage-rounded so it scales with key size. */
-internal fun dialPadShapeFor(shape: String, sizeDp: Float): Shape = when (shape) {
+internal fun dialPadShapeFor(shape: String, sizeDp: Float, cornerPercent: Int = 30): Shape = when (shape) {
     "circle" -> CircleShape
-    "square" -> RoundedCornerShape(percent = 12)
-    else -> RoundedCornerShape(percent = 30)
+    "square" -> RoundedCornerShape(percent = (cornerPercent * 2 / 5).coerceIn(0, 20))
+    else -> RoundedCornerShape(percent = cornerPercent.coerceIn(8, 50))
+}
+
+internal data class DialPadKeyVisual(
+    val keyColor: Color,
+    val borderColor: Color?,
+    val shadowElevation: Dp
+)
+
+/** Resolves key fill, border and elevation for the four dial pad key styles. */
+internal fun dialPadKeyVisual(style: String, dark: Boolean): DialPadKeyVisual = when (style) {
+    "tonal" -> DialPadKeyVisual(
+        keyColor = if (dark) Color(0xFF242B39) else Color(0xFFE7EFFC),
+        borderColor = null,
+        shadowElevation = 0.dp
+    )
+    "outline" -> DialPadKeyVisual(
+        keyColor = Color.Transparent,
+        borderColor = if (dark) Color(0xFF465066) else Color(0xFFD2DDF2),
+        shadowElevation = 0.dp
+    )
+    "glass" -> DialPadKeyVisual(
+        keyColor = if (dark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.66f),
+        borderColor = if (dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.95f),
+        shadowElevation = if (dark) 0.dp else 2.dp
+    )
+    else -> DialPadKeyVisual(
+        keyColor = if (dark) Color(0xFF232733) else Color.White,
+        borderColor = if (dark) Color.White.copy(alpha = 0.07f) else null,
+        shadowElevation = if (dark) 0.dp else 3.dp
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1844,6 +1874,8 @@ internal fun DialpadKey(
     shape: Shape = CircleShape,
     showLetters: Boolean = true,
     haptic: Boolean = true,
+    letterSize: Int = 0,
+    borderColor: Color? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -1854,7 +1886,7 @@ internal fun DialpadKey(
         label = "dialpadKeyScale"
     )
     val view = LocalView.current
-    val letterSp = (digitSize * 0.38f).coerceIn(9f, 14f).sp
+    val letterSp = (if (letterSize > 0) letterSize.toFloat() else digitSize * 0.38f).coerceIn(8f, 20f).sp
     val badgeIconSize = (size.value * 0.25f).coerceIn(14f, 22f).dp
     Box(
         modifier = Modifier
@@ -1865,6 +1897,7 @@ internal fun DialpadKey(
             }
             .clip(shape)
             .background(keyColor)
+            .then(if (borderColor != null) Modifier.border(1.dp, borderColor, shape) else Modifier)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,

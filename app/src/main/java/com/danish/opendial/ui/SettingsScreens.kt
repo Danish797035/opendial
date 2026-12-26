@@ -235,8 +235,9 @@ fun SettingsScreen(
             SettingsSection("Dial Pad")
             val dpSettings = vm.custom.settings
             SettingRow(
-                title = "Dial pad size & style",
+                title = "Dial pad customization",
                 subtitle = "${dpSettings.dialPadKeySize} dp keys · ${dialPadShapeLabel(dpSettings.dialPadShape)} · " +
+                    "${dpSettings.dialPadGap}/${dpSettings.dialPadColumnGap} dp spacing · " +
                     (if (dpSettings.dialPadShowLetters) "letters on" else "letters off"),
                 iconRes = R.drawable.dialpad_fill_pref,
                 onClick = onOpenDialPadSettings

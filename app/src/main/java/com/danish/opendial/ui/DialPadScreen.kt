@@ -32,19 +32,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +48,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,14 +58,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.danish.opendial.DialerViewModel
 import com.danish.opendial.R
-import com.danish.opendial.data.DialCountries
 import com.danish.opendial.ui.components.ContactAvatar
 import com.danish.opendial.util.PhoneUtils
 
 /**
- * Full-screen Dial Pad styled after the reference layout: header, offline country
- * selector, number card with copy/backspace row, suggestion row, soft rounded keys
- * and a pill call button with a square secondary action.
+ * Full-screen, clean Dial Pad with a soft blue-white surface, rounded key grid and
+ * every key/layout dimension driven by the Dial Pad customization settings.
  */
 @Composable
 fun DialPadScreen(
@@ -169,18 +164,27 @@ fun DialPadScreen(
     val letterColor = if (dark) Color(0xFF9AA3B2) else Color(0xFF98A2B3)
     val subtleText = if (dark) Color(0xFF9AA3B2) else Color(0xFF6B7280)
     val topBtnBg = if (dark) Color(0xFF20242D) else Color.White
-    val keyBg = cardBg
 
-    var showCountryPicker by remember { mutableStateOf(false) }
-    val country = DialCountries.byIso(vm.uiPrefs.dialCountry)
     val dpSettings = vm.custom.settings
-    val keySize = dpSettings.dialPadKeySize.coerceIn(56, 88)
-    val digitSize = dpSettings.dialPadDigitSize.coerceIn(20, 38)
-    val keyGap = dpSettings.dialPadGap.coerceIn(4, 18)
-    val keyShape = dialPadShapeFor(dpSettings.dialPadShape, keySize.toFloat())
+    val keySize = dpSettings.dialPadKeySize.coerceIn(56, 92)
+    val digitSize = dpSettings.dialPadDigitSize.coerceIn(18, 40)
+    val letterSize = dpSettings.dialPadLetterSize.coerceIn(8, 18)
+    val rowGap = dpSettings.dialPadGap.coerceIn(2, 24)
+    val columnGap = dpSettings.dialPadColumnGap.coerceIn(2, 24)
+    val sidePad = dpSettings.dialPadSidePadding.coerceIn(0, 40)
+    val topPad = dpSettings.dialPadTopPadding.coerceIn(0, 40)
+    val bottomPad = dpSettings.dialPadBottomPadding.coerceIn(0, 40)
+    val corner = dpSettings.dialPadCorner.coerceIn(8, 50)
+    val keyShape = dialPadShapeFor(dpSettings.dialPadShape, keySize.toFloat(), corner)
+    val keyVisual = dialPadKeyVisual(dpSettings.dialPadKeyStyle, dark)
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    // Keep three columns on screen even with very large custom keys or paddings.
+    val effectiveKeySize = keySize.coerceAtMost(
+        ((screenWidthDp - sidePad * 2 - columnGap * 2) / 3).coerceAtLeast(40)
+    )
     val callEnabled = draft.isNotBlank()
 
-    val operatorName = if (!vm.uiPrefs.showOperator) "" else remember(dark) {
+    val operatorName = if (!vm.uiPrefs.showOperator) "" else remember {
         try {
             val tm = context.getSystemService(android.telephony.TelephonyManager::class.java)
             tm?.networkOperatorName.orEmpty().ifBlank { tm?.simOperatorName.orEmpty() }
@@ -236,42 +240,6 @@ fun DialPadScreen(
                 )
             }
 
-            // ---- Country selector --------------------------------------------
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { showCountryPicker = true }
-                    .padding(horizontal = 4.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(country.flag, fontSize = 20.sp)
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    country.name,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = digitColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.width(2.dp))
-                Icon(
-                    painterResource(R.drawable.ic_expand_more_22px),
-                    contentDescription = "Change country",
-                    tint = subtleText,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "${country.dialCode} · Offline",
-                    fontSize = 11.5.sp,
-                    color = subtleText,
-                    maxLines = 1
-                )
-            }
-
             // ---- Scrollable middle: number card + suggestion + keys ----------
             Column(
                 modifier = Modifier
@@ -279,6 +247,7 @@ fun DialPadScreen(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
             ) {
+                Spacer(Modifier.height(4.dp))
                 // Number card
                 Surface(
                     shape = RoundedCornerShape(24.dp),
@@ -492,7 +461,7 @@ fun DialPadScreen(
                     }
                 }
 
-                // Soft dial keys
+                // Soft dial keys — every side is driven by Dial Pad settings.
                 val keys = listOf(
                     Triple("1", "", "voicemail"),
                     Triple("2", "ABC", ""),
@@ -510,19 +479,19 @@ fun DialPadScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(keyGap.dp, Alignment.CenterVertically),
+                        .padding(start = sidePad.dp, end = sidePad.dp, top = topPad.dp, bottom = bottomPad.dp),
+                    verticalArrangement = Arrangement.spacedBy(rowGap.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     keys.chunked(3).forEach { rowKeys ->
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(keyGap.dp, Alignment.CenterHorizontally),
+                            horizontalArrangement = Arrangement.spacedBy(columnGap.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             rowKeys.forEach { (digit, letters, badge) ->
                                 Box(
                                     modifier = Modifier.shadow(
-                                        elevation = if (dark) 0.dp else 3.dp,
+                                        elevation = keyVisual.shadowElevation,
                                         shape = keyShape,
                                         clip = false
                                     )
@@ -534,12 +503,14 @@ fun DialPadScreen(
                                         digitColor = digitColor,
                                         letterColor = letterColor,
                                         accentColor = accent,
-                                        keyColor = keyBg,
-                                        size = keySize.dp,
+                                        keyColor = keyVisual.keyColor,
+                                        size = effectiveKeySize.dp,
                                         digitSize = digitSize,
                                         shape = keyShape,
                                         showLetters = dpSettings.dialPadShowLetters,
                                         haptic = dpSettings.dialPadHaptic,
+                                        letterSize = letterSize,
+                                        borderColor = keyVisual.borderColor,
                                         onClick = { press(digit) },
                                         onLongClick = {
                                             when (digit) {
@@ -637,59 +608,6 @@ fun DialPadScreen(
                 Spacer(Modifier.height(8.dp))
             }
         }
-    }
-
-    if (showCountryPicker) {
-        AlertDialog(
-            onDismissRequest = { showCountryPicker = false },
-            title = { Text("Select country") },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    DialCountries.all.forEach { c ->
-                        val selected = c.iso.equals(country.iso, ignoreCase = true)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    vm.updateUiPrefs { it.copy(dialCountry = c.iso) }
-                                    if (vm.dialDraft.isBlank()) vm.dialDraft = c.dialCode
-                                    showCountryPicker = false
-                                }
-                                .padding(vertical = 10.dp, horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(c.flag, fontSize = 20.sp)
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                c.name,
-                                fontSize = 15.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) accent else digitColor,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(c.dialCode, fontSize = 13.sp, color = subtleText)
-                            if (selected) {
-                                Spacer(Modifier.width(6.dp))
-                                Icon(
-                                    painterResource(R.drawable.ic_check),
-                                    contentDescription = "Selected",
-                                    tint = accent,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showCountryPicker = false }) { Text("Close") }
-            }
-        )
     }
 }
 
