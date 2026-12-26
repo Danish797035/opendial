@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -50,11 +51,44 @@ object PhoneUtils {
         }
     }
 
-    fun sendSms(context: Context, rawNumber: String) {
+    fun sendSms(context: Context, rawNumber: String, body: String = "") {
         val number = rawNumber.trim()
         if (number.isEmpty()) return
         val uri = Uri.fromParts("smsto", number, null)
-        val intent = Intent(Intent.ACTION_SENDTO, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = Intent(Intent.ACTION_SENDTO, uri).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (body.isNotBlank()) putExtra("sms_body", body)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun sendEmail(context: Context, address: String) {
+        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${Uri.encode(address)}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun addToContacts(context: Context, rawNumber: String) {
+        val intent = Intent(Intent.ACTION_INSERT).apply {
+            type = ContactsContract.Contacts.CONTENT_TYPE
+            putExtra(ContactsContract.Intents.Insert.PHONE, rawNumber)
+        }
+        try {
+            context.startActivity(Intent.createChooser(intent, "Add to contacts").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+        }
+    }
+
+    fun viewContact(context: Context, contactId: Long) {
+        if (contactId <= 0) return
+        val uri = android.content.ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId)
+        val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             context.startActivity(intent)
         } catch (_: Exception) {
@@ -85,8 +119,51 @@ object PhoneUtils {
         }
     }
 
+    fun formatDay(timestamp: Long): String {
+        if (timestamp <= 0) return ""
+        val now = Calendar.getInstance()
+        val then = Calendar.getInstance().apply { timeInMillis = timestamp }
+        val sameYear = now.get(Calendar.YEAR) == then.get(Calendar.YEAR)
+        val dayDiff = now.get(Calendar.DAY_OF_YEAR) - then.get(Calendar.DAY_OF_YEAR)
+        return when {
+            sameYear && dayDiff == 0 -> "Today"
+            sameYear && dayDiff == 1 -> "Yesterday"
+            sameYear -> SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(timestamp))
+            else -> SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(timestamp))
+        }
+    }
+
+    fun formatTime(timestamp: Long): String =
+        if (timestamp <= 0) "" else SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(timestamp))
+
+    fun formatShortDateTime(timestamp: Long): String =
+        if (timestamp <= 0) "" else SimpleDateFormat("dd MMM, h:mm a", Locale.getDefault()).format(Date(timestamp))
+
     fun formatNoteDate(timestamp: Long): String =
         SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.getDefault()).format(Date(timestamp))
+
+    fun hourLabel(hour: Int): String {
+        val h = hour.coerceIn(0, 23)
+        val ampm = if (h < 12) "AM" else "PM"
+        val display = when {
+            h == 0 -> 12
+            h > 12 -> h - 12
+            else -> h
+        }
+        return "$display:00 $ampm"
+    }
+
+    fun daysSummary(mask: Int): String {
+        val bits = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        val selected = bits.filterIndexed { index, _ -> (mask shr index) and 1 == 1 }
+        return when {
+            mask and 0x7F == 0x7F -> "Every day"
+            selected.isEmpty() -> "No day"
+            selected.size == 5 && selected == listOf("Mon", "Tue", "Wed", "Thu", "Fri") -> "Weekdays"
+            selected.size == 2 && selected == listOf("Sat", "Sun") -> "Weekends"
+            else -> selected.joinToString(", ")
+        }
+    }
 
     fun initials(name: String?, fallback: String): String {
         val source = name?.trim().orEmpty().ifEmpty { fallback.trim() }

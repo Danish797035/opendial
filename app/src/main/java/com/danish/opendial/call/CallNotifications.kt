@@ -81,7 +81,8 @@ class CallNotifications(private val context: Context) {
             builder.setContentTitle(caller)
             builder.setContentText(
                 when {
-                    state.isActive -> "Ongoing call"
+                    state.isConference -> "Conference call"
+                    state.isActive -> if (state.callCount > 1) "Ongoing call · ${state.callCount} calls" else "Ongoing call"
                     state.isHeld -> "Call on hold"
                     state.isDialing -> "Calling…"
                     else -> "Call"

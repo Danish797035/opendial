@@ -1,39 +1,46 @@
 # OpenDial Privacy Policy
 
-**Effective date:** 25 December 2026
+**Effective date:** 26 December 2026
 **App:** OpenDial (`com.danish.opendial`)
+**Version:** 2.0.0
 
 OpenDial is designed to work entirely on your device. This policy explains — in plain language — what the app accesses and why.
 
 ## Summary
 
 - OpenDial has **no `INTERNET` permission**. It cannot upload, transmit or sync anything.
-- There are **no ads, analytics, crash reporters, tracking SDKs, accounts or backend servers**.
+- There are **no ads, analytics, crash reporters, tracking SDKs, accounts, subscriptions or backend servers**.
 - Nothing is sold, shared or disclosed to anyone, because nothing leaves your device.
 
 ## What OpenDial accesses on your device
 
 | Data | Purpose | Where it goes |
 | --- | --- | --- |
-| Contacts (names, phone numbers, photos) | Show contacts, resolve caller names, let you pick favourites / speed dial and see avatars. | Read on-device only; never copied off the device. |
-| Call log (number, name, date, duration, type) | Show the Recents tab. | Read on-device only; never copied off the device. |
-| Phone / Telecom state | Place calls, answer, decline, hang up, mute, hold and switch speaker, and show the in-call screen. | Handled by Android's Telecom service on-device. |
-| Notes you create | Store call notes in a private SQLite database inside the app's sandbox. | Stays on-device. |
-| Favourites, speed dial, theme, background choice | Remember your preferences in private app storage. | Stays on-device. |
-| Photo or video you pick as a call background | Copy the chosen file into the app's private storage and display it behind the in-call controls. | Stays on-device. |
-| Notification permission | Show the ongoing-call / incoming-call notification and wake the in-call screen. | Local notifications only. |
+| Contacts (names, phone numbers, photos, email) | Show contacts, resolve caller names, let you pick favourites / speed dial / groups / profiles and see avatars. | Read on-device only; never copied off the device. |
+| Call log (number, name, date, duration, type, SIM label) | Show the Recents tab and per-contact history; move deleted entries to Recently deleted and restore them. | Read on-device only; restoring a deleted entry writes it back to your system call log. |
+| Phone / Telecom state | Place calls, answer, decline, hang up, mute, hold, add call, merge, swap, send DTMF, read the voicemail number, and show the in-call screen. | Handled by Android's Telecom service on-device. |
+| Incoming call number and time | Check blocked numbers, groups, time profiles and rejection rules, and resolve the matching call screen, ringtone and status. | Checked locally by OpenDial's call screening and in-call services; never stored or sent anywhere. |
+| Notes you create (text, linked name/number, optional reminder time) | Store call notes in a private SQLite database inside the app's sandbox and fire reminder notifications you asked for. | Stays on-device. |
+| Call status (emoji + text) per contact | Display a short local status on the call screen. | Stays on-device; never shared with the other party. |
+| Favourites, speed dial, theme, call-screen backgrounds, answering style, app icon, ringtones, video ringtones, groups, profiles, blocked numbers, after-call and auto-redial settings | Remember your customization in private app storage. | Stays on-device. |
+| Photos, videos or audio you pick as backgrounds or ringtones | Copy the chosen file into the app's private storage and play/show it on the in-call screen. | Stays on-device; the system picker only shares the file you select. |
+| Recently deleted calls | Keep deleted call log entries in a private database so you can restore them, removed after the retention period you choose (default 30 days) or when you clear them. | Stays on-device. |
+| Notification permission | Show ongoing-call, incoming-call, auto-redial cancel and note reminder notifications and wake the in-call screen. | Local notifications only. |
 
 OpenDial does **not** access your location, microphone recordings, camera, SMS/MMS messages, files outside those you explicitly pick, or your accounts.
 
+## Permissions and roles
+
+- **Contacts, Call log, Phone, Notifications, Call log write (Android 9 and older)** — requested at runtime; you can decline or revoke any of them in Android Settings → Apps → OpenDial → Permissions. Without Contacts or Call log the matching tabs show a prompt instead of data; without Phone OpenDial can still open the system dialer with the number filled in.
+- **Default dialer role** — chosen by you in Android's prompt. It enables OpenDial's full-screen call screen, blocked-number/profile rejection and call log editing/deletion.
+- **Call screening role (Android 10+)** — chosen by you in Android's prompt. It lets OpenDial reject calls from blocked numbers and from contacts covered by an active time profile's reject rule. Call details are evaluated locally and not stored.
+- **Reboot permission** — used only to re-arm note reminder alarms you already set after your phone restarts.
+
 ## Backups
 
-The **Export backup** feature writes a JSON file to a location you explicitly choose through Android's system file picker (for example, your own cloud drive folder). Whether that location is synced anywhere is controlled entirely by you and the storage provider you selected. OpenDial itself does not upload the file.
+The **Backup & restore** feature writes a JSON file to a location you explicitly choose through Android's system file picker (for example, your own cloud drive folder). Whether that location is synced anywhere is controlled entirely by you and the storage provider you selected. OpenDial itself does not upload the file. Backups may contain favourites, speed dial, notes and reminders, call statuses, groups, profiles, blocked numbers, app settings, recently deleted calls and a default background up to 4 MB — keep the file private as you would any personal data.
 
-Android's automatic cloud backup is disabled for OpenDial (`allowBackup="false"`).
-
-## Permissions you can decline
-
-All permissions are optional in the sense that you can revoke them at any time in Android Settings → Apps → OpenDial → Permissions. If you decline Contacts or Call log, the corresponding tabs show a prompt instead of data. If you decline Phone, OpenDial can still open the system dialer with the number filled in.
+Android's automatic cloud backup is disabled for OpenDial (`allowBackup="false"`). OpenDial contains no third-party SDKs.
 
 ## Children's privacy
 

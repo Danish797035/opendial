@@ -2,11 +2,15 @@ package com.danish.opendial.call
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.DisconnectCause
 import com.danish.opendial.data.ContactsRepository
+import com.danish.opendial.data.CustomizationStore
+import com.danish.opendial.util.AfterCallState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,14 +33,21 @@ object InCallManager {
         val direction: Int,
         val isMuted: Boolean,
         val isSpeaker: Boolean,
-        val activeSinceMillis: Long?
+        val activeSinceMillis: Long?,
+        val callCount: Int = 1,
+        val isConference: Boolean = false,
+        val canMerge: Boolean = false,
+        val canAddCall: Boolean = true,
+        val isBluetooth: Boolean = false
     ) {
-        val isRinging: Boolean get() = state == Call.STATE_RINGING
+        val isRinging: Boolean get() = state == Call.STATE_RINGING || state == Call.STATE_SIMULATED_RINGING
         val isActive: Boolean get() = state == Call.STATE_ACTIVE
         val isHeld: Boolean get() = state == Call.STATE_HOLDING
         val isIncoming: Boolean get() = direction == Call.Details.DIRECTION_INCOMING
+        val isOutgoing: Boolean get() = direction == Call.Details.DIRECTION_OUTGOING
         val isDialing: Boolean get() = state == Call.STATE_NEW ||
             state == Call.STATE_DIALING ||
+            state == Call.STATE_CONNECTING ||
             state == Call.STATE_SELECT_PHONE_ACCOUNT
     }
 
@@ -45,14 +56,17 @@ object InCallManager {
 
     private val calls = mutableListOf<Call>()
     private val callbacks = mutableMapOf<Call, Call.Callback>()
-    private val resolvedNames = mutableMapOf<String, String?>()
+    private val resolvedNames = mutableMapOf<String, String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var service: OpenDialInCallService? = null
     private var appContext: Context? = null
     private var isMuted = false
-    private var isSpeaker = false
+    private var speakerOn = false
+    private var bluetoothOn = false
     private var activeSince: Long? = null
+    private var lastNumber: String? = null
 
     fun bindService(service: OpenDialInCallService) {
         this.service = service
@@ -66,7 +80,9 @@ object InCallManager {
         resolvedNames.clear()
         activeSince = null
         isMuted = false
-        isSpeaker = false
+        speakerOn = false
+        bluetoothOn = false
+        lastNumber = null
         if (this.service === service) this.service = null
         _state.value = null
     }
@@ -84,22 +100,49 @@ object InCallManager {
             }
         }
         callbacks[call] = callback
-        call.registerCallback(callback, Handler(Looper.getMainLooper()))
+        call.registerCallback(callback, mainHandler)
         if (calls.size == 1) {
             isMuted = false
-            isSpeaker = false
+            speakerOn = false
+            bluetoothOn = false
             activeSince = null
         }
         publish()
     }
 
     fun removeCall(call: Call) {
+        val details = call.details
+        val causeCode = details.disconnectCause?.code
         callbacks.remove(call)?.let { call.unregisterCallback(it) }
+        val ended = _state.value
         calls.remove(call)
         if (calls.isEmpty()) {
+            val endedAt = System.currentTimeMillis()
+            val durationSec = activeSince?.let { ((endedAt - it) / 1000L).coerceAtLeast(0L) } ?: 0L
+            val wasConnected = activeSince != null
+            val number = ended?.number?.takeIf { it.isNotBlank() && it != "Unknown" }
+            val ctx = appContext
+            if (ctx != null && ended != null && number != null) {
+                val settings = CustomizationStore(ctx).load().settings
+                if (settings.afterCallSummary && (wasConnected || ended.isOutgoing)) {
+                    AfterCallState.pending = AfterCallState.Summary(
+                        number = number,
+                        name = ended.displayName,
+                        durationSec = durationSec,
+                        endedAt = endedAt,
+                        wasOutgoing = ended.isOutgoing
+                    )
+                }
+                val shouldRedial = settings.autoRedial && ended.isOutgoing && !wasConnected &&
+                    causeCode != null && causeCode in REDIAL_CAUSES
+                if (shouldRedial) {
+                    CallAutoRedial.schedule(ctx, number, settings.autoRedialIntervalMs, settings.autoRedialMaxCount)
+                }
+            }
             activeSince = null
             isMuted = false
-            isSpeaker = false
+            speakerOn = false
+            bluetoothOn = false
             _state.value = null
             service?.onCallStateChanged(null)
         } else {
@@ -107,8 +150,32 @@ object InCallManager {
         }
     }
 
-    private fun primaryCall(): Call? =
-        calls.firstOrNull { it.details.state != Call.STATE_DISCONNECTED } ?: calls.firstOrNull()
+    private fun primaryCall(): Call? {
+        // A waiting call that is ringing takes priority so its answer/decline screen is shown.
+        val ringing = calls.firstOrNull {
+            val s = it.details.state
+            s == Call.STATE_RINGING || s == Call.STATE_SIMULATED_RINGING
+        }
+        if (ringing != null) return ringing
+        val active = calls.firstOrNull { it.details.state == Call.STATE_ACTIVE }
+        if (active != null) return active
+        val dialing = calls.firstOrNull {
+            val s = it.details.state
+            s == Call.STATE_NEW || s == Call.STATE_DIALING || s == Call.STATE_CONNECTING ||
+                s == Call.STATE_SELECT_PHONE_ACCOUNT
+        }
+        if (dialing != null) return dialing
+        val holding = calls.firstOrNull { it.details.state == Call.STATE_HOLDING }
+        if (holding != null) return holding
+        return calls.firstOrNull { it.details.state != Call.STATE_DISCONNECTED } ?: calls.firstOrNull()
+    }
+
+    private fun audioRoute(): Int =
+        try {
+            service?.callAudioState?.route ?: CallAudioState.ROUTE_EARPIECE
+        } catch (_: Exception) {
+            CallAudioState.ROUTE_EARPIECE
+        }
 
     private fun publish() {
         val primary = primaryCall()
@@ -124,32 +191,60 @@ object InCallManager {
             ?.trim()
             .orEmpty()
         val displayNumber = rawNumber.ifEmpty { "Unknown" }
+        if (rawNumber.isNotEmpty() && rawNumber != lastNumber) {
+            lastNumber = rawNumber
+            CallAutoRedial.onCallAttempted(rawNumber)
+        }
 
-        var name = details.callerDisplayName?.trim()
+        var name: String? = details.callerDisplayName?.trim()
             ?.takeIf { it.isNotEmpty() && it != rawNumber }
         if (name == null && rawNumber.isNotEmpty()) {
             if (resolvedNames.containsKey(rawNumber)) {
                 name = resolvedNames[rawNumber]
             } else {
-                resolvedNames[rawNumber] = null
+                resolvedNames[rawNumber] = ""
                 resolveName(rawNumber)
             }
         }
 
         if (state == Call.STATE_ACTIVE) {
             if (activeSince == null) activeSince = System.currentTimeMillis()
+            CallAutoRedial.onCallConnected(appContext, rawNumber)
         } else if (state == Call.STATE_DISCONNECTED || state == Call.STATE_DISCONNECTING) {
             activeSince = null
         }
 
+        val activeCalls = calls.count { it.details.state != Call.STATE_DISCONNECTED }
+        val route = audioRoute()
+        speakerOn = route == CallAudioState.ROUTE_SPEAKER
+        bluetoothOn = route == CallAudioState.ROUTE_BLUETOOTH
+        val isConference = try {
+            (details.callProperties and Call.Details.PROPERTY_CONFERENCE) != 0
+        } catch (_: Exception) {
+            false
+        }
+        val canMerge = activeCalls >= 2 && !isConference && calls.any { other ->
+            other !== primary && other.details.state != Call.STATE_DISCONNECTED
+        }
+        val canAdd = try {
+            service?.canAddCall() ?: true
+        } catch (_: Exception) {
+            true
+        }
+
         val newState = CallUiState(
             number = displayNumber,
-            displayName = name,
+            displayName = name?.takeIf { it.isNotBlank() },
             state = state,
             direction = details.callDirection,
             isMuted = isMuted,
-            isSpeaker = isSpeaker,
-            activeSinceMillis = activeSince
+            isSpeaker = speakerOn,
+            activeSinceMillis = activeSince,
+            callCount = activeCalls.coerceAtLeast(1),
+            isConference = isConference,
+            canMerge = canMerge,
+            canAddCall = canAdd,
+            isBluetooth = bluetoothOn
         )
         _state.value = newState
         service?.onCallStateChanged(newState)
@@ -160,22 +255,52 @@ object InCallManager {
         scope.launch {
             val name = ContactsRepository.lookupName(context, number)
             withContext(Dispatchers.Main) {
-                resolvedNames[number] = name
+                resolvedNames[number] = name.orEmpty()
                 if (calls.isNotEmpty()) publish()
             }
         }
     }
 
+    fun onAudioStateChanged() {
+        if (calls.isNotEmpty()) publish()
+    }
+
+    fun onMuteStateChanged(muted: Boolean) {
+        isMuted = muted
+        if (calls.isNotEmpty()) publish()
+    }
+
     fun answer() {
-        primaryCall()?.answer(0)
+        primaryCall()?.takeIf { it.details.state == Call.STATE_RINGING || it.details.state == Call.STATE_SIMULATED_RINGING }?.answer(0)
     }
 
     fun reject() {
-        primaryCall()?.reject(false, null)
+        val call = primaryCall() ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            call.reject(Call.REJECT_REASON_DECLINED)
+        } else {
+            @Suppress("DEPRECATION")
+            call.reject(false, null)
+        }
+    }
+
+    fun rejectWithMessage(message: String) {
+        val call = primaryCall() ?: return
+        @Suppress("DEPRECATION")
+        call.reject(true, message)
     }
 
     fun hangup() {
         primaryCall()?.disconnect()
+    }
+
+    fun hangupAll() {
+        calls.toList().forEach { call ->
+            try {
+                if (call.details.state != Call.STATE_DISCONNECTED) call.disconnect()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun toggleHold() {
@@ -187,21 +312,75 @@ object InCallManager {
     }
 
     fun toggleMute() {
-        val service = service ?: return
+        val svc = service ?: return
         if (calls.isEmpty()) return
         isMuted = !isMuted
-        service.setMuted(isMuted)
+        svc.setMuted(isMuted)
         publish()
     }
 
-    @Suppress("DEPRECATION")
     fun toggleSpeaker() {
-        val service = service ?: return
+        val svc = service ?: return
         if (calls.isEmpty()) return
-        isSpeaker = !isSpeaker
-        service.setAudioRoute(
-            if (isSpeaker) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_EARPIECE
-        )
+        speakerOn = !speakerOn
+        val route = if (speakerOn) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_EARPIECE
+        svc.setAudioRoute(route)
         publish()
     }
+
+    fun mergeCalls() {
+        val active = calls.firstOrNull { call ->
+            val s = call.details.state
+            s == Call.STATE_ACTIVE || s == Call.STATE_HOLDING
+        } ?: return
+        val other = calls.firstOrNull { call ->
+            call !== active && (call.details.state == Call.STATE_ACTIVE ||
+                call.details.state == Call.STATE_HOLDING ||
+                call.details.state == Call.STATE_DIALING)
+        } ?: return
+        try {
+            active.conference(other)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun swapCalls() {
+        val active = calls.firstOrNull { it.details.state == Call.STATE_ACTIVE }
+        val held = calls.firstOrNull { it.details.state == Call.STATE_HOLDING }
+        if (held != null) held.unhold()
+        if (active != null && held != null) active.hold()
+    }
+
+    /** Places a second outgoing call (Add call) through the system Telecom service. */
+    fun dialNumber(context: Context, rawNumber: String) {
+        val number = rawNumber.trim()
+        if (number.isEmpty()) return
+        val app = context.applicationContext
+        CallAutoRedial.cancel(app)
+        try {
+            val telecom = app.getSystemService(android.telecom.TelecomManager::class.java)
+            telecom?.placeCall(Uri.fromParts("tel", number, null), android.os.Bundle())
+        } catch (_: Exception) {
+        }
+    }
+
+    fun playDtmf(key: Char) {
+        try {
+            primaryCall()?.playDtmfTone(key)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun stopDtmf() {
+        try {
+            primaryCall()?.stopDtmfTone()
+        } catch (_: Exception) {
+        }
+    }
+
+    private val REDIAL_CAUSES = setOf(
+        DisconnectCause.BUSY,
+        DisconnectCause.ERROR,
+        DisconnectCause.REMOTE
+    )
 }

@@ -9,18 +9,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.danish.opendial.data.AppCustomSettings
 import com.danish.opendial.data.BackgroundConfig
 import com.danish.opendial.data.BackgroundManager
 import com.danish.opendial.data.BackgroundType
 import com.danish.opendial.data.BackupManager
+import com.danish.opendial.data.CallGroup
 import com.danish.opendial.data.CallLogItem
 import com.danish.opendial.data.CallLogRepository
+import com.danish.opendial.data.CallProfile
 import com.danish.opendial.data.ContactItem
 import com.danish.opendial.data.ContactsRepository
+import com.danish.opendial.data.CustomizationData
+import com.danish.opendial.data.CustomizationStore
 import com.danish.opendial.data.Favourite
 import com.danish.opendial.data.Note
 import com.danish.opendial.data.NotesRepository
 import com.danish.opendial.data.PrefsStore
+import com.danish.opendial.data.RecentlyDeletedRepository
+import com.danish.opendial.util.AppIcons
+import com.danish.opendial.util.NoteReminders
 import com.danish.opendial.util.PhoneUtils
 import com.danish.opendial.util.SystemState
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +39,8 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
 
     private val prefs = PrefsStore(application)
     private val notesRepo = NotesRepository.get(application)
+    private val customStore = CustomizationStore(application)
+    private val deletedRepo = RecentlyDeletedRepository.get(application)
 
     var contacts by mutableStateOf<List<ContactItem>>(emptyList())
         private set
@@ -42,11 +52,17 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
         private set
     var notes by mutableStateOf<List<Note>>(emptyList())
         private set
+    var deletedCalls by mutableStateOf<List<RecentlyDeletedRepository.DeletedCall>>(emptyList())
+        private set
+    var custom by mutableStateOf(CustomizationData())
+        private set
     var themeMode by mutableStateOf(prefs.themeMode)
         private set
     var background by mutableStateOf(prefs.getBackground())
         private set
     var isDefaultDialer by mutableStateOf(false)
+        private set
+    var isCallScreeningRole by mutableStateOf(false)
         private set
     var hasContactsPermission by mutableStateOf(false)
         private set
@@ -65,14 +81,18 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         loadLocalPrefs()
+        custom = customStore.load()
         refreshSystemState(application)
+        loadNotes()
+        loadDeleted()
     }
 
     private fun loadLocalPrefs() {
         favourites = prefs.getFavourites()
         val savedSpeed = prefs.getSpeedDialNumbers()
         speedDial = savedSpeed.mapNotNull { (key, number) ->
-            favourites.firstOrNull { it.number == number }?.let { key to it }
+            favourites.firstOrNull { PhoneUtils.normalize(it.number) == PhoneUtils.normalize(number) }
+                ?.let { key to it }
         }.toMap()
         themeMode = prefs.themeMode
         background = prefs.getBackground()
@@ -84,6 +104,7 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
         val prevCallLog = hasCallLogPermission
 
         isDefaultDialer = SystemState.isDefaultDialer(app)
+        isCallScreeningRole = SystemState.isCallScreeningRoleHeld(app)
         hasContactsPermission = SystemState.isGranted(app, Manifest.permission.READ_CONTACTS)
         hasCallLogPermission = SystemState.isGranted(app, Manifest.permission.READ_CALL_LOG)
         hasPhonePermission = SystemState.isGranted(app, Manifest.permission.CALL_PHONE)
@@ -106,9 +127,11 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
     fun refreshOnResume(context: android.content.Context) {
         refreshSystemState(context)
         loadLocalPrefs()
+        custom = customStore.load()
         if (hasContactsPermission && !contactsLoaded) loadContacts()
         if (hasCallLogPermission) loadCallLog()
         loadNotes()
+        loadDeleted()
     }
 
     fun loadContacts() {
@@ -149,9 +172,42 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun loadNotes() {
         viewModelScope.launch {
-            notes = withContext(Dispatchers.IO) { notesRepo.getAll() }
+            val list = withContext(Dispatchers.IO) { notesRepo.getAll() }
+            notes = list
+            withContext(Dispatchers.IO) { NoteReminders.rescheduleAll(getApplication(), list) }
         }
     }
+
+    fun loadDeleted() {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val days = customStore.load().settings.recentlyDeletedDays
+                val cutoff = System.currentTimeMillis() - days * 24L * 60L * 60L * 1000L
+                val all = deletedRepo.getAll()
+                val expired = all.filter { it.deletedAt < cutoff }
+                expired.forEach { deletedRepo.delete(it.id) }
+                all.filter { it.deletedAt >= cutoff }
+            }
+            deletedCalls = result
+        }
+    }
+
+    private fun syncCustom(): CustomizationData {
+        val data = customStore.load()
+        custom = data
+        return data
+    }
+
+    // ---- contacts / favourites / speed dial -----------------------------
+
+    fun findContact(number: String): ContactItem? {
+        if (number.isBlank()) return null
+        val key = PhoneUtils.normalize(number)
+        if (key.isEmpty()) return null
+        return contacts.firstOrNull { it.normalized == key }
+    }
+
+    fun contactName(number: String): String? = findContact(number)?.name
 
     fun isFavourite(number: String): Boolean {
         val normalized = PhoneUtils.normalize(number)
@@ -162,11 +218,7 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
         val existing = favourites.firstOrNull {
             PhoneUtils.normalize(it.number) == contact.normalized
         }
-        if (existing != null) {
-            removeFavourite(existing)
-        } else {
-            addFavourite(contact)
-        }
+        if (existing != null) removeFavourite(existing) else addFavourite(contact)
     }
 
     fun addFavourite(contact: ContactItem) {
@@ -182,10 +234,23 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
         persistFavouritesAndSpeedDial()
     }
 
-    fun setSpeedDial(key: Int, contact: ContactItem) {
+    fun reorderFavourite(from: Int, to: Int) {
+        if (from !in favourites.indices || to !in favourites.indices || from == to) return
+        val list = favourites.toMutableList()
+        val item = list.removeAt(from)
+        list.add(to, item)
+        favourites = list
+        prefs.saveFavourites(favourites)
+    }
+
+    fun setSpeedDial(key: Int, number: String, name: String) {
         if (key !in 2..9) return
-        addFavourite(contact)
-        val fav = favourites.firstOrNull { PhoneUtils.normalize(it.number) == contact.normalized } ?: return
+        val existing = favourites.firstOrNull { PhoneUtils.normalize(it.number) == PhoneUtils.normalize(number) }
+        var fav = existing
+        if (fav == null) {
+            fav = Favourite(contactId = -1L, name = name.ifBlank { number }, number = number)
+            favourites = favourites + fav
+        }
         speedDial = speedDial + (key to fav)
         persistFavouritesAndSpeedDial()
     }
@@ -206,14 +271,17 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
         prefs.themeMode = mode
     }
 
+    // ---- call screen / media --------------------------------------------
+
     fun setBackgroundFromUri(uri: Uri, type: BackgroundType) {
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 BackgroundManager.saveFromUri(getApplication(), uri, type)
             }
-            result.onSuccess {
-                background = it
-                toast("Call background saved")
+            result.onSuccess { config ->
+                background = config
+                syncCustom()
+                toast("Call screen background saved")
             }.onFailure {
                 toast("Could not set background: ${it.message ?: "unknown error"}")
             }
@@ -224,23 +292,313 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             withContext(Dispatchers.IO) { BackgroundManager.remove(getApplication()) }
             background = BackgroundConfig()
-            toast("Call background removed")
+            toast("Call screen background removed")
         }
     }
 
-    fun addNote(number: String, name: String, text: String) {
+    fun setDefaultGradient(wallpaperId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                BackgroundManager.remove(getApplication())
+                prefs.saveBackground(BackgroundConfig(BackgroundType.GRADIENT, wallpaperId))
+            }
+            background = PrefsStore(getApplication()).getBackground()
+            toast("Call screen background saved")
+        }
+    }
+
+    fun setContactGradient(number: String, wallpaperId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                customStore.setContactBackground(number, BackgroundType.GRADIENT, wallpaperId)
+            }
+            syncCustom()
+            toast("Contact background saved")
+        }
+    }
+
+    fun setGroupGradient(groupId: String, wallpaperId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                customStore.setGroupBackground(groupId, BackgroundType.GRADIENT, wallpaperId)
+            }
+            syncCustom()
+            toast("Group background saved")
+        }
+    }
+
+    fun setProfileGradient(profileId: String, wallpaperId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                customStore.setProfileBackground(profileId, BackgroundType.GRADIENT, wallpaperId)
+            }
+            syncCustom()
+            toast("Profile background saved")
+        }
+    }
+
+    /** Restores default app settings; contacts, groups, profiles and blocked numbers are kept. */
+    fun resetDefaultSettings() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                BackgroundManager.remove(getApplication())
+                prefs.themeMode = "system"
+                val data = customStore.load()
+                customStore.save(data.copy(settings = AppCustomSettings()))
+            }
+            themeMode = prefs.themeMode
+            background = BackgroundConfig()
+            custom = customStore.load()
+            AppIcons.apply(getApplication(), custom.settings.appIcon)
+            toast("Default settings restored")
+        }
+    }
+
+    fun setContactBackground(number: String, uri: Uri, type: BackgroundType) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val path = BackgroundManager.copyToPrivate(getApplication(), uri, "contact_bg")
+                        .getOrThrow()
+                    customStore.setContactBackground(number, type, path)
+                }
+            }
+            result.onSuccess {
+                syncCustom()
+                toast("Contact background saved")
+            }.onFailure { toast("Could not save background: ${it.message ?: "unknown error"}") }
+        }
+    }
+
+    fun removeContactBackground(number: String) {
+        syncCustomAfter { customStore.removeContactBackground(number) }
+        toast("Contact background removed")
+    }
+
+    fun setContactRingtone(number: String, uri: Uri, isVideo: Boolean) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val prefix = if (isVideo) "video_ringtone" else "ringtone"
+                    val path = BackgroundManager.copyToPrivate(getApplication(), uri, prefix).getOrThrow()
+                    customStore.setContactRingtone(number, path, isVideo)
+                }
+            }
+            result.onSuccess {
+                syncCustom()
+                toast(if (isVideo) "Video ringtone saved" else "Ringtone saved")
+            }.onFailure { toast("Could not save ringtone: ${it.message ?: "unknown error"}") }
+        }
+    }
+
+    fun clearContactRingtone(number: String, isVideo: Boolean) {
+        syncCustomAfter { customStore.clearContactRingtone(number, isVideo) }
+        toast(if (isVideo) "Video ringtone removed" else "Ringtone removed")
+    }
+
+    fun setDefaultRingtone(uri: Uri?) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val previous = customStore.load().settings.defaultRingtoneUri
+                    if (uri == null) {
+                        customStore.updateSettings { it.copy(defaultRingtoneUri = "") }
+                        if (previous.isNotBlank()) BackgroundManager.deletePrivate(getApplication(), previous)
+                    } else {
+                        val path = BackgroundManager.copyToPrivate(getApplication(), uri, "default_ringtone").getOrThrow()
+                        customStore.updateSettings { it.copy(defaultRingtoneUri = path) }
+                        if (previous.isNotBlank() && previous != path) {
+                            BackgroundManager.deletePrivate(getApplication(), previous)
+                        }
+                    }
+                }
+            }
+            custom = customStore.load()
+            result.onSuccess { toast(if (uri == null) "Default ringtone cleared" else "Default ringtone saved") }
+                .onFailure { toast("Could not save ringtone: ${it.message ?: "unknown error"}") }
+        }
+    }
+
+    fun setContactStatus(number: String, emoji: String, text: String) {
+        syncCustomAfter { customStore.setContactStatus(number, emoji, text) }
+        toast("Call status saved")
+    }
+
+    fun removeContactStatus(number: String) {
+        syncCustomAfter { customStore.removeContactStatus(number) }
+        toast("Call status removed")
+    }
+
+    fun setContactGroup(number: String, groupId: String?) {
+        syncCustomAfter { customStore.setContactGroup(number, groupId) }
+    }
+
+    fun setBlocked(number: String, blocked: Boolean) {
+        syncCustomAfter { customStore.setBlocked(number, blocked) }
+        toast(if (blocked) "Number blocked" else "Number unblocked")
+    }
+
+    fun setGroupBackground(groupId: String, uri: Uri, type: BackgroundType) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val path = BackgroundManager.copyToPrivate(getApplication(), uri, "group_bg").getOrThrow()
+                    customStore.setGroupBackground(groupId, type, path)
+                }
+            }
+            result.onSuccess {
+                syncCustom()
+                toast("Group background saved")
+            }.onFailure { toast("Could not save background: ${it.message ?: "unknown error"}") }
+        }
+    }
+
+    fun removeGroupBackground(groupId: String) {
+        syncCustomAfter { customStore.removeGroupBackground(groupId) }
+    }
+
+    fun setGroupRingtone(groupId: String, uri: Uri) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val path = BackgroundManager.copyToPrivate(getApplication(), uri, "group_ringtone").getOrThrow()
+                    customStore.setGroupRingtone(groupId, path)
+                }
+            }
+            result.onSuccess {
+                syncCustom()
+                toast("Group ringtone saved")
+            }.onFailure { toast("Could not save ringtone: ${it.message ?: "unknown error"}") }
+        }
+    }
+
+    fun removeGroupRingtone(groupId: String) {
+        syncCustomAfter { customStore.setGroupRingtone(groupId, null) }
+    }
+
+    fun addGroup(name: String, numbers: List<String>) {
+        syncCustomAfter { customStore.addGroup(name, numbers) }
+        toast("Group created")
+    }
+
+    fun updateGroup(group: CallGroup) {
+        syncCustomAfter { customStore.updateGroup(group) }
+    }
+
+    fun deleteGroup(groupId: String) {
+        syncCustomAfter { customStore.removeGroup(groupId) }
+        toast("Group deleted")
+    }
+
+    fun addProfile(name: String, startHour: Int, endHour: Int, daysMask: Int, action: String) {
+        syncCustomAfter { customStore.addProfile(name, startHour, endHour, daysMask, action) }
+        toast("Profile created")
+    }
+
+    fun updateProfile(profile: CallProfile) {
+        syncCustomAfter { customStore.updateProfile(profile) }
+    }
+
+    fun deleteProfile(profileId: String) {
+        syncCustomAfter { customStore.removeProfile(profileId) }
+        toast("Profile deleted")
+    }
+
+    fun setProfileBackground(profileId: String, uri: Uri, type: BackgroundType) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val path = BackgroundManager.copyToPrivate(getApplication(), uri, "profile_bg").getOrThrow()
+                    customStore.setProfileBackground(profileId, type, path)
+                }
+            }
+            result.onSuccess {
+                syncCustom()
+                toast("Profile background saved")
+            }.onFailure { toast("Could not save background: ${it.message ?: "unknown error"}") }
+        }
+    }
+
+    fun removeProfileBackground(profileId: String) {
+        syncCustomAfter { customStore.removeProfileBackground(profileId) }
+    }
+
+    fun setProfileRingtone(profileId: String, uri: Uri) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val path = BackgroundManager.copyToPrivate(getApplication(), uri, "profile_ringtone").getOrThrow()
+                    customStore.setProfileRingtone(profileId, path)
+                }
+            }
+            result.onSuccess {
+                syncCustom()
+                toast("Profile ringtone saved")
+            }.onFailure { toast("Could not save ringtone: ${it.message ?: "unknown error"}") }
+        }
+    }
+
+    fun removeProfileRingtone(profileId: String) {
+        syncCustomAfter { customStore.setProfileRingtone(profileId, null) }
+    }
+
+    private fun syncCustomAfter(block: () -> CustomizationData) {
+        syncCustom()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { block() }
+            custom = customStore.load()
+        }
+    }
+
+    fun updateSettings(transform: (AppCustomSettings) -> AppCustomSettings) {
+        customStore.updateSettings(transform)
+        custom = customStore.load()
+    }
+
+    fun setAnswerStyle(style: String) {
+        updateSettings { it.copy(answerStyle = style) }
+    }
+
+    fun applyAppIcon(id: String) {
+        updateSettings { it.copy(appIcon = id) }
+        val ok = AppIcons.apply(getApplication(), id)
+        toast(
+            if (ok) "App icon changed. It may take a moment to update on the home screen."
+            else "Could not change app icon"
+        )
+    }
+
+    /** Returns the active custom ringtone / video ringtone for a number, if any. */
+    fun resolvedForNumber(number: String): com.danish.opendial.data.ResolvedCall =
+        customStore.resolveForCall(getApplication(), number)
+
+    // ---- notes ----------------------------------------------------------
+
+    fun addNote(number: String, name: String, text: String, reminderAt: Long = 0L) {
         if (text.isBlank()) return
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { notesRepo.insert(number, name, text) }
+            val id = withContext(Dispatchers.IO) {
+                notesRepo.insert(number, name, text, reminderAt = reminderAt)
+            }
+            if (reminderAt > System.currentTimeMillis()) {
+                NoteReminders.schedule(getApplication(), id, name.ifBlank { number.ifBlank { "Note reminder" } }, text, reminderAt)
+            }
             loadNotes()
-            toast("Note saved")
+            toast(if (reminderAt > 0) "Note saved with reminder" else "Note saved")
         }
     }
 
-    fun updateNote(note: Note, number: String, name: String, text: String) {
+    fun updateNote(note: Note, number: String, name: String, text: String, reminderAt: Long = 0L) {
         if (text.isBlank()) return
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { notesRepo.update(note.id, number, name, text) }
+            withContext(Dispatchers.IO) { notesRepo.update(note.id, number, name, text, reminderAt) }
+            NoteReminders.cancel(getApplication(), note.id)
+            if (reminderAt > System.currentTimeMillis()) {
+                NoteReminders.schedule(
+                    getApplication(), note.id,
+                    name.ifBlank { number.ifBlank { "Note reminder" } }, text, reminderAt
+                )
+            }
             loadNotes()
             toast("Note updated")
         }
@@ -248,11 +606,69 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun deleteNote(note: Note) {
         viewModelScope.launch {
+            NoteReminders.cancel(getApplication(), note.id)
             withContext(Dispatchers.IO) { notesRepo.delete(note.id) }
             loadNotes()
             toast("Note deleted")
         }
     }
+
+    // ---- recents / recently deleted ------------------------------------
+
+    fun deleteCallLogEntries(items: List<CallLogItem>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            val moved = withContext(Dispatchers.IO) {
+                var count = 0
+                items.forEach { item ->
+                    val removed = CallLogRepository.deleteFromSystem(getApplication(), item.id)
+                    if (removed) {
+                        deletedRepo.insert(item)
+                        count++
+                    }
+                }
+                count
+            }
+            loadCallLog()
+            loadDeleted()
+            if (moved > 0) toast("$moved call(s) moved to Recently deleted")
+            else toast("Could not delete call log. Make OpenDial the default dialer.")
+        }
+    }
+
+    fun restoreDeletedCall(entry: RecentlyDeletedRepository.DeletedCall) {
+        viewModelScope.launch {
+            val restored = withContext(Dispatchers.IO) {
+                val ok = CallLogRepository.restoreToSystem(getApplication(), entry)
+                if (ok) deletedRepo.delete(entry.id)
+                ok
+            }
+            if (restored) {
+                loadDeleted()
+                loadCallLog()
+                toast("Call restored")
+            } else {
+                toast("Could not restore: make OpenDial the default dialer")
+            }
+        }
+    }
+
+    fun deleteDeletedCall(entry: RecentlyDeletedRepository.DeletedCall) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { deletedRepo.delete(entry.id) }
+            loadDeleted()
+        }
+    }
+
+    fun clearRecentlyDeleted() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { deletedRepo.clear() }
+            loadDeleted()
+            toast("Recently deleted cleared")
+        }
+    }
+
+    // ---- backup ---------------------------------------------------------
 
     fun exportBackup(uri: Uri) {
         viewModelScope.launch {
@@ -267,10 +683,14 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
             val result = BackupManager.import(getApplication(), uri)
             result.onSuccess { summary ->
                 loadLocalPrefs()
+                custom = customStore.load()
                 loadNotes()
+                loadDeleted()
+                loadCallLog()
+                AppIcons.apply(getApplication(), custom.settings.appIcon)
                 toast(
-                    "Backup restored: ${summary.favourites} favourites, " +
-                        "${summary.notes} notes, ${summary.speedDial} speed-dial keys"
+                    "Backup restored: ${summary.favourites} favourites, ${summary.notes} notes, " +
+                        "${summary.customProfiles} profiles, ${summary.deletedCalls} recently deleted"
                 )
             }.onFailure {
                 toast("Import failed: ${it.message ?: "unknown error"}")

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,12 +25,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,10 +43,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -55,7 +59,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.danish.opendial.DialerViewModel
 import com.danish.opendial.R
 import com.danish.opendial.data.BackgroundManager
 import com.danish.opendial.data.BackgroundType
@@ -66,13 +69,46 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private val AvatarPalette = listOf(
-    Color(0xFF0B6E5B),
-    Color(0xFF2563EB),
+    Color(0xFFFF365A),
     Color(0xFF7C3AED),
-    Color(0xFFDB2777),
+    Color(0xFF2563EB),
+    Color(0xFF0891B2),
+    Color(0xFF16A34A),
     Color(0xFFEA580C),
-    Color(0xFF0891B2)
+    Color(0xFFDB2777)
 )
+
+// ---- built-in call-screen wallpapers ------------------------------------
+
+data class Wallpaper(val id: String, val label: String, val colors: List<Color>)
+
+val BuiltInWallpapers: List<Wallpaper> = listOf(
+    Wallpaper("rose", "Rose", listOf(Color(0xFFFF365A), Color(0xFFB3123A), Color(0xFF3A0614))),
+    Wallpaper("sunset", "Sunset", listOf(Color(0xFFFF7E5F), Color(0xFFFEB47B), Color(0xFF6B2D5C))),
+    Wallpaper("violet", "Violet", listOf(Color(0xFF7C3AED), Color(0xFF4C1D95), Color(0xFF140726))),
+    Wallpaper("ocean", "Ocean", listOf(Color(0xFF0EA5E9), Color(0xFF1D4ED8), Color(0xFF0A1A3F))),
+    Wallpaper("mint", "Mint", listOf(Color(0xFF34D399), Color(0xFF0F766E), Color(0xFF04221F))),
+    Wallpaper("peach", "Peach", listOf(Color(0xFFFFB4A2), Color(0xFFE5989B), Color(0xFF6D2E46))),
+    Wallpaper("midnight", "Midnight", listOf(Color(0xFF1F2937), Color(0xFF0F172A), Color(0xFF000000))),
+    Wallpaper("lime", "Lime", listOf(Color(0xFFA3E635), Color(0xFF4D7C0F), Color(0xFF14200A))),
+    Wallpaper("coral", "Coral", listOf(Color(0xFFFF6F91), Color(0xFFFF9671), Color(0xFF5B1A3A))),
+    Wallpaper("lavender", "Lavender", listOf(Color(0xFFC084FC), Color(0xFF7E22CE), Color(0xFF2A0B45))),
+    Wallpaper("sky", "Sky", listOf(Color(0xFF7DD3FC), Color(0xFF2563EB), Color(0xFF0B1E4B))),
+    Wallpaper("graphite", "Graphite", listOf(Color(0xFF6B7280), Color(0xFF374151), Color(0xFF111827)))
+)
+
+fun wallpaperById(id: String?): Wallpaper? = BuiltInWallpapers.firstOrNull { it.id == id }
+
+@Composable
+fun GradientWallpaper(wallpaper: Wallpaper, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.background(
+            Brush.linearGradient(colors = wallpaper.colors)
+        )
+    )
+}
+
+// ---- avatar --------------------------------------------------------------
 
 @Composable
 fun ContactAvatar(
@@ -120,17 +156,22 @@ fun ContactAvatar(
     }
 }
 
+// ---- call background -----------------------------------------------------
+
 @Composable
 fun CallBackgroundView(
     path: String?,
     type: BackgroundType,
     modifier: Modifier = Modifier,
-    allowVideo: Boolean = true
+    allowVideo: Boolean = true,
+    blurRadius: Int = 0,
+    tintPercent: Int = 0,
+    wallpaperId: String? = null
 ) {
     Box(
         modifier = modifier.background(
             Brush.verticalGradient(
-                listOf(Color(0xFF0B3D35), Color(0xFF071A17), Color(0xFF030B0A))
+                listOf(Color(0xFFFF365A), Color(0xFFB3123A), Color(0xFF2B0410))
             )
         )
     ) {
@@ -138,7 +179,7 @@ fun CallBackgroundView(
             type == BackgroundType.IMAGE && path != null -> {
                 val bitmap by produceState<ImageBitmap?>(initialValue = null, path) {
                     value = withContext(Dispatchers.IO) {
-                        BackgroundManager.loadImageBitmap(path, 1440)
+                        BackgroundManager.loadImageBitmap(path, 1600)
                     }
                 }
                 bitmap?.let {
@@ -146,14 +187,18 @@ fun CallBackgroundView(
                         bitmap = it,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(if (blurRadius > 0) Modifier.blur(blurRadius.dp) else Modifier)
                     )
                 }
             }
             type == BackgroundType.VIDEO && path != null && allowVideo -> {
                 key(path) {
                     AndroidView(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(if (blurRadius > 0) Modifier.blur(blurRadius.dp) else Modifier),
                         factory = { ctx ->
                             VideoView(ctx).apply {
                                 setVideoPath(path)
@@ -176,102 +221,274 @@ fun CallBackgroundView(
                 }
             }
             type == BackgroundType.VIDEO && path != null -> {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_videocam),
+                val bitmap by produceState<ImageBitmap?>(initialValue = null, path) {
+                    value = withContext(Dispatchers.IO) {
+                        try {
+                            val retriever = android.media.MediaMetadataRetriever()
+                            retriever.setDataSource(path)
+                            val frame = retriever.getFrameAtTime(0)
+                            retriever.release()
+                            frame?.asImageBitmap()
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                }
+                bitmap?.let {
+                    Image(
+                        bitmap = it,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.8f),
-                        modifier = Modifier.size(44.dp)
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Video background selected",
-                        color = Color.White.copy(alpha = 0.85f),
-                        style = MaterialTheme.typography.bodyMedium
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
+            }
+            else -> {
+                val wall = wallpaperById(wallpaperId) ?: BuiltInWallpapers.first()
+                GradientWallpaper(wall, Modifier.fillMaxSize())
+            }
+        }
+        if (tintPercent > 0) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = tintPercent / 100f))
+            )
+        }
+    }
+}
+
+// ---- generic building blocks --------------------------------------------
+
+@Composable
+fun TopBar(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_arrow_back),
+                    contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onBackground
+                )
+            }
+        } else {
+            Spacer(Modifier.width(16.dp))
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        actions()
+        Spacer(Modifier.width(4.dp))
+    }
+}
+
+@Composable
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.SemiBold,
+        modifier = modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp)
+    )
+}
+
+@Composable
+fun SettingRow(
+    title: String,
+    subtitle: String? = null,
+    @DrawableRes iconRes: Int? = null,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    iconTint: Color = MaterialTheme.colorScheme.primary,
+    enabled: Boolean = true
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (iconRes != null) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(iconTint.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                fontWeight = FontWeight.Medium
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        if (trailing != null) {
+            trailing()
+        } else if (onClick != null) {
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun SwitchRow(
+    title: String,
+    subtitle: String? = null,
+    @DrawableRes iconRes: Int? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    SettingRow(
+        title = title,
+        subtitle = subtitle,
+        iconRes = iconRes,
+        onClick = { onCheckedChange(!checked) },
+        trailing = {
+            Switch(checked = checked, onCheckedChange = onCheckedChange)
+        }
+    )
+}
+
+@Composable
+fun RadioRow(
+    title: String,
+    subtitle: String? = null,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.surfaceContainerHighest
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) {
+                Box(
+                    Modifier
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
+                )
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(text = title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
 }
 
 @Composable
-fun SetupCard(
-    vm: DialerViewModel,
-    onRequestDefaultDialer: () -> Unit,
-    onRequestPermissions: () -> Unit,
+fun EmptyState(
+    @DrawableRes iconRes: Int,
+    title: String,
+    message: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    if (vm.isDefaultDialer && vm.missingCorePermissions.isEmpty()) return
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        )
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(
-                text = "Finish setting up OpenDial",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(32.dp)
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Set OpenDial as your default dialer and allow the core permissions.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_dialpad),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Default dialer", style = MaterialTheme.typography.labelLarge)
-                    Text(
-                        if (vm.isDefaultDialer) "OpenDial is the default dialer" else "Not set yet",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (!vm.isDefaultDialer) {
-                    TextButton(onClick = onRequestDefaultDialer) { Text("Set") }
-                }
-            }
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 6.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_shield),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Permissions", style = MaterialTheme.typography.labelLarge)
-                    Text(
-                        if (vm.missingCorePermissions.isEmpty()) "Core permissions granted"
-                        else "${vm.missingCorePermissions.size} permission(s) needed",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (vm.missingCorePermissions.isNotEmpty()) {
-                    TextButton(onClick = onRequestPermissions) { Text("Allow") }
-                }
-            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = onAction) { Text(actionLabel) }
         }
     }
 }
@@ -325,65 +542,30 @@ fun PermissionPrompt(
 }
 
 @Composable
-fun EmptyState(
-    @DrawableRes iconRes: Int,
+fun ConfirmDialog(
     title: String,
     message: String,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    confirmLabel: String = "Delete",
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            modifier = Modifier
-                .size(72.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(32.dp)
-            )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+            ) { Text(confirmLabel) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
         }
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-        if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = onAction) { Text(actionLabel) }
-        }
-    }
-}
-
-@Composable
-fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-        modifier = modifier
     )
 }
+
+// ---- dialogs -------------------------------------------------------------
 
 @Composable
 fun ContactPickerDialog(
@@ -420,7 +602,7 @@ fun ContactPickerDialog(
                 Spacer(Modifier.height(8.dp))
                 if (contacts.isEmpty()) {
                     Text(
-                        text = "No contacts available. Allow contacts permission and refresh the Contacts tab first.",
+                        text = "No contacts available. Allow contacts permission and refresh first.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -473,6 +655,92 @@ fun ContactPickerDialog(
             }
         },
         confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+fun MultiContactPickerDialog(
+    contacts: List<ContactItem>,
+    title: String,
+    initiallySelected: Set<String> = emptySet(),
+    confirmLabel: String = "Done",
+    onConfirm: (List<ContactItem>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf(initiallySelected) }
+    val filtered = remember(contacts, query) {
+        val q = query.trim()
+        if (q.isEmpty()) contacts
+        else contacts.filter {
+            it.name.contains(q, ignoreCase = true) || it.number.contains(q, ignoreCase = true)
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Search contacts") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                if (filtered.isEmpty()) {
+                    Text(
+                        text = "No matching contact.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
+                        items(filtered, key = { "${it.contactId}:${it.normalized}" }) { contact ->
+                            val checked = contact.normalized in selected
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selected = if (checked) selected - contact.normalized
+                                        else selected + contact.normalized
+                                    }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { value ->
+                                        selected = if (value) selected + contact.normalized
+                                        else selected - contact.normalized
+                                    }
+                                )
+                                ContactAvatar(contact.name, contact.number, contact.contactId, 36.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(contact.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                                    Text(
+                                        contact.number,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                onConfirm(contacts.filter { it.normalized in selected })
+            }) { Text("$confirmLabel (${selected.size})") }
+        },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }

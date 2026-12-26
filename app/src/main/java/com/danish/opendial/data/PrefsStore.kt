@@ -75,11 +75,12 @@ class PrefsStore(context: Context) {
     fun getBackground(): BackgroundConfig {
         val type = BackgroundType.fromKey(prefs.getString(KEY_BG_TYPE, null))
         val path = prefs.getString(KEY_BG_PATH, null)
-        return if (type != BackgroundType.NONE && !path.isNullOrBlank()) {
-            BackgroundConfig(type, path)
-        } else {
-            BackgroundConfig()
+        val valid = when (type) {
+            BackgroundType.NONE -> false
+            BackgroundType.GRADIENT -> !path.isNullOrBlank()
+            else -> !path.isNullOrBlank() && java.io.File(path).exists()
         }
+        return if (valid) BackgroundConfig(type, path) else BackgroundConfig()
     }
 
     fun saveBackground(config: BackgroundConfig) {

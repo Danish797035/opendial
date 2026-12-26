@@ -1,8 +1,10 @@
 # OpenDial
 
-OpenDial is a free, open-source, offline Android phone dialer built from scratch with Kotlin and Jetpack Compose. It gives you the everyday paid-dialer extras — custom image/video call backgrounds, favourites and speed dial, call notes, local backup — without ads, subscriptions, accounts or tracking.
+OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.0 is a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (pink accent, Recents-first bottom navigation, search-first header, bottom-sheet dial pad, customization drawer) — with every feature **free and unlocked**.
 
-> **Clean-room project.** OpenDial is an independent alternative. It is not affiliated with, sponsored by, or built from the code or assets of any commercial dialer. No third-party branding, logos or resources are included.
+No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking — and **no `INTERNET` permission** at all.
+
+> **Clean-room project.** OpenDial is an independent rebuild. It is not affiliated with, sponsored by, or built from the code, assets or branding of Jolt Dialer or any other commercial dialer. No third-party names, logos, sounds, images, icons, strings or resources are included — all artwork, icons and code in this repository are original and licensed under GPL-3.0.
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Android-7.0%2B%20(API%2024)-3DDC84.svg)](#)
@@ -10,27 +12,75 @@ OpenDial is a free, open-source, offline Android phone dialer built from scratch
 
 ---
 
+## What's new in v2.0.0
+
+- **New home experience** — Notes · Favourites · Recents · Contacts bottom navigation (Recents opens by default), top search pill with menu, filter and call groups, dial-pad bottom sheet, FABs and a full left navigation drawer.
+- **Call-screen studio** — 12 built-in gradients, custom image or looping video backgrounds, per-call blur and tint, applied per contact, group or time profile.
+- **Personalization** — 12 selectable app icons, 12 answering styles, app ringer on/off, default app ringtone, custom contact ringtones and video ringtones with audio.
+- **Call management** — blocked numbers, time/day call profiles with reject-unknown / reject-all rules, auto-redial with retry limit and cancel notification, speed dial 2–9.
+- **Call status** — local emoji + text status for contacts, shown on the open call screen.
+- **Notes that remind you** — call notes with date/time reminders (re-armed after reboot), add-note and remind-me from the call screen.
+- **After-call options** — post-call summary screen, voicemail shortcut, add-note / remind-me / full-screen-after-answer toggles.
+- **Richer in-call screen** — DTMF keypad, hold, mute, speaker, add call, merge, swap, call-waiting sound, call reject messages, vibrate on answer, custom backgrounds and ringtones.
+- **Upgraded local backup** — schema v2 JSON (still imports v1.0.0 backups) covering favourites, speed dial, notes + reminders, theme, background, call statuses, groups, profiles, blocked numbers, app settings and recently deleted calls.
+
+---
+
 ## Features
+
+### Home & calling
 
 | Area | What OpenDial does |
 | --- | --- |
-| **Dial pad** | Large Material 3 keypad, long-press `0` for `+`, long-press `2`–`9` to call a speed-dial contact, live contact-name preview while typing. |
-| **Recents** | Your device call log (incoming, outgoing, missed, rejected, blocked) with type icons, duration and call-back. |
-| **Contacts** | Searchable device contacts with avatars, tap-to-call, star/unstar favourites. |
-| **Favourites & speed dial** | One-tap favourites plus long-press speed dial on keys `2`–`9`. |
-| **Notes** | Unlimited local call notes (name, number, text) stored in SQLite; call directly from a note. |
-| **Default dialer / in-call UI** | Full `InCallService` implementation with full-screen incoming call UI, answer / decline / hang up, mute, speaker, hold and a live call timer. |
-| **Image & video call background** | Pick a photo or a looping muted video as the background behind the in-call controls. |
-| **Local backup & restore** | Export favourites, speed-dial keys, notes, theme and a small photo background to a JSON file you choose (SAF). |
-| **Themes** | System / Light / Dark Material 3 theme. |
+| **Bottom navigation** | **Notes**, **Favourites**, **Recents** (default), **Contacts** — in a pink Material 3 theme with light, dark and system modes. |
+| **Search** | Top search pill — searches contacts, notes and numbers across all tabs, with dial-any-number card. |
+| **Dial pad** | Bottom-sheet keypad with large keys, long-press `0` for `+`, long-press `2`–`9` for speed dial, live contact-name preview, DTMF tones while in a call. |
+| **Recents** | Full device call log with type icons, duration, tap-to-call, call-back, multi-select delete to **Recently deleted**, filter (All / Missed / Incoming / Outgoing) and a "Make OpenDial your default dialer" banner when not default. |
+| **Contacts & Favourites** | Searchable contacts with avatars, tap-to-call, favourite starring, ABCD sections, contact detail with call, message, history, note, custom background / ringtone / call status / group. |
+| **Notes** | Local SQLite notes linked to a name/number, searchable, editable, callable; optional date & time reminder notification. |
+| **Recently deleted** | Deleted call log entries are kept in a local recycle bin (retention configurable in Settings, default 30 days) and can be restored to the system call log. |
+| **Default dialer** | Full `InCallService` with full-screen incoming call UI, answer styles, reject with message, hold, mute, speaker, add call, merge, swap, DTMF keypad and live timer. |
+| **Dual-SIM aware** | Calls go through Telecom using the system default SIM; call log shows the SIM/account label where Android provides it. |
 
-### Privacy by design
+### Call customization (all unlocked)
 
-- **No `INTERNET` permission.** The app is technically unable to send your data anywhere.
-- **No ads, no analytics, no tracking, no backend, no user account.**
-- Contacts, call log and notes are read on-device and stay on-device.
-- Android auto-backup, screenshots-in-recents safety and cleartext traffic are disabled.
-- Only the minimum components are exported (the launcher activity and the system-bound `InCallService`).
+| Area | What OpenDial does |
+| --- | --- |
+| **Call-screen backgrounds** | **12 built-in gradients** (Rose, Sunset, Violet, Ocean, Mint, Peach, Midnight, Lime, Coral, Lavender, Sky, Graphite) plus your own photo or looping video. Assigned to the default call screen, a contact, a group or a time profile. |
+| **Blur & tint** | Per-background blur (default 8) and dark tint (default 35 %) sliders. Blur uses Android 12+ RenderEffect; older versions show the unblurred image. |
+| **Answering styles** | 12 styles — Two button, Swipe up, Glide, Simple you, Glow light, Aura, Classic, Material, Compact, Banner, Fullscreen, Google. |
+| **Ringtones** | Custom audio ringtone per contact / group / profile, default app ringtone, video ringtones (muted looping video with its own audio), app ringer on/off, vibrate on answer. |
+| **Call status** | Emoji + short text per contact, displayed on the open call screen — stored and matched entirely on-device. |
+| **Call groups** | Named groups of contacts that share one call-screen background and ringtone. |
+| **Call profiles** | Time-and-day profiles (e.g. 22:00–07:00) with background, ringtone, vibrate and rejection rules: none / reject unknown callers / reject all calls. |
+| **Blocked numbers** | Local blocklist enforced by OpenDial's `CallScreeningService` (requires the Call screening role on Android 10+). |
+| **Auto redial** | When a call ends quickly, redial after 1 / 2 / 5 seconds up to a chosen retry count, with a cancel notification. |
+| **Personalize** | 12 app icons (Default, Black, Blue, Gradient, Green, Minimal, KitKat, Kitty, One, White Blue, Pixel, Rose), answering style, app ringer and default ringtone. |
+| **After-call options** | Toggle the after-call summary, voicemail number, add-note and remind-me shortcuts, full-screen-after-answer. |
+| **In-call options** | Call-waiting sound (Default / Beep / Vibrate / Silent), hold, mute, speaker, add call, merge, swap, DTMF, add note, remind me, call reject messages. |
+| **Settings** | Theme, default background, permissions, default dialer, call screening role, reset to defaults, backup & restore, privacy, about. |
+
+### Paid in the original → free & offline in OpenDial
+
+| Commercial dialer feature | OpenDial v2.0.0 |
+| --- | --- |
+| Subscription / trial / coins for custom call screens | **Removed** — every style, gradient, icon and setting is free from first launch. |
+| Reward ads / ad-free purchase | **Removed** — no ads, no ad SDK, no purchase flow. |
+| Online wallpaper catalog (Pexels / Unsplash) | **12 built-in gradients** + local photo/video picker from your own gallery (no network catalog). |
+| Cloud / Drive backup (paid tier) | **Local SAF backup & restore** to any file location you choose, including your own cloud-synced folder. |
+| Online caller status | **Local call status** (emoji + text) per contact. |
+| Referral / affiliate program | **Removed.** |
+| OTP / call-status / sign-in backend | **Removed** — no account, no backend, no `INTERNET` permission. |
+
+---
+
+## Privacy by design
+
+- **No `INTERNET` permission.** The APK is technically unable to send your data anywhere.
+- **No ads, no analytics, no crash reporters, no tracking, no backend, no account.**
+- Contacts, call log, notes, call statuses and preferences are read and stored on-device only.
+- Android automatic cloud backup (`allowBackup="false"`), cleartext traffic and screenshots-in-recents are disabled.
+- Only the necessary components are exported: the launcher aliases, the `InCallService`, the `CallScreeningService`, and the boot receiver (protected system broadcasts only).
 
 ---
 
@@ -44,7 +94,7 @@ Screenshots are not included yet — they will be added after on-device testing 
 
 ### From GitHub Releases
 
-Download the latest `OpenDial-<version>.apk` from the [Releases page](https://github.com/Danish797035/opendial/releases) and sideload it. The release APK is signed with a test key so it installs directly; if you plan to distribute your own builds, sign them with your own keystore.
+Download the latest `OpenDial-<version>.apk` from the [Releases page](https://github.com/Danish797035/opendial/releases) and sideload it. Release APKs are signed with the Android debug/test key so they install directly; if you plan to distribute your own builds, sign them with your own keystore.
 
 ### Build from source
 
@@ -65,10 +115,11 @@ Create `local.properties` with `sdk.dir=/path/to/Android/Sdk` if `ANDROID_HOME` 
 
 ### First run
 
-1. Open **OpenDial** — the Keypad tab shows a “Finish setting up OpenDial” card.
-2. Tap **Set** next to *Default dialer* (or go to *Settings → Set OpenDial as default dialer*). Android will ask you to allow OpenDial to act as your dialer.
-3. Tap **Allow** next to *Permissions* to grant Contacts, Call log, Phone and (on Android 13+) Notifications.
-4. Open **Settings** to pick a call background, change the theme or export a local backup.
+1. Open **OpenDial** — the Recents tab shows a banner to set OpenDial as your default dialer.
+2. Tap **Set** and confirm the Android prompt (Settings → Setup does the same). The default dialer role unlocks the custom call screen, blocking and call log editing.
+3. Grant the runtime permissions when asked: Contacts, Call log, Phone (and Notifications on Android 13+).
+4. In **Settings → Call screening access**, grant the Call screening role so blocked numbers and profile reject rules can act (Android 10+).
+5. Open the ☰ menu to customize the call screen, answering style, app icon, call statuses, profiles, blocked numbers, auto redial, voicemail and backup.
 
 On some OEM ROMs (Xiaomi/HyperOS, OPPO/ColorOS, vivo, One UI) you may also need to allow **auto-start** or disable **battery optimisation** for OpenDial so incoming calls wake the in-call screen reliably.
 
@@ -80,33 +131,48 @@ On some OEM ROMs (Xiaomi/HyperOS, OPPO/ColorOS, vivo, One UI) you may also need 
 - **UI:** Jetpack Compose (BOM 2026.09.00) + Material 3
 - **Build:** Android Gradle Plugin 9.5.1, Gradle 9.9.0 (wrapper included)
 - **SDK:** compileSdk/targetSdk 37, minSdk 24 (Android 7.0+)
-- **Storage:** `SQLiteOpenHelper` (notes), `SharedPreferences` (favourites, speed dial, theme, background), app-private files (background media). No Room, Hilt, or other heavy dependencies — the entire UI is Compose with hand-written vector icons.
-- **Architecture:** single-activity Compose app + `InCallService`; repositories are plain objects; the dialer screen uses one `AndroidViewModel` with Compose state.
+- **Storage:** `SQLiteOpenHelper` (notes, recently deleted), `SharedPreferences` (favourites, speed dial, theme, customizations, profiles), app-private files (background image/video, ringtones, video ringtones). No Room, Hilt, Coil, ExoPlayer or other heavy dependencies — the entire UI is Compose with hand-written vector icons and `AndroidView` VideoView/ImageView for media previews.
+- **Architecture:** single-activity Compose app with a saveable route stack + `InCallService` + `CallScreeningService`; repositories are plain objects; one `AndroidViewModel` holds Compose state for the main app and `InCallManager` bridges Telecom `Call` objects to the in-call UI.
 
 ### Project layout
 
 ```
 app/src/main/java/com/danish/opendial/
-├── MainActivity.kt            # Compose host, tab scaffolding, dial intents, permissions
+├── MainActivity.kt            # Compose host: tabs, search, drawer, route stack, sheets
 ├── InCallActivity.kt          # Full-screen in-call activity (showWhenLocked)
+├── AfterCallActivity.kt       # After-call summary host
 ├── DialerViewModel.kt         # UI state + actions for the main app
+├── BuildConfigInfo.kt         # Version constants
 ├── call/
-│   ├── OpenDialInCallService.kt # Telecom InCallService (calls, ringing, notifications)
-│   ├── InCallManager.kt       # Observable bridge between Call objects and Compose
-│   ├── CallNotifications.kt   # Ongoing / incoming-call notification
-│   └── CallActionReceiver.kt  # Notification action handler
+│   ├── OpenDialInCallService.kt      # Telecom InCallService (calls, custom ringer, notifications)
+│   ├── OpenDialCallScreeningService.kt # Blocked numbers + profile reject rules
+│   ├── InCallManager.kt              # Observable bridge between Call objects and Compose
+│   ├── CallAutoRedial.kt             # Auto redial scheduler + cancel notification
+│   ├── CallNotifications.kt          # Ongoing / incoming-call notification
+│   └── CallActionReceiver.kt         # Notification action handler
 ├── data/
 │   ├── Models.kt, PrefsStore.kt, ContactsRepository.kt, CallLogRepository.kt
-│   ├── NotesRepository.kt     # SQLite notes
+│   ├── CustomizationStore.kt  # Backgrounds, ringtones, status, groups, profiles, blocked, settings
+│   ├── NotesRepository.kt     # SQLite notes + reminders
+│   ├── RecentlyDeletedRepository.kt # SQLite recycle bin for call log entries
 │   ├── BackgroundManager.kt   # Copies picked image/video into private storage
-│   └── BackupManager.kt       # SAF JSON export / validated import
+│   └── BackupManager.kt       # SAF JSON export / validated import (schema v2, v1 compatible)
 ├── ui/
-│   ├── KeypadScreen.kt, RecentsScreen.kt, ContactsScreen.kt
-│   ├── FavouritesScreen.kt, NotesScreen.kt, SettingsScreen.kt
-│   ├── InCallScreen.kt, components/, theme/
+│   ├── HomeScreens.kt         # Notes, Favourites, Recents, Contacts tabs, search, dialpad, note editor
+│   ├── ContactDetailScreen.kt # Contact detail, per-contact history, customization shortcuts
+│   ├── CustomizeScreens.kt    # Customize call screen, Personalize, styles, icons, status,
+│   │                          #   manage calls, profiles, groups, blocked, auto redial, speed dial
+│   ├── SettingsScreens.kt     # Settings hub, appearance, backup, recently deleted, privacy, about
+│   ├── Pickers.kt             # Gradient / image / video / ringtone pickers
+│   ├── InCallScreen.kt        # In-call UI: styles, backgrounds, video ringtone, controls
+│   ├── AfterCallScreen.kt     # After-call summary
+│   ├── components/            # Wallpapers, avatars, CallBackgroundView, rows, dialogs
+│   └── theme/                 # Pink Material 3 theme
 └── util/
     ├── PhoneUtils.kt          # Calling, formatting, number normalisation
-    └── SystemState.kt         # Permissions + default-dialer helpers
+    ├── SystemState.kt         # Permissions, default-dialer and call-screening helpers
+    ├── AppIcons.kt            # Launcher icon alias switching
+    └── NoteReminders.kt       # AlarmManager reminders, notification receiver, boot re-arm
 ```
 
 ---
@@ -115,66 +181,87 @@ app/src/main/java/com/danish/opendial/
 
 | Permission | Why it is needed |
 | --- | --- |
-| `READ_CONTACTS` | Show contact names, numbers and photos; resolve caller names. |
-| `READ_CALL_LOG` | Show the Recents tab. |
+| `READ_CONTACTS` | Show contact names, numbers and photos; resolve caller names; match groups, profiles and statuses. |
+| `READ_CALL_LOG` | Show the Recents tab and per-contact history. |
+| `WRITE_CALL_LOG` | Move deleted calls to Recently deleted and restore them. Deprecated on Android 10+ where the default dialer role grants call log write access instead (only requested on Android 9 and older). |
 | `CALL_PHONE` | Place calls directly from the dial pad / Recents / Contacts / Favourites. Without it, OpenDial falls back to the system dialer. |
+| `READ_PHONE_STATE` | Read the voicemail number and phone state for call handling. |
 | `ANSWER_PHONE_CALLS` | Answer calls from the in-call UI and notification. |
-| `POST_NOTIFICATIONS` | Ongoing-call and incoming-call notification (required on Android 13+). |
+| `POST_NOTIFICATIONS` | Ongoing-call, incoming-call, auto-redial cancel and note reminder notifications (Android 13+). |
 | `USE_FULL_SCREEN_INTENT` | Wake the in-call screen for incoming calls while locked. |
-| `VIBRATE` | Vibrate while ringing. |
+| `VIBRATE` | Vibrate for call waiting, incoming calls and on answer. |
+| `RECEIVE_BOOT_COMPLETED` | Re-arm pending note reminder alarms after a reboot. |
 
-OpenDial **never** requests `INTERNET`, `ACCESS_FINE_LOCATION`, `READ_SMS`, `CAMERA`, `RECORD_AUDIO` or account permissions.
+Special roles (not manifest permissions): **Default dialer** (Phone app role) for the full in-call screen, blocking and call log editing, and **Call screening** role (Android 10+) for blocked numbers and profile reject rules.
+
+OpenDial **never** requests `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_FINE_LOCATION`, `READ_SMS`, `CAMERA`, `RECORD_AUDIO` or account permissions.
 
 ---
 
 ## Backup format
 
-Exports are plain UTF-8 JSON written wherever you choose via the system file picker:
+Exports are plain UTF-8 JSON written wherever you choose via the system file picker (schema v2):
 
 ```json
 {
   "app": "OpenDial",
-  "schema": 1,
+  "schema": 2,
   "exportedAt": 1766000000000,
   "themeMode": "system",
   "favourites": [{ "contactId": 12, "name": "Asha", "number": "+91 98765 43210" }],
   "speedDial": { "2": "+91 98765 43210" },
-  "notes": [{ "number": "+91 98765 43210", "name": "Asha", "text": "Call about order", "createdAt": 1766000000000 }],
-  "background": { "type": "image", "imageBase64": "…" }
+  "notes": [{ "number": "+91 98765 43210", "name": "Asha", "text": "Call about order", "createdAt": 1766000000000, "reminderAt": 0 }],
+  "background": { "type": "gradient", "wallpaperId": "rose" },
+  "customization": {
+    "settings": { "answerStyle": "two_button", "appIcon": "default", "autoRedial": false, "blurRadius": 8, "tintPercent": 35 },
+    "contacts": [{ "number": "9876543210", "statusEmoji": "🎉", "statusText": "Busy at work", "groupId": "family" }],
+    "groups": [{ "id": "family", "name": "Family", "numbers": ["9876543210"] }],
+    "profiles": [{ "id": "night", "name": "Night", "startHour": 22, "endHour": 7, "action": "reject_unknown" }],
+    "blockedNumbers": ["18001234567"]
+  },
+  "recentlyDeleted": [{ "number": "+91 98765 43210", "date": 1766000000000, "duration": 42, "type": 3, "deletedAt": 1766000100000 }]
 }
 ```
 
-- Restoring **validates the whole file first**, then replaces favourites, speed-dial keys, notes, theme and photo background. Anything invalid aborts the import without touching your data.
-- Only image backgrounds up to 4 MB are embedded (`imageBase64`). Video backgrounds and larger photos are not exported.
-- The importer rejects files that are not OpenDial backups or use an unknown schema version.
+- Restoring **validates the whole file first**, then replaces favourites, speed-dial keys, notes, theme, background, customization (statuses, groups, profiles, blocked numbers, app settings) and recently deleted calls. Invalid files abort without touching your data.
+- Only the default photo background up to 4 MB is embedded (`imageBase64`). Built-in gradients are restored by their `wallpaperId`. Video backgrounds, custom ringtones, video ringtones and contact/group/profile image-video files are stored on the phone only and are not embedded, so on another phone those fall back to defaults.
+- The importer accepts schema 1 (v1.0.0) and schema 2 files and rejects anything else.
 
 ---
 
-## Known limitations (v1.0.0)
+## Known limitations (v2.0.0)
 
-- In-call DTMF keypad is not shown yet (mute, speaker, hold, end and call notes are supported).
-- No call recording, call blocking, SIP/VoIP accounts, video calling or dual-SIM SIM-picker UI (the system default SIM is used).
-- Video backgrounds are not included in backups; only photos ≤ 4 MB are.
+- **No on-device runtime testing yet.** This release was verified by a successful debug + release build, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs is still pending. Bug reports with device/Android version are very welcome.
+- No call recording, SIP/VoIP accounts, video calling or manual dual-SIM picker (the system default SIM is used).
+- Image/video/ringtone media files are stored on the phone only and are not embedded in backups (built-in gradients are).
+- Blur is applied with Compose `Modifier.blur` / RenderEffect and is only effective on Android 12+; older versions show the background without blur.
+- Calling a number from a SIM-less device or without the `CALL_PHONE` permission falls back to the system dialer.
+- Call waiting, add-call, merge and swap depend on the device's Telecom/dual-SIM support; a waiting call's answer/decline controls appear on the in-call screen while the other call is held/active.
+- Auto-redial state is in memory: rebooting or force-stopping OpenDial cancels pending retries.
 - UI strings are English-only for now; no localization files yet.
-- Ringer behaviour follows the system ringtone and may differ on aggressive OEM battery managers.
-- Automated unit/UI tests are not included yet; verification so far is a successful debug + release build, manifest lint and APK signature/permission inspection. On-device call-flow testing across OEM ROMs is ongoing — bug reports with device/Android version are very welcome.
+- No automated unit/UI tests yet.
 
 ---
 
 ## Roadmap
 
-- [ ] In-call dial pad (DTMF) and multi-call swap/merge UI
+- [x] In-call DTMF keypad, hold, mute, speaker, add call, merge, swap
+- [x] Per-contact / group / profile backgrounds, ringtones and video ringtones
+- [x] Call status, call profiles, blocked numbers, auto redial, speed dial
+- [x] Notes with reminders, recently deleted call log, after-call summary
+- [x] 12 app icons, 12 answering styles, 12 built-in gradients
+- [x] Backup schema v2 (v1 compatible)
+- [ ] On-device testing and screenshots
 - [ ] Dual-SIM selection dialog
-- [ ] Per-contact custom backgrounds
 - [ ] Localization (starting with Hindi)
 - [ ] Instrumented and unit tests
-- [ ] Screenshots and F-Droid-ready reproducible release instructions
+- [ ] F-Droid-ready reproducible release instructions
 
 ---
 
 ## Contributing
 
-Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Please keep OpenDial 100 % offline: PRs that add `INTERNET`, ads, analytics or tracking SDKs will not be accepted.
+Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Please keep OpenDial 100 % offline: PRs that add `INTERNET`, ads, analytics, tracking SDKs or copied proprietary assets will not be accepted.
 
 ## Privacy
 

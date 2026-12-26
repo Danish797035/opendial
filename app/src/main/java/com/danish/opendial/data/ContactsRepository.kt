@@ -76,6 +76,30 @@ object ContactsRepository {
         }
     }
 
+    fun findContactByNumber(context: Context, rawNumber: String): ContactItem? {
+        if (rawNumber.isBlank() || !SystemState.isGranted(context, Manifest.permission.READ_CONTACTS)) return null
+        val key = PhoneUtils.normalize(rawNumber)
+        if (key.isEmpty()) return null
+        return loadContacts(context).firstOrNull { it.normalized == key }
+    }
+
+    fun loadEmail(context: Context, contactId: Long): String? {
+        if (contactId <= 0 || !SystemState.isGranted(context, Manifest.permission.READ_CONTACTS)) return null
+        return try {
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Email.DATA),
+                "${ContactsContract.CommonDataKinds.Email.CONTACT_ID} = ?",
+                arrayOf(contactId.toString()),
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0)?.trim()?.takeIf { it.isNotEmpty() } else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun peekAvatar(contactId: Long): ImageBitmap? = avatarCache.get(contactId)
 
     fun loadAvatar(context: Context, contactId: Long): ImageBitmap? {

@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.danish.opendial.util.PhoneUtils
 
 class NotesRepository private constructor(context: Context) :
     SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
@@ -16,21 +17,24 @@ class NotesRepository private constructor(context: Context) :
                 number TEXT NOT NULL DEFAULT '',
                 name TEXT NOT NULL DEFAULT '',
                 note TEXT NOT NULL,
-                created_at INTEGER NOT NULL
+                created_at INTEGER NOT NULL,
+                reminder_at INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Schema version 1: no migrations yet.
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE $TABLE_NOTES ADD COLUMN reminder_at INTEGER NOT NULL DEFAULT 0")
+        }
     }
 
     fun getAll(): List<Note> {
         val result = mutableListOf<Note>()
         readableDatabase.query(
             TABLE_NOTES,
-            arrayOf("id", "number", "name", "note", "created_at"),
+            arrayOf("id", "number", "name", "note", "created_at", "reminder_at"),
             null,
             null,
             null,
@@ -42,6 +46,7 @@ class NotesRepository private constructor(context: Context) :
             val nameIndex = cursor.getColumnIndexOrThrow("name")
             val noteIndex = cursor.getColumnIndexOrThrow("note")
             val createdIndex = cursor.getColumnIndexOrThrow("created_at")
+            val reminderIndex = cursor.getColumnIndexOrThrow("reminder_at")
             while (cursor.moveToNext()) {
                 result.add(
                     Note(
@@ -49,7 +54,8 @@ class NotesRepository private constructor(context: Context) :
                         number = cursor.getString(numberIndex).orEmpty(),
                         name = cursor.getString(nameIndex).orEmpty(),
                         text = cursor.getString(noteIndex).orEmpty(),
-                        createdAt = cursor.getLong(createdIndex)
+                        createdAt = cursor.getLong(createdIndex),
+                        reminderAt = cursor.getLong(reminderIndex)
                     )
                 )
             }
@@ -57,21 +63,36 @@ class NotesRepository private constructor(context: Context) :
         return result
     }
 
-    fun insert(number: String, name: String, text: String, createdAt: Long = System.currentTimeMillis()): Long {
+    /** Newest note attached to a phone number (normalised match), if any. */
+    fun getForNumber(rawNumber: String): Note? {
+        val key = PhoneUtils.normalize(rawNumber)
+        if (key.isEmpty()) return null
+        return getAll().firstOrNull { PhoneUtils.normalize(it.number) == key }
+    }
+
+    fun insert(
+        number: String,
+        name: String,
+        text: String,
+        createdAt: Long = System.currentTimeMillis(),
+        reminderAt: Long = 0L
+    ): Long {
         val values = ContentValues().apply {
             put("number", number.trim())
             put("name", name.trim())
             put("note", text.trim())
             put("created_at", createdAt)
+            put("reminder_at", reminderAt)
         }
         return writableDatabase.insertOrThrow(TABLE_NOTES, null, values)
     }
 
-    fun update(id: Long, number: String, name: String, text: String) {
+    fun update(id: Long, number: String, name: String, text: String, reminderAt: Long = 0L) {
         val values = ContentValues().apply {
             put("number", number.trim())
             put("name", name.trim())
             put("note", text.trim())
+            put("reminder_at", reminderAt)
         }
         writableDatabase.update(TABLE_NOTES, values, "id = ?", arrayOf(id.toString()))
     }
@@ -91,6 +112,7 @@ class NotesRepository private constructor(context: Context) :
                     put("name", note.name.trim())
                     put("note", note.text.trim())
                     put("created_at", note.createdAt)
+                    put("reminder_at", note.reminderAt)
                 }
                 db.insertOrThrow(TABLE_NOTES, null, values)
             }
@@ -102,7 +124,7 @@ class NotesRepository private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "opendial.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
         private const val TABLE_NOTES = "notes"
 
         @Volatile

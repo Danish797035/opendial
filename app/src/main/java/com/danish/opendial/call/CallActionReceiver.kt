@@ -11,6 +11,7 @@ class CallActionReceiver : BroadcastReceiver() {
             ACTION_ANSWER -> InCallManager.answer()
             ACTION_DECLINE -> InCallManager.reject()
             ACTION_HANGUP -> InCallManager.hangup()
+            ACTION_CANCEL_AUTO_REDIAL -> CallAutoRedial.cancel(context)
         }
     }
 
@@ -18,5 +19,6 @@ class CallActionReceiver : BroadcastReceiver() {
         const val ACTION_ANSWER = "com.danish.opendial.action.ANSWER_CALL"
         const val ACTION_DECLINE = "com.danish.opendial.action.DECLINE_CALL"
         const val ACTION_HANGUP = "com.danish.opendial.action.HANGUP_CALL"
+        const val ACTION_CANCEL_AUTO_REDIAL = "com.danish.opendial.action.CANCEL_AUTO_REDIAL"
     }
 }

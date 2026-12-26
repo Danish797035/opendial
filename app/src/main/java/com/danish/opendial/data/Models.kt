@@ -4,7 +4,9 @@ data class ContactItem(
     val contactId: Long,
     val name: String,
     val number: String,
-    val normalized: String
+    val normalized: String,
+    val photoUri: String? = null,
+    val email: String? = null
 )
 
 data class CallLogItem(
@@ -14,7 +16,9 @@ data class CallLogItem(
     val date: Long,
     val durationSec: Long,
     val type: Int,
-    val location: String?
+    val location: String?,
+    val viaNumber: String? = null,
+    val geocodedLocation: String? = null
 )
 
 data class Favourite(
@@ -28,11 +32,12 @@ data class Note(
     val number: String,
     val name: String,
     val text: String,
-    val createdAt: Long
+    val createdAt: Long,
+    val reminderAt: Long = 0L
 )
 
 enum class BackgroundType {
-    NONE, IMAGE, VIDEO;
+    NONE, IMAGE, VIDEO, GRADIENT;
 
     companion object {
         fun fromKey(key: String?): BackgroundType =
@@ -43,4 +48,107 @@ enum class BackgroundType {
 data class BackgroundConfig(
     val type: BackgroundType = BackgroundType.NONE,
     val path: String? = null
+)
+
+/** Per-contact overrides, keyed by normalised phone number (last 10 digits). */
+data class ContactCustom(
+    val number: String,
+    val backgroundType: BackgroundType = BackgroundType.NONE,
+    val backgroundPath: String? = null,
+    val ringtonePath: String? = null,
+    val videoRingtonePath: String? = null,
+    val statusText: String = "",
+    val statusEmoji: String = "",
+    val groupId: String? = null
+) {
+    val hasBackground: Boolean get() = backgroundType != BackgroundType.NONE && !backgroundPath.isNullOrBlank()
+    val hasRingtone: Boolean get() = !ringtonePath.isNullOrBlank()
+    val hasVideoRingtone: Boolean get() = !videoRingtonePath.isNullOrBlank()
+    val hasStatus: Boolean get() = statusText.isNotBlank() || statusEmoji.isNotBlank()
+    val isEmpty: Boolean
+        get() = !hasBackground && !hasRingtone && !hasVideoRingtone && !hasStatus && groupId.isNullOrBlank()
+}
+
+/** A named set of contacts that share one call-screen background and ringtone. */
+data class CallGroup(
+    val id: String,
+    val name: String,
+    val numbers: List<String>,
+    val backgroundType: BackgroundType = BackgroundType.NONE,
+    val backgroundPath: String? = null,
+    val ringtonePath: String? = null
+) {
+    val hasBackground: Boolean get() = backgroundType != BackgroundType.NONE && !backgroundPath.isNullOrBlank()
+    val hasRingtone: Boolean get() = !ringtonePath.isNullOrBlank()
+}
+
+/** A time-based call-screen profile, for example 22:00–07:00 every day. */
+data class CallProfile(
+    val id: String,
+    val name: String,
+    val startHour: Int = 22,
+    val endHour: Int = 7,
+    val daysMask: Int = 0x7F,
+    val backgroundType: BackgroundType = BackgroundType.NONE,
+    val backgroundPath: String? = null,
+    val enabled: Boolean = true,
+    /** none | reject_unknown | reject_all */
+    val action: String = "none",
+    val ringtonePath: String? = null,
+    val vibrate: Boolean = true
+) {
+    val hasBackground: Boolean get() = backgroundType != BackgroundType.NONE && !backgroundPath.isNullOrBlank()
+    val hasRingtone: Boolean get() = !ringtonePath.isNullOrBlank()
+}
+
+data class AppCustomSettings(
+    val autoRedial: Boolean = false,
+    val autoRedialIntervalMs: Int = 5000,
+    val autoRedialMaxCount: Int = 3,
+    val answerStyle: String = "two_button",
+    val appIcon: String = "default",
+    val callScreenEnabled: Boolean = true,
+    val blurRadius: Int = 8,
+    val tintPercent: Int = 35,
+    val showAddNotes: Boolean = true,
+    val showRemindMe: Boolean = true,
+    val showFullScreenAfterAnswer: Boolean = true,
+    val afterCallSummary: Boolean = true,
+    val voicemailNumber: String = "",
+    val defaultRingtoneUri: String = "",
+    val callWaitingSound: String = "default",
+    val recentlyDeletedDays: Int = 30,
+    val vibrateOnAnswer: Boolean = true,
+    val appRingerEnabled: Boolean = true
+)
+
+data class CustomizationData(
+    val settings: AppCustomSettings = AppCustomSettings(),
+    val contacts: List<ContactCustom> = emptyList(),
+    val groups: List<CallGroup> = emptyList(),
+    val profiles: List<CallProfile> = emptyList(),
+    val blockedNumbers: List<String> = emptyList()
+)
+
+/** Everything needed to draw the call screen for one call, after precedence rules. */
+data class ResolvedCall(
+    val backgroundType: BackgroundType = BackgroundType.NONE,
+    val backgroundPath: String? = null,
+    val ringtonePath: String? = null,
+    val videoRingtonePath: String? = null,
+    val statusText: String = "",
+    val statusEmoji: String = "",
+    val callScreenEnabled: Boolean = true,
+    val blurRadius: Int = 8,
+    val tintPercent: Int = 35,
+    val showAddNotes: Boolean = true,
+    val showRemindMe: Boolean = true,
+    val showFullScreenAfterAnswer: Boolean = true,
+    val answerStyle: String = "two_button"
+)
+
+data class EndedCall(
+    val number: String,
+    val direction: Int,
+    val disconnectCauseCode: Int?
 )

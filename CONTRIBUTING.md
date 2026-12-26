@@ -14,7 +14,7 @@ Thanks for your interest! OpenDial is a small, offline-first dialer and contribu
 Please include:
 
 - Phone model and Android version (and OEM skin, e.g. HyperOS, One UI, ColorOS)
-- OpenDial version (Settings → Privacy & about footer, or the APK file name)
+- OpenDial version (menu → About OpenDial, or the APK file name)
 - Steps to reproduce, expected vs. actual behaviour
 - Whether OpenDial is set as the default dialer
 - Logcat output if you can capture it (`adb logcat -s OpenDial AndroidRuntime Telecom`)

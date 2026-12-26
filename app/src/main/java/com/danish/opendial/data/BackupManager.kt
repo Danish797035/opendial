@@ -11,16 +11,20 @@ import java.io.File
 
 object BackupManager {
 
-    private const val SCHEMA_VERSION = 1
-    private const val MAX_BACKUP_CHARS = 25_000_000
+    private const val SCHEMA_VERSION = 2
+    private const val MAX_BACKUP_CHARS = 40_000_000
     private const val MAX_FAVOURITES = 2_000
     private const val MAX_NOTES = 5_000
+    private const val MAX_DELETED = 5_000
 
     data class ImportSummary(
         val favourites: Int,
         val notes: Int,
         val speedDial: Int,
-        val hasBackground: Boolean
+        val hasBackground: Boolean,
+        val customProfiles: Int = 0,
+        val customContacts: Int = 0,
+        val deletedCalls: Int = 0
     )
 
     suspend fun export(context: Context, uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
@@ -28,6 +32,8 @@ object BackupManager {
             val app = context.applicationContext
             val prefs = PrefsStore(app)
             val notesRepo = NotesRepository.get(app)
+            val customStore = CustomizationStore(app)
+            val deletedRepo = RecentlyDeletedRepository.get(app)
 
             val root = JSONObject()
                 .put("app", "OpenDial")
@@ -60,6 +66,7 @@ object BackupManager {
                         .put("name", note.name)
                         .put("text", note.text)
                         .put("createdAt", note.createdAt)
+                        .put("reminderAt", note.reminderAt)
                 )
             }
             root.put("notes", notesArray)
@@ -67,6 +74,9 @@ object BackupManager {
             val backgroundObject = JSONObject()
             val background = prefs.getBackground()
             backgroundObject.put("type", background.type.name.lowercase())
+            if (background.type == BackgroundType.GRADIENT && background.path != null) {
+                backgroundObject.put("wallpaperId", background.path)
+            }
             if (background.type == BackgroundType.IMAGE && background.path != null) {
                 val imageFile = File(background.path)
                 if (imageFile.exists() && imageFile.isFile &&
@@ -79,6 +89,21 @@ object BackupManager {
                 }
             }
             root.put("background", backgroundObject)
+            root.put("customization", customStore.exportJson())
+
+            val deletedArray = JSONArray()
+            deletedRepo.getAll().take(MAX_DELETED).forEach { d ->
+                deletedArray.put(
+                    JSONObject()
+                        .put("number", d.number)
+                        .put("cachedName", d.cachedName ?: JSONObject.NULL)
+                        .put("date", d.date)
+                        .put("duration", d.durationSec)
+                        .put("type", d.type)
+                        .put("deletedAt", d.deletedAt)
+                )
+            }
+            root.put("recentlyDeleted", deletedArray)
 
             val output = app.contentResolver.openOutputStream(uri, "wt")
                 ?: error("Could not open the backup destination")
@@ -98,7 +123,8 @@ object BackupManager {
             if (text.length > MAX_BACKUP_CHARS) error("Backup file is too large")
             val root = JSONObject(text)
             if (root.optString("app") != "OpenDial") error("This is not an OpenDial backup file")
-            if (root.optInt("schema", -1) != SCHEMA_VERSION) error("Unsupported backup schema version")
+            val schema = root.optInt("schema", -1)
+            if (schema != 1 && schema != SCHEMA_VERSION) error("Unsupported backup schema version")
 
             // Parse and validate everything before changing local data.
             val favourites = mutableListOf<Favourite>()
@@ -131,7 +157,8 @@ object BackupManager {
                         number = o.optString("number").trim(),
                         name = o.optString("name").trim(),
                         text = body,
-                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                        reminderAt = o.optLong("reminderAt", 0L)
                     )
                 )
             }
@@ -142,7 +169,11 @@ object BackupManager {
 
             var imageBytes: ByteArray? = null
             var restoreBackground = false
+            var gradientWallpaperId: String? = null
             val backgroundObject = root.optJSONObject("background")
+            if (backgroundObject != null && backgroundObject.optString("type") == "gradient") {
+                gradientWallpaperId = backgroundObject.optString("wallpaperId").trim().takeIf { it.isNotEmpty() }
+            }
             if (backgroundObject != null && backgroundObject.optString("type") == "image") {
                 val encoded = backgroundObject.optString("imageBase64")
                 if (encoded.isNotEmpty()) {
@@ -157,12 +188,38 @@ object BackupManager {
                 }
             }
 
+            val deleted = mutableListOf<RecentlyDeletedRepository.DeletedCall>()
+            val deletedArray = root.optJSONArray("recentlyDeleted") ?: JSONArray()
+            for (i in 0 until minOf(deletedArray.length(), MAX_DELETED)) {
+                val o = deletedArray.optJSONObject(i) ?: continue
+                deleted.add(
+                    RecentlyDeletedRepository.DeletedCall(
+                        id = 0L,
+                        number = o.optString("number").trim(),
+                        cachedName = if (o.isNull("cachedName")) null else o.optString("cachedName").trim(),
+                        date = o.optLong("date", 0L),
+                        durationSec = o.optLong("duration", 0L),
+                        type = o.optInt("type", 0),
+                        deletedAt = o.optLong("deletedAt", System.currentTimeMillis())
+                    )
+                )
+            }
+            val customization = root.optJSONObject("customization")
+
             // Apply changes.
             val prefs = PrefsStore(app)
             prefs.saveFavourites(favourites)
             prefs.saveSpeedDialNumbers(speedDial)
             prefs.themeMode = theme
             NotesRepository.get(app).replaceAll(notes)
+            RecentlyDeletedRepository.get(app).replaceAll(deleted)
+            if (customization != null) {
+                try {
+                    CustomizationStore(app).importJson(customization)
+                } catch (_: Exception) {
+                    // Ignore malformed optional customisation block; core restore still succeeds.
+                }
+            }
 
             val target = BackgroundManager.file(app)
             val temp = File(app.filesDir, "${target.name}.tmp")
@@ -176,13 +233,20 @@ object BackupManager {
                 prefs.saveBackground(BackgroundConfig(BackgroundType.IMAGE, target.absolutePath))
             } else {
                 BackgroundManager.remove(app)
+                if (gradientWallpaperId != null) {
+                    prefs.saveBackground(BackgroundConfig(BackgroundType.GRADIENT, gradientWallpaperId))
+                }
             }
 
+            val customData = CustomizationStore(app).load()
             ImportSummary(
                 favourites = favourites.size,
                 notes = notes.size,
                 speedDial = speedDial.size,
-                hasBackground = restoreBackground
+                hasBackground = restoreBackground || gradientWallpaperId != null,
+                customProfiles = customData.profiles.size,
+                customContacts = customData.contacts.size,
+                deletedCalls = deleted.size
             )
         }
     }
