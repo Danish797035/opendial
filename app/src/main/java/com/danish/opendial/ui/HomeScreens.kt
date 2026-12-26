@@ -18,12 +18,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,6 +35,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -71,9 +74,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -131,29 +136,50 @@ fun HomeTopBar(
     filterLabel: String
 ) {
     val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val filterApplied = filterLabel != RecentFilter.ALL.label
     LaunchedEffect(searchActive) {
         if (searchActive) {
             try {
                 focusRequester.requestFocus()
+                keyboard?.show()
             } catch (_: Exception) {
             }
+        } else {
+            keyboard?.hide()
         }
     }
     val iconTint = MaterialTheme.colorScheme.onSurface
+    val shape = RoundedCornerShape(50)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .statusBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.surfaceContainerHighest
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .then(
+                    if (searchActive) {
+                        Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), shape)
+                    } else {
+                        Modifier
+                    }
+                ),
+            shape = shape,
+            color = if (searchActive) {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHighest
+            },
+            shadowElevation = 1.dp
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(5.dp),
+                    .fillMaxSize()
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -165,7 +191,7 @@ fun HomeTopBar(
                 ) {
                     Icon(
                         painterResource(if (searchActive) R.drawable.ic_arrow_back else R.drawable.ic_menu),
-                        contentDescription = if (searchActive) "Back" else "Menu",
+                        contentDescription = if (searchActive) "Close search" else "Menu",
                         tint = iconTint,
                         modifier = Modifier.size(24.dp)
                     )
@@ -173,8 +199,14 @@ fun HomeTopBar(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .then(if (searchActive) Modifier else Modifier.clickable(onClick = onActivateSearch))
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                        .fillMaxHeight()
+                        .then(
+                            if (searchActive) Modifier
+                            else Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable(onClick = onActivateSearch)
+                        )
+                        .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     if (searchActive) {
@@ -187,6 +219,8 @@ fun HomeTopBar(
                                 color = MaterialTheme.colorScheme.onSurface
                             ),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(focusRequester),
@@ -196,7 +230,7 @@ fun HomeTopBar(
                                         Text(
                                             "Search name or number",
                                             fontSize = 16.sp,
-                                            color = MaterialTheme.colorScheme.onSurface,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1
                                         )
                                     }
@@ -205,13 +239,22 @@ fun HomeTopBar(
                             }
                         )
                     } else {
-                        Text(
-                            "Search name or number",
-                            fontSize = 16.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                painterResource(R.drawable.ic_search),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Search name or number",
+                                fontSize = 16.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
                 if (searchActive && query.isNotEmpty()) {
@@ -224,9 +267,9 @@ fun HomeTopBar(
                     ) {
                         Icon(
                             painterResource(R.drawable.ic_close),
-                            contentDescription = "Clear",
+                            contentDescription = "Clear search",
                             tint = iconTint,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -240,15 +283,15 @@ fun HomeTopBar(
                     Icon(
                         painterResource(R.drawable.ic_filter_list),
                         contentDescription = "Filter: $filterLabel",
-                        tint = iconTint,
+                        tint = if (filterApplied) MaterialTheme.colorScheme.primary else iconTint,
                         modifier = Modifier.size(24.dp)
                     )
-                    if (filterLabel != RecentFilter.ALL.label) {
+                    if (filterApplied) {
                         Box(
                             modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 10.dp, bottom = 10.dp)
-                                .size(10.dp)
+                                .align(Alignment.TopEnd)
+                                .padding(top = 8.dp, end = 8.dp)
+                                .size(8.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary)
                         )
@@ -484,30 +527,30 @@ fun RecentsTab(
             }
         }
 
-        Row(
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(end = 16.dp, bottom = 16.dp)
         ) {
-            SmallFloatingActionButton(
-                onClick = {
-                    val items = if (selection.isNotEmpty()) filtered.filter { it.id in selection }
-                    else filtered
-                    if (items.isNotEmpty()) pendingDelete = items
-                },
-                containerColor = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.error
-            ) {
-                Icon(painterResource(R.drawable.ic_delete), contentDescription = "Delete calls")
-            }
-            Spacer(Modifier.width(12.dp))
-            FloatingActionButton(
-                onClick = onOpenDialpad,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            ) {
-                Icon(painterResource(R.drawable.ic_dialpad), contentDescription = "Open keypad")
+            if (selection.isNotEmpty()) {
+                SmallFloatingActionButton(
+                    onClick = {
+                        val items = filtered.filter { it.id in selection }
+                        if (items.isNotEmpty()) pendingDelete = items
+                    },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.error
+                ) {
+                    Icon(painterResource(R.drawable.ic_delete), contentDescription = "Delete selected calls")
+                }
+            } else {
+                FloatingActionButton(
+                    onClick = onOpenDialpad,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Icon(painterResource(R.drawable.ic_dialpad), contentDescription = "Open keypad")
+                }
             }
         }
     }

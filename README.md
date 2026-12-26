@@ -14,6 +14,14 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 
 ## What's new
 
+### v2.1.1 (search bar & layout fixes)
+
+- **Search bar no longer hides under the status bar.** The home search pill and every inner screen's top bar now respect the system status-bar inset.
+- **Easier search bar** — 52 dp tall pill with a magnifier icon and muted placeholder, larger 44 dp touch targets, active state highlighted with a pink outline, keyboard opens automatically with a Search action, and a clear (×) button appears while typing.
+- **Fixed inner-screen top bars** — Settings, drawer sub-screens and editors no longer draw their title under the status bar.
+- **Cleaner Recents** — the trash button only appears when calls are selected (no more accidental one-tap "delete all"), and the dial pad button is hidden during selection so the list is never covered by two buttons.
+- v2.1.0 UI refresh: pink Material 3 palette, Inter font, preference-style settings, flat drawer, outline/filled bottom tabs, Jolt-like dial pad and flat Recents/Notes lists, 2-column Favourites grid.
+
 ### v2.1.0 (UI refresh)
 
 - **Same pink Material 3 palette and typography** — primary `#BC0049`, accent `#FF365A`, surfaces `#FCFCFC` / `#1C1C1C` and the Inter font family, in light, dark and a new pure-black dark mode.
@@ -245,7 +253,7 @@ Exports are plain UTF-8 JSON written wherever you choose via the system file pic
 
 ---
 
-## Known limitations (v2.1.0)
+## Known limitations (v2.1.1)
 
 - **No on-device runtime testing yet.** This release was verified by a successful debug + release build, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs is still pending. Bug reports with device/Android version are very welcome.
 - Several switches added for settings parity are saved as preferences but do not yet change call behaviour: Swipe to call or text, Flash alerts, Flip to silence, Contact image as background, Disable proximity sensor during calls and Callback SIM check. Call Bubble and Quick responses show an explanation instead of a toggle.
