@@ -102,6 +102,7 @@ fun DialPadCustomizeSheet(
     var sidePad by remember(settings.dialPadSidePadding) { mutableStateOf(settings.dialPadSidePadding.toFloat()) }
     var topPad by remember(settings.dialPadTopPadding) { mutableStateOf(settings.dialPadTopPadding.toFloat()) }
     var bottomPad by remember(settings.dialPadBottomPadding) { mutableStateOf(settings.dialPadBottomPadding.toFloat()) }
+    var verticalPos by remember(settings.dialPadVerticalPosition) { mutableStateOf(settings.dialPadVerticalPosition.toFloat()) }
 
     val previewShape = dialPadShapeFor(settings.dialPadShape, keySize, corner.roundToInt())
     val previewVisual = dialPadKeyVisual(settings.dialPadKeyStyle, palette.dark)
@@ -233,6 +234,7 @@ fun DialPadCustomizeSheet(
                                 fontWeight = FontWeight.Medium,
                                 color = palette.subtle
                             )
+                            Spacer(Modifier.height((verticalPos / 100f * 22f).dp))
                             if (settings.dialPadShowNumberCard) {
                                 Spacer(Modifier.height(3.dp))
                                 Text(
@@ -395,6 +397,57 @@ fun DialPadCustomizeSheet(
                     SheetSlider("Bottom padding", "${bottomPad.roundToInt()} dp", bottomPad, 0f..40f, 19,
                         onChange = { bottomPad = it },
                         onFinished = { vm.updateSettings { it.copy(dialPadBottomPadding = bottomPad.roundToInt()) } })
+
+                    // ---- Vertical position (top -> bottom) --------------------
+                    SheetTitle("Position on screen")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        DialPadVerticalPresets.forEach { (label, value) ->
+                            val selected = settings.dialPadVerticalPosition == value
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (selected) accent.copy(alpha = 0.10f)
+                                        else MaterialTheme.colorScheme.surfaceContainerLow
+                                    )
+                                    .border(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) accent else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable {
+                                        verticalPos = value.toFloat()
+                                        vm.updateSettings { it.copy(dialPadVerticalPosition = value) }
+                                    }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) accent else MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    SheetSlider(
+                        "Top to bottom",
+                        "${verticalPos.roundToInt()}%",
+                        verticalPos,
+                        0f..100f,
+                        19,
+                        onChange = { verticalPos = it },
+                        onFinished = {
+                            vm.updateSettings { it.copy(dialPadVerticalPosition = verticalPos.roundToInt()) }
+                        }
+                    )
 
                     // ---- Background ------------------------------------------
                     SheetTitle("Background")
@@ -649,7 +702,8 @@ fun DialPadCustomizeSheet(
                                     dialPadShowLetters = true,
                                     dialPadHaptic = true,
                                     dialPadShowNumberCard = true,
-                                    dialPadShowSuggestion = true
+                                    dialPadShowSuggestion = true,
+                                    dialPadVerticalPosition = 0
                                 )
                             }
                             vm.updateUiPrefs { it.copy(dialPadTone = true) }

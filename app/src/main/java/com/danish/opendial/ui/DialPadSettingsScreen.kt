@@ -78,6 +78,7 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
     var sidePad by remember(settings.dialPadSidePadding) { mutableStateOf(settings.dialPadSidePadding.toFloat()) }
     var topPad by remember(settings.dialPadTopPadding) { mutableStateOf(settings.dialPadTopPadding.toFloat()) }
     var bottomPad by remember(settings.dialPadBottomPadding) { mutableStateOf(settings.dialPadBottomPadding.toFloat()) }
+    var verticalPos by remember(settings.dialPadVerticalPosition) { mutableStateOf(settings.dialPadVerticalPosition.toFloat()) }
 
     val previewShape: Shape = dialPadShapeFor(settings.dialPadShape, keySize, corner.roundToInt())
     val previewVisual = dialPadKeyVisual(settings.dialPadKeyStyle, dark)
@@ -116,6 +117,7 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.subtle
                     )
+                    Spacer(Modifier.height((verticalPos / 100f * 26f).dp))
                     if (settings.dialPadShowNumberCard) {
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -325,6 +327,66 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                     steps = 19,
                     onValueChange = { bottomPad = it },
                     onFinished = { vm.updateSettings { it.copy(dialPadBottomPadding = bottomPad.roundToInt()) } }
+                )
+            }
+
+            // ---- Position (top -> bottom) ------------------------------------
+            SectionCard(title = "Position on screen") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DialPadVerticalPresets.forEach { (label, value) ->
+                        val selected = settings.dialPadVerticalPosition == value
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                                    else MaterialTheme.colorScheme.surface
+                                )
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    verticalPos = value.toFloat()
+                                    vm.updateSettings { it.copy(dialPadVerticalPosition = value) }
+                                }
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                label,
+                                fontSize = 12.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                SliderSetting(
+                    title = "Vertical position (top → bottom)",
+                    valueText = "${verticalPos.roundToInt()}%",
+                    value = verticalPos,
+                    range = 0f..100f,
+                    steps = 19,
+                    onValueChange = { verticalPos = it },
+                    onFinished = { vm.updateSettings { it.copy(dialPadVerticalPosition = verticalPos.roundToInt()) } }
+                )
+                Text(
+                    "0% keeps the pad at the top, 100% moves it to the bottom just above the action bar; intermediate values share the free space evenly. If the pad is taller than the screen it simply scrolls.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
                 )
             }
 
@@ -602,7 +664,8 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                                 dialPadShowLetters = true,
                                 dialPadHaptic = true,
                                 dialPadShowNumberCard = true,
-                                dialPadShowSuggestion = true
+                                dialPadShowSuggestion = true,
+                                dialPadVerticalPosition = 0
                             )
                         }
                         vm.updateUiPrefs { it.copy(dialPadTone = true, showOperator = false) }
@@ -619,7 +682,7 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                 }
             }
             Text(
-                "Background preset, key size, digit & letter size, corner roundness, row/column spacing, padding on all four sides and key style apply to the Dial Pad immediately and are saved in backups. Keys shrink automatically only if a very large size would not fit the screen width.",
+                "Background preset, key size, digit & letter size, corner roundness, row/column spacing, padding on all four sides, vertical position (top to bottom) and key style apply to the Dial Pad immediately and are saved in backups. Keys shrink automatically only if a very large size would not fit the screen width.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)

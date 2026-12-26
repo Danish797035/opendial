@@ -111,3 +111,12 @@ fun dialPadPalette(preset: String?, systemDark: Boolean, accent: Color): DialPad
         }
     }
 }
+
+/** Quick vertical position presets: 0 % = top (default), 100 % = bottom above the action bar. */
+val DialPadVerticalPresets: List<Pair<String, Int>> = listOf(
+    "Top" to 0,
+    "Upper" to 25,
+    "Center" to 50,
+    "Lower" to 75,
+    "Bottom" to 100
+)

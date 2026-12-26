@@ -143,7 +143,9 @@ data class AppCustomSettings(
     /** inter | regular | bold | mono | serif | sans */
     val dialPadFont: String = "inter",
     val dialPadShowNumberCard: Boolean = true,
-    val dialPadShowSuggestion: Boolean = true
+    val dialPadShowSuggestion: Boolean = true,
+    /** 0 = top (default) … 100 = bottom, shares free space above / below the pad block. */
+    val dialPadVerticalPosition: Int = 0
 )
 
 data class CustomizationData(

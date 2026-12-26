@@ -51,8 +51,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -248,328 +250,356 @@ fun DialPadScreen(
             }
 
             // ---- Scrollable middle: number card + suggestion + keys ----------
-            Column(
+            // Vertical position (0 % top - 100 % bottom) shifts the whole pad block inside
+            // the free space between the header and the bottom action bar.
+            var viewportHeightPx by remember { mutableStateOf(0) }
+            var contentHeightPx by remember { mutableStateOf(0) }
+            val density = LocalDensity.current
+            val verticalPosition = dpSettings.dialPadVerticalPosition.coerceIn(0, 100)
+            val extraTop = if (
+                verticalPosition > 0 &&
+                viewportHeightPx > 0 &&
+                contentHeightPx > 0 &&
+                viewportHeightPx > contentHeightPx
+            ) {
+                with(density) { (viewportHeightPx - contentHeightPx).toDp() } * (verticalPosition / 100f)
+            } else {
+                0.dp
+            }
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .onSizeChanged { viewportHeightPx = it.height }
             ) {
-                Spacer(Modifier.height(4.dp))
-                if (dpSettings.dialPadShowNumberCard) {
-                    // Number card
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = cardBg,
-                        border = BorderStroke(1.dp, cardBorder),
-                        shadowElevation = if (dark) 0.dp else 3.dp,
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Spacer(Modifier.height(4.dp + extraTop))
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 6.dp)
+                            .onSizeChanged { contentHeightPx = it.height }
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 6.dp)
-                        ) {
-                            Box(
+                        if (dpSettings.dialPadShowNumberCard) {
+                            // Number card
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = cardBg,
+                                border = BorderStroke(1.dp, cardBorder),
+                                shadowElevation = if (dark) 0.dp else 3.dp,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(44.dp),
-                                contentAlignment = Alignment.Center
+                                    .padding(horizontal = 20.dp, vertical = 6.dp)
                             ) {
-                                if (draft.isEmpty()) {
-                                    Text(
-                                        "Enter a number",
-                                        fontSize = 19.sp,
-                                        color = subtleText.copy(alpha = 0.65f)
-                                    )
-                                } else {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = draft,
-                                            fontSize = 28.sp,
-                                            lineHeight = 34.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = digitFontFamily,
-                                            letterSpacing = 0.4.sp,
-                                            color = digitColor,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(Modifier.width(2.dp))
-                                        BlinkingCursor(color = digitColor)
-                                    }
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
+                                Column(
                                     modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .clickable(enabled = draft.isNotBlank()) { copyNumber() },
-                                    contentAlignment = Alignment.Center
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 6.dp)
                                 ) {
-                                    Icon(
-                                        painterResource(R.drawable.ic_content_copy_fill),
-                                        contentDescription = "Copy number",
-                                        tint = if (draft.isNotBlank()) accent else subtleText.copy(alpha = 0.4f),
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = draft.ifEmpty { "Number preview" },
-                                    fontSize = 12.sp,
-                                    color = subtleText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(
-                                    onClick = { if (vm.dialDraft.isNotEmpty()) vm.dialDraft = vm.dialDraft.dropLast(1) },
-                                    enabled = draft.isNotEmpty(),
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(
-                                        painterResource(R.drawable.ic_round_backspace_24),
-                                        contentDescription = "Delete digit",
-                                        tint = if (draft.isNotEmpty()) subtleText else subtleText.copy(alpha = 0.32f),
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                } else if (draft.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = draft,
-                            fontSize = 30.sp,
-                            lineHeight = 36.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = digitFontFamily,
-                            letterSpacing = 0.6.sp,
-                            color = digitColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.width(3.dp))
-                        BlinkingCursor(color = digitColor)
-                    }
-                }
-
-                if (dpSettings.dialPadShowSuggestion) {
-                    // Suggestion / contact row
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 26.dp, vertical = 2.dp)
-                            .heightIn(min = 40.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        when {
-                            matched != null -> {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
+                                    Box(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(50))
-                                            .clickable {
-                                                PhoneUtils.call(context, matched.number)
-                                                vm.dialDraft = ""
-                                                onBack()
+                                            .fillMaxWidth()
+                                            .height(44.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (draft.isEmpty()) {
+                                            Text(
+                                                "Enter a number",
+                                                fontSize = 19.sp,
+                                                color = subtleText.copy(alpha = 0.65f)
+                                            )
+                                        } else {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    text = draft,
+                                                    fontSize = 28.sp,
+                                                    lineHeight = 34.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFamily = digitFontFamily,
+                                                    letterSpacing = 0.4.sp,
+                                                    color = digitColor,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Spacer(Modifier.width(2.dp))
+                                                BlinkingCursor(color = digitColor)
                                             }
-                                            .padding(vertical = 4.dp),
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        ContactAvatar(matched.name, matched.number, matched.contactId, 26.dp)
-                                        Spacer(Modifier.width(9.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .clickable(enabled = draft.isNotBlank()) { copyNumber() },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                painterResource(R.drawable.ic_content_copy_fill),
+                                                contentDescription = "Copy number",
+                                                tint = if (draft.isNotBlank()) accent else subtleText.copy(alpha = 0.4f),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(6.dp))
                                         Text(
-                                            matched.name,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = digitColor,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            matched.number,
+                                            text = draft.ifEmpty { "Number preview" },
                                             fontSize = 12.sp,
                                             color = subtleText,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .clip(CircleShape)
-                                            .background(accent.copy(alpha = 0.13f))
-                                            .clickable {
-                                                PhoneUtils.call(context, matched.number)
-                                                vm.dialDraft = ""
-                                                onBack()
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            painterResource(R.drawable.ic_call),
-                                            contentDescription = "Call ${matched.name}",
-                                            tint = accent,
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                        IconButton(
+                                            onClick = { if (vm.dialDraft.isNotEmpty()) vm.dialDraft = vm.dialDraft.dropLast(1) },
+                                            enabled = draft.isNotEmpty(),
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Icon(
+                                                painterResource(R.drawable.ic_round_backspace_24),
+                                                contentDescription = "Delete digit",
+                                                tint = if (draft.isNotEmpty()) subtleText else subtleText.copy(alpha = 0.32f),
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
-                            draft.isNotBlank() && draft.count { it.isDigit() } >= 3 -> {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable { PhoneUtils.addToContacts(context, draft) }
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(26.dp)
-                                            .clip(CircleShape)
-                                            .background(accent.copy(alpha = 0.13f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            painterResource(R.drawable.ic_person_add),
-                                            contentDescription = null,
-                                            tint = accent,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                    Spacer(Modifier.width(9.dp))
-                                    Text(
-                                        "Add to contacts",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = digitColor
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        draft,
-                                        fontSize = 12.sp,
-                                        color = subtleText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            else -> {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        painterResource(R.drawable.ic_shield),
-                                        contentDescription = null,
-                                        tint = subtleText,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        "Offline calling · no internet needed",
-                                        fontSize = 12.sp,
-                                        color = subtleText
-                                    )
-                                }
+
+                        } else if (draft.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = draft,
+                                    fontSize = 30.sp,
+                                    lineHeight = 36.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = digitFontFamily,
+                                    letterSpacing = 0.6.sp,
+                                    color = digitColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                BlinkingCursor(color = digitColor)
                             }
                         }
-                }
 
-                }
-
-                // Soft dial keys — every side is driven by Dial Pad settings.
-                val keys = listOf(
-                    Triple("1", "", "voicemail"),
-                    Triple("2", "ABC", ""),
-                    Triple("3", "DEF", ""),
-                    Triple("4", "GHI", ""),
-                    Triple("5", "JKL", ""),
-                    Triple("6", "MNO", ""),
-                    Triple("7", "PQRS", ""),
-                    Triple("8", "TUV", ""),
-                    Triple("9", "WXYZ", ""),
-                    Triple("*", "", ""),
-                    Triple("0", "", "plus"),
-                    Triple("#", "", "")
-                )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = sidePad.dp, end = sidePad.dp, top = topPad.dp, bottom = bottomPad.dp),
-                    verticalArrangement = Arrangement.spacedBy(rowGap.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    keys.chunked(3).forEach { rowKeys ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(columnGap.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            rowKeys.forEach { (digit, letters, badge) ->
-                                Box(
-                                    modifier = Modifier.shadow(
-                                        elevation = keyVisual.shadowElevation,
-                                        shape = keyShape,
-                                        clip = false
-                                    )
-                                ) {
-                                    DialpadKey(
-                                        digit = digit,
-                                        letters = letters,
-                                        badge = badge,
-                                        digitColor = digitColor,
-                                        letterColor = letterColor,
-                                        accentColor = accent,
-                                        keyColor = keyVisual.keyColor,
-                                        size = effectiveKeySize.dp,
-                                        digitSize = digitSize,
-                                        shape = keyShape,
-                                        showLetters = dpSettings.dialPadShowLetters,
-                                        haptic = dpSettings.dialPadHaptic,
-                                        letterSize = letterSize,
-                                        borderColor = keyVisual.borderColor,
-                                        digitFontFamily = digitFontFamily,
-                                        digitFontWeight = digitFontWeight,
-                                        onClick = { press(digit) },
-                                        onLongClick = {
-                                            when (digit) {
-                                                "0" -> press("+")
-                                                "1" -> dialVoicemail()
-                                                in "2".."9" -> {
-                                                    val fav = vm.speedDial[digit.toInt()]
-                                                    if (fav != null) {
-                                                        PhoneUtils.call(context, fav.number)
+                        if (dpSettings.dialPadShowSuggestion) {
+                            // Suggestion / contact row
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 26.dp, vertical = 2.dp)
+                                    .heightIn(min = 40.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                when {
+                                    matched != null -> {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(50))
+                                                    .clickable {
+                                                        PhoneUtils.call(context, matched.number)
+                                                        vm.dialDraft = ""
                                                         onBack()
-                                                    } else {
-                                                        Toast.makeText(
-                                                            context,
-                                                            "No speed dial set on $digit. Long-press 2–9 on the keypad dials a favourite.",
-                                                            Toast.LENGTH_SHORT
-                                                        ).show()
                                                     }
-                                                }
+                                                    .padding(vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                ContactAvatar(matched.name, matched.number, matched.contactId, 26.dp)
+                                                Spacer(Modifier.width(9.dp))
+                                                Text(
+                                                    matched.name,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = digitColor,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    matched.number,
+                                                    fontSize = 12.sp,
+                                                    color = subtleText,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(32.dp)
+                                                    .clip(CircleShape)
+                                                    .background(accent.copy(alpha = 0.13f))
+                                                    .clickable {
+                                                        PhoneUtils.call(context, matched.number)
+                                                        vm.dialDraft = ""
+                                                        onBack()
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    painterResource(R.drawable.ic_call),
+                                                    contentDescription = "Call ${matched.name}",
+                                                    tint = accent,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
                                             }
                                         }
-                                    )
+                                    }
+                                    draft.isNotBlank() && draft.count { it.isDigit() } >= 3 -> {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(50))
+                                                .clickable { PhoneUtils.addToContacts(context, draft) }
+                                                .padding(vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(26.dp)
+                                                    .clip(CircleShape)
+                                                    .background(accent.copy(alpha = 0.13f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    painterResource(R.drawable.ic_person_add),
+                                                    contentDescription = null,
+                                                    tint = accent,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                            Spacer(Modifier.width(9.dp))
+                                            Text(
+                                                "Add to contacts",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = digitColor
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                draft,
+                                                fontSize = 12.sp,
+                                                color = subtleText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    else -> {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                painterResource(R.drawable.ic_shield),
+                                                contentDescription = null,
+                                                tint = subtleText,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                "Offline calling · no internet needed",
+                                                fontSize = 12.sp,
+                                                color = subtleText
+                                            )
+                                        }
+                                    }
+                                }
+                        }
+
+                        }
+
+                        // Soft dial keys — every side is driven by Dial Pad settings.
+                        val keys = listOf(
+                            Triple("1", "", "voicemail"),
+                            Triple("2", "ABC", ""),
+                            Triple("3", "DEF", ""),
+                            Triple("4", "GHI", ""),
+                            Triple("5", "JKL", ""),
+                            Triple("6", "MNO", ""),
+                            Triple("7", "PQRS", ""),
+                            Triple("8", "TUV", ""),
+                            Triple("9", "WXYZ", ""),
+                            Triple("*", "", ""),
+                            Triple("0", "", "plus"),
+                            Triple("#", "", "")
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = sidePad.dp, end = sidePad.dp, top = topPad.dp, bottom = bottomPad.dp),
+                            verticalArrangement = Arrangement.spacedBy(rowGap.dp, Alignment.CenterVertically),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            keys.chunked(3).forEach { rowKeys ->
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(columnGap.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    rowKeys.forEach { (digit, letters, badge) ->
+                                        Box(
+                                            modifier = Modifier.shadow(
+                                                elevation = keyVisual.shadowElevation,
+                                                shape = keyShape,
+                                                clip = false
+                                            )
+                                        ) {
+                                            DialpadKey(
+                                                digit = digit,
+                                                letters = letters,
+                                                badge = badge,
+                                                digitColor = digitColor,
+                                                letterColor = letterColor,
+                                                accentColor = accent,
+                                                keyColor = keyVisual.keyColor,
+                                                size = effectiveKeySize.dp,
+                                                digitSize = digitSize,
+                                                shape = keyShape,
+                                                showLetters = dpSettings.dialPadShowLetters,
+                                                haptic = dpSettings.dialPadHaptic,
+                                                letterSize = letterSize,
+                                                borderColor = keyVisual.borderColor,
+                                                digitFontFamily = digitFontFamily,
+                                                digitFontWeight = digitFontWeight,
+                                                onClick = { press(digit) },
+                                                onLongClick = {
+                                                    when (digit) {
+                                                        "0" -> press("+")
+                                                        "1" -> dialVoicemail()
+                                                        in "2".."9" -> {
+                                                            val fav = vm.speedDial[digit.toInt()]
+                                                            if (fav != null) {
+                                                                PhoneUtils.call(context, fav.number)
+                                                                onBack()
+                                                            } else {
+                                                                Toast.makeText(
+                                                                    context,
+                                                                    "No speed dial set on $digit. Long-press 2–9 on the keypad dials a favourite.",
+                                                                    Toast.LENGTH_SHORT
+                                                                ).show()
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
