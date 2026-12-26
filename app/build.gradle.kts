@@ -11,8 +11,8 @@ android {
         applicationId = "com.danish.opendial"
         minSdk = 24
         targetSdk = 37
-        versionCode = 13
-        versionName = "2.1.9"
+        versionCode = 14
+        versionName = "2.1.10"
     }
 
     buildTypes {
@@ -42,4 +42,10 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     debugImplementation(libs.androidx.compose.ui.tooling)
+
+    // Local JVM unit tests (no Android device / emulator required).
+    testImplementation(libs.junit)
+    // Real org.json implementation so JSON parsing / serialisation can be tested on the JVM
+    // (the android.jar stubs throw "not mocked" in local unit tests).
+    testImplementation(libs.org.json)
 }

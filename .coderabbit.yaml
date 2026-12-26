@@ -78,6 +78,15 @@ reviews:
         platform 37 / build-tools 36.0.0. Keep permissions minimal (contents: read),
         pin actions to major versions, never print secrets, and do not add steps
         that require network access from inside the app build.
+    - path: "app/src/test/**"
+      instructions: |
+        Unit tests run on the JVM with ./gradlew testDebugUnitTest (JUnit 4 and
+        testImplementation org.json, no Robolectric, no instrumented tests, no network).
+        They cover pure logic: PhoneUtils.normalize / formatting helpers,
+        CustomizationStore.normalizeSettings / parseData / dataToJson and
+        BackupManager.buildBackupJson / parseBackup. Keep tests deterministic
+        (pass fixed timestamps instead of relying on the wall clock) and never
+        add network or Android-device dependencies to the unit test source set.
     - path: "tools/**"
       instructions: |
         Python 3 standard library only (no pip installs). repo_checks.py guards

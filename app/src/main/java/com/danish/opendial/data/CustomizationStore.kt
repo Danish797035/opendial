@@ -472,7 +472,8 @@ class CustomizationStore(context: Context) {
         fun normalizeAction(action: String?): String =
             if (action in PROFILE_ACTIONS) action!! else "none"
 
-        private fun normalizeSettings(s: AppCustomSettings): AppCustomSettings {
+        /** Clamps ranges and replaces unknown enum-like values with safe defaults. Internal for unit tests. */
+        internal fun normalizeSettings(s: AppCustomSettings): AppCustomSettings {
             val style = if (s.answerStyle in ANSWER_STYLES) s.answerStyle else "two_button"
             val icon = if (s.appIcon in ICON_IDS.split(",")) s.appIcon else "default"
             val gesture = if (s.answerGesture in ANSWER_GESTURES) s.answerGesture else "style"
@@ -528,7 +529,8 @@ class CustomizationStore(context: Context) {
             }
         }
 
-        private fun dataToJson(data: CustomizationData): JSONObject {
+        /** Serialises customisation data for prefs and backups. Internal for unit tests. */
+        internal fun dataToJson(data: CustomizationData): JSONObject {
             val root = JSONObject()
             val s = normalizeSettings(data.settings)
             root.put(
@@ -622,7 +624,8 @@ class CustomizationStore(context: Context) {
             return root
         }
 
-        private fun parseData(root: JSONObject?): CustomizationData {
+        /** Tolerantly parses stored / backed-up customisation JSON. Internal for unit tests. */
+        internal fun parseData(root: JSONObject?): CustomizationData {
             if (root == null) return CustomizationData()
             val o = root.optJSONObject("settings") ?: JSONObject()
             val rawSettings = AppCustomSettings(

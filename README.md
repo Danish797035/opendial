@@ -1,6 +1,6 @@
 # OpenDial
 
-OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.x was a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (Recents-first bottom navigation, search-first header, customization drawer) — with every feature **free and unlocked**. **v2.1.9** adds a **vertical position (Top ↔ Bottom)** control for the Dial Pad — quick Top / Upper / Center / Lower / Bottom chips plus a 0–100 % slider that moves the whole pad block (number card, suggestion row and keys) from the top of the screen down to just above the call bar — on top of v2.1.8's larger preview, preset pulse, 6 digit fonts, number-card/suggestion switches, in-call keypad presets and repository tooling, v2.1.6's blue-white app refresh and v2.1.4–v2.1.5's redesigned call screen and fully customizable pad.
+OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.x was a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (Recents-first bottom navigation, search-first header, customization drawer) — with every feature **free and unlocked**. **v2.1.10** adds **JVM unit tests** for number normalisation, dial-pad settings normalisation/JSON round-trips and backup build/parse validation (JUnit 4 + real `org.json`, no device or emulator needed) and runs them in GitHub Actions on every push — on top of v2.1.9's **vertical position (Top ↔ Bottom)** control for the Dial Pad, v2.1.8's larger preview, preset pulse, 6 digit fonts, number-card/suggestion switches, in-call keypad presets and repository tooling, v2.1.6's blue-white app refresh and v2.1.4–v2.1.5's redesigned call screen and fully customizable pad.
 
 No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking — and **no `INTERNET` permission** at all.
 
@@ -13,6 +13,17 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 ---
 
 ## What's new
+
+### v2.1.10 (JVM unit tests + CI test job)
+
+- **Automated JVM unit tests** under `app/src/test/java/com/danish/opendial/` using JUnit 4.13.2 and a real `org.json` test dependency — no Robolectric, emulator or network required:
+  - `util/PhoneUtilsTest.kt` — number normalisation (formatting stripped, last-10-digits matching for country codes / leading 0, empty input), `looksLikeNumber`, duration formatting, 12-hour labels and day-summary masks.
+  - `data/CustomizationStoreTest.kt` — safe defaults for empty/missing settings, clamping of every dial-pad range (key 44–92 dp, digit 16–40 sp, letters 8–18 sp, gaps 2–24 dp, paddings 0–40 dp, corner 8–50 %, vertical position 0–100), fallback for unknown styles/fonts/backgrounds/icons, full 37-field JSON round-trip, older backups without v2.1.8/v2.1.9 fields loading with defaults, contacts/groups/profiles/blocked parsing and `keyOf` normalisation.
+  - `data/BackupManagerTest.kt` — pure backup builder/parser round-trip (favourites, speed dial, notes, gradient/image background metadata, customization, uiPrefs, recently deleted, theme), trimming/filtering rules (speed-dial entries must match a favourite, blank notes/favourites skipped), schema 1 acceptance, schema 3 / wrong-app / malformed-JSON rejection, theme fallback, missing `uiPrefs` fields and the 2,000-favourite cap.
+- **Testable backup core:** backup document building (`buildBackupJson`) and validation/parsing (`parseBackup`) are pure internal functions used by `BackupManager.export` / `import`; `CustomizationStore.normalizeSettings` / `parseData` / `dataToJson` are internal for tests. On-device behaviour is unchanged.
+- **CI:** new **Unit tests (JVM)** job in `.github/workflows/android.yml` runs `./gradlew testDebugUnitTest --no-daemon --console=plain` and uploads the HTML/XML reports as the `opendial-unit-test-report` artifact on every push / PR.
+- **Repo guards:** `tools/repo_checks.py` adds a 9th check confirming `testImplementation` dependencies, at least 3 JVM test files and the `testDebugUnitTest` workflow step are present (15 checks total).
+- All v2.1.9 and earlier features remain; offline-first guarantees unchanged: no ads, no tracking, **no `INTERNET` permission**.
 
 ### v2.1.9 (move the Dial Pad from top to bottom)
 
@@ -221,17 +232,18 @@ git clone https://github.com/Danish797035/opendial.git
 cd opendial
 ./gradlew assembleDebug      # debug APK  -> app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease    # release APK -> app/build/outputs/apk/release/app-release.apk
+./gradlew testDebugUnitTest  # JVM unit tests -> report in app/build/reports/tests/testDebugUnitTest/
 ```
 
 Create `local.properties` with `sdk.dir=/path/to/Android/Sdk` if `ANDROID_HOME` is not set.
 
-Repository guards (offline promise, forbidden dependencies, clean-room naming, version sync, secrets/binaries, dial-pad settings persistence):
+Repository guards (offline promise, forbidden dependencies, clean-room naming, version sync, secrets/binaries, dial-pad settings persistence, unit-test wiring):
 
 ```bash
 python3 tools/repo_checks.py
 ```
 
-CI runs these guards plus Android Lint (report-only) in `.github/workflows/code-quality.yml`; Dependabot checks Gradle and GitHub Actions weekly; `.coderabbit.yaml` configures CodeRabbit reviews once the CodeRabbit GitHub App is enabled for the repository.
+CI runs the debug build and the JVM unit tests in `.github/workflows/android.yml`, the repository guards plus Android Lint (report-only) in `.github/workflows/code-quality.yml`, and Dependabot checks Gradle and GitHub Actions weekly; `.coderabbit.yaml` configures CodeRabbit reviews once the CodeRabbit GitHub App is enabled for the repository.
 
 ### First run
 
@@ -263,7 +275,8 @@ app/src/main/java/com/danish/opendial/
 ├── AfterCallActivity.kt       # After-call summary host
 ├── DialerViewModel.kt         # UI state + actions for the main app
 ├── BuildConfigInfo.kt         # Version constants
-├── (repo root) tools/repo_checks.py  # Offline / clean-room / version / secrets guards
+├── (repo root) tools/repo_checks.py  # Offline / clean-room / version / secrets / test guards
+├── (repo root) app/src/test/java/com/danish/opendial/  # JVM unit tests (PhoneUtils, CustomizationStore, BackupManager)
 ├── call/
 │   ├── OpenDialInCallService.kt      # Telecom InCallService (calls, custom ringer, notifications)
 │   ├── OpenDialCallScreeningService.kt # Blocked numbers + profile reject rules
@@ -355,9 +368,9 @@ Exports are plain UTF-8 JSON written wherever you choose via the system file pic
 
 ---
 
-## Known limitations (v2.1.9)
+## Known limitations (v2.1.10)
 
-- **No on-device runtime testing yet.** This release was verified by successful debug + release builds, manifest/APK permission inspection, APK signature verification, repository guards and CI runs; real call-flow testing across Android versions and OEM ROMs (including the full-screen Dial Pad, bottom Customize sheet, vertical position control, size presets, digit fonts, visibility switches, in-call keypad presets, blue default theme, redesigned call screen, keypad sheet, pick gestures, dial pad customization, background presets and refreshed home/settings surfaces) is still pending. Bug reports with device/Android version are very welcome.
+- **No on-device runtime testing yet.** This release was verified by successful debug + release builds, JVM unit tests, manifest/APK permission inspection, APK signature verification, repository guards and CI runs; real call-flow testing across Android versions and OEM ROMs (including the full-screen Dial Pad, bottom Customize sheet, vertical position control, size presets, digit fonts, visibility switches, in-call keypad presets, blue default theme, redesigned call screen, keypad sheet, pick gestures, dial pad customization, background presets and refreshed home/settings surfaces) is still pending. Bug reports with device/Android version are very welcome.
 - **Vertical position moves the pad inside the free space.** The 0–100 % value splits the empty space between the header and the bottom action bar (it is not an absolute pixel offset); on tall screens 50 % is roughly the screen middle, on short screens or with very large keys the pad stays top-anchored and scrolls when the content is taller than the viewport. The action bar (Customize · Call · Contacts) always stays at the bottom, and the in-call keypad is unaffected (it is a bottom sheet). Reducing top/bottom key padding or switching off the number card/suggestion row gives the position control more room to travel.
 - **Customize sheet preview is auto-scaled (35–84 %).** It fits the sheet width without scrolling and shows the exact chosen proportions; very large pads are shown at a smaller percentage so all three columns stay visible. Close the sheet to see the pad at full size.
 - **CodeRabbit needs a one-time GitHub App install.** The configuration file is in the repo, but automated CodeRabbit reviews start only after the repository owner installs the CodeRabbit GitHub App from https://github.com/apps/coderabbitai. The repo-guard checks and the Android Lint report workflow run in GitHub Actions without any extra setup.
@@ -381,7 +394,7 @@ Exports are plain UTF-8 JSON written wherever you choose via the system file pic
 - Call waiting, add-call, merge and swap depend on the device's Telecom/dual-SIM support; a waiting call's answer/decline controls appear on the in-call screen while the other call is held/active.
 - Auto-redial state is in memory: rebooting or force-stopping OpenDial cancels pending retries.
 - UI strings are English-only for now; no localization files yet.
-- No automated unit/UI tests yet.
+- **JVM unit tests cover pure logic only.** Number normalisation, settings normalisation/serialisation, profile/contact parsing and backup document build/parse are covered by `./gradlew testDebugUnitTest` (also run in CI). Compose UI, SQLite repositories, ContentResolver/SAF file I/O, background image base64 decoding, actual customization persistence and Telecom call flows have no automated or instrumented tests yet and still need manual on-device checking.
 
 ---
 
@@ -393,10 +406,11 @@ Exports are plain UTF-8 JSON written wherever you choose via the system file pic
 - [x] Notes with reminders, recently deleted call log, after-call summary
 - [x] 12 app icons, 12 answering styles, 12 built-in gradients
 - [x] Backup schema v2 (v1 compatible)
+- [x] JVM unit tests for number normalisation, settings normalisation/serialisation and backup build/parse
 - [ ] On-device testing and screenshots
 - [ ] Dual-SIM selection dialog
 - [ ] Localization (starting with Hindi)
-- [ ] Instrumented and unit tests
+- [ ] Instrumented (on-device) UI tests
 - [ ] F-Droid-ready reproducible release instructions
 
 ---

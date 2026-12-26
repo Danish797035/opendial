@@ -28,6 +28,7 @@ git clone https://github.com/Danish797035/opendial.git
 cd opendial
 # optional: echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 ./gradlew assembleDebug
+./gradlew testDebugUnitTest
 ```
 
 - JDK 17+ (JDK 21 recommended), Android SDK platform 37, build-tools 36+
@@ -37,7 +38,8 @@ cd opendial
 Before opening a pull request:
 
 - `./gradlew assembleDebug` must succeed (and ideally `assembleRelease` too — it runs lint vital).
-- `python3 tools/repo_checks.py` must pass (offline permissions, forbidden dependencies, clean-room naming, version sync, secrets/binaries and dial-pad settings persistence). The same guards run in `.github/workflows/code-quality.yml`, which also publishes an informational Android Lint report.
+- `./gradlew testDebugUnitTest` must pass. JVM unit tests live in `app/src/test/java/com/danish/opendial/` (JUnit 4 + a real `org.json` test dependency, no Robolectric or device needed) and cover number normalisation, dial-pad settings normalisation/JSON round-trips and backup build/parse; CI runs them in the **Unit tests (JVM)** job of `.github/workflows/android.yml`.
+- `python3 tools/repo_checks.py` must pass (offline permissions, forbidden dependencies, clean-room naming, version sync, secrets/binaries, dial-pad settings persistence and unit-test wiring). The same guards run in `.github/workflows/code-quality.yml`, which also publishes an informational Android Lint report.
 - Review comments from CodeRabbit (configured in `.coderabbit.yaml`) are welcome but not mandatory; maintainers still decide merges.
 - Keep new UI in Compose + Material 3 and reuse the existing custom vector drawables in `res/drawable` instead of pulling in `material-icons-extended`.
 - Do not add new exported activities, services or receivers unless strictly required; explain why in the PR.
@@ -56,7 +58,7 @@ Before opening a pull request:
 - Add DTMF in-call dial pad
 - Dual-SIM selection dialog for outgoing calls
 - Localization (e.g. `values-hi/strings.xml`)
-- Unit tests for number normalisation, backup import validation and note storage
+- More unit tests for note storage, backup edge cases and profile time-window matching (keep them pure JVM)
 - Screenshots for the README
 
 ## Security

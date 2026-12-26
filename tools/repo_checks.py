@@ -8,6 +8,7 @@ Fast, dependency-free checks that run locally and in GitHub Actions
 * clean-room    - no third-party dialer package IDs, URLs or bundled brand assets
 * release hygiene - versionName/versionCode match, no secrets, no binaries tracked
 * settings persistence - every dialPad* setting is normalized, serialized and parsed
+* unit tests - pure JVM tests for number normalisation, settings and backups stay wired into CI
 * documentation - required licence / privacy / notice files are present
 
 Usage: python3 tools/repo_checks.py
@@ -303,6 +304,40 @@ def check_customization_persistence() -> None:
         ok(f"All {len(props)} AppCustomSettings fields appear in normalize, serialize and parse")
 
 
+def check_unit_tests() -> None:
+    gradle = read("app/build.gradle.kts")
+    test_root = ROOT / "app/src/test"
+    test_files = (
+        sorted(str(p.relative_to(ROOT)) for p in test_root.rglob("*Test.kt"))
+        if test_root.is_dir()
+        else []
+    )
+    workflows_dir = ROOT / ".github/workflows"
+    workflows_text = (
+        "\n".join(
+            p.read_text(encoding="utf-8", errors="replace")
+            for p in sorted(workflows_dir.glob("*.yml"))
+        )
+        if workflows_dir.is_dir()
+        else ""
+    )
+
+    problems: list[str] = []
+    if "testImplementation" not in gradle:
+        problems.append("app/build.gradle.kts has no testImplementation dependencies")
+    if len(test_files) < 3:
+        problems.append(
+            f"expected at least 3 JVM unit test files under app/src/test, found {len(test_files)}"
+        )
+    if "testDebugUnitTest" not in workflows_text:
+        problems.append("no GitHub Actions workflow runs testDebugUnitTest")
+    if problems:
+        fail("Unit test setup incomplete: " + "; ".join(problems))
+    else:
+        names = ", ".join(Path(p).name for p in test_files)
+        ok(f"JVM unit tests wired into CI ({len(test_files)} files: {names})")
+
+
 def main() -> int:
     print(f"OpenDial repo checks - root: {ROOT}")
     checks = [
@@ -314,6 +349,7 @@ def main() -> int:
         check_secrets_and_binaries,
         check_docs,
         check_customization_persistence,
+        check_unit_tests,
     ]
     for check in checks:
         check()
