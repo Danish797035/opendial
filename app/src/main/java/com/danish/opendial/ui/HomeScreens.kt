@@ -89,6 +89,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -1838,13 +1839,16 @@ fun DialpadSheet(
 }
 
 /** Shape used by every dial pad key: percentage-rounded so it scales with key size. */
-/** Digit font family + weight for the six dial pad font options. */
+private val PixelDigitFontFamily = FontFamily(Font(R.font.silkscreen, FontWeight.Normal))
+
+/** Digit font family + weight for the seven dial pad font options. */
 internal fun dialPadDigitFont(id: String?): Pair<FontFamily?, FontWeight> = when (id) {
     "regular" -> null to FontWeight.Normal
     "bold" -> null to FontWeight.Bold
     "mono" -> FontFamily.Monospace to FontWeight.Medium
     "serif" -> FontFamily.Serif to FontWeight.Medium
     "sans" -> FontFamily.SansSerif to FontWeight.Medium
+    "pixel" -> PixelDigitFontFamily to FontWeight.Normal
     else -> null to FontWeight.Medium
 }
 

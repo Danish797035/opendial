@@ -123,12 +123,14 @@ data class AppCustomSettings(
     /** style | buttons | swipe_up | swipe_right | swipe_left | swipe_any | swipe_up_only */
     val answerGesture: String = "style",
     // Dial pad appearance
+    /** dock | classic */
+    val dialPadLook: String = "dock",
     val dialPadKeySize: Int = 68,
     val dialPadDigitSize: Int = 24,
     val dialPadGap: Int = 8,
-    /** circle | rounded | square */
+    /** circle | rounded | square (Classic look) */
     val dialPadShape: String = "rounded",
-    val dialPadShowLetters: Boolean = true,
+    val dialPadShowLetters: Boolean = false,
     val dialPadHaptic: Boolean = true,
     val dialPadLetterSize: Int = 10,
     val dialPadColumnGap: Int = 8,
@@ -136,16 +138,16 @@ data class AppCustomSettings(
     val dialPadTopPadding: Int = 8,
     val dialPadBottomPadding: Int = 8,
     val dialPadCorner: Int = 30,
-    /** elevated | tonal | outline | glass */
+    /** elevated | tonal | outline | glass (Classic look) */
     val dialPadKeyStyle: String = "elevated",
     /** auto | white | sky | azure | mint | lavender | warm | accent | midnight */
     val dialPadBackground: String = "auto",
-    /** inter | regular | bold | mono | serif | sans */
-    val dialPadFont: String = "inter",
+    /** inter | regular | bold | mono | serif | sans | pixel */
+    val dialPadFont: String = "pixel",
     val dialPadShowNumberCard: Boolean = true,
-    val dialPadShowSuggestion: Boolean = true,
-    /** 0 = top (default) … 100 = bottom, shares free space above / below the pad block. */
-    val dialPadVerticalPosition: Int = 0
+    val dialPadShowSuggestion: Boolean = false,
+    /** 0 = top … 100 = bottom (default), shares free space above / below the pad block. */
+    val dialPadVerticalPosition: Int = 100
 )
 
 data class CustomizationData(

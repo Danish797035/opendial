@@ -15,6 +15,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +53,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -65,13 +68,32 @@ import com.danish.opendial.DialerViewModel
 import com.danish.opendial.R
 import com.danish.opendial.ui.components.ContactAvatar
 import com.danish.opendial.util.PhoneUtils
+import kotlin.math.roundToInt
 
 /**
- * Full-screen, clean Dial Pad with a soft blue-white surface, rounded key grid and
- * every key/layout dimension driven by the Dial Pad customization settings.
+ * Full-screen Dial Pad. Shows the reference-style Dock panel by default, or the
+ * fully customisable Classic layout when chosen in Dial pad settings.
  */
 @Composable
 fun DialPadScreen(
+    vm: DialerViewModel,
+    onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenContacts: () -> Unit
+) {
+    if (vm.custom.settings.dialPadLook == "dock") {
+        DialPadDockScreen(vm, onBack, onOpenSettings, onOpenContacts)
+    } else {
+        ClassicDialPadScreen(vm, onBack, onOpenSettings, onOpenContacts)
+    }
+}
+
+/**
+ * Classic full-screen Dial Pad with a soft blue-white surface, rounded key grid and
+ * every key/layout dimension driven by the Dial Pad customization settings.
+ */
+@Composable
+private fun ClassicDialPadScreen(
     vm: DialerViewModel,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -249,23 +271,58 @@ fun DialPadScreen(
                 )
             }
 
-            // ---- Scrollable middle: number card + suggestion + keys ----------
+            // ---- Draggable middle: number card + suggestion + keys -----------
             // Vertical position (0 % top - 100 % bottom) shifts the whole pad block inside
-            // the free space between the header and the bottom action bar.
+            // the free space between the header and the bottom action bar. Dragging the pad
+            // up/down updates the position directly; when the pad overflows it scrolls.
             var viewportHeightPx by remember { mutableStateOf(0) }
             var contentHeightPx by remember { mutableStateOf(0) }
             val density = LocalDensity.current
-            val verticalPosition = dpSettings.dialPadVerticalPosition.coerceIn(0, 100)
-            val extraTop = if (
-                verticalPosition > 0 &&
-                viewportHeightPx > 0 &&
-                contentHeightPx > 0 &&
-                viewportHeightPx > contentHeightPx
-            ) {
-                with(density) { (viewportHeightPx - contentHeightPx).toDp() } * (verticalPosition / 100f)
+            var dragPosition by remember(dpSettings.dialPadVerticalPosition) {
+                mutableStateOf(dpSettings.dialPadVerticalPosition.coerceIn(0, 100).toFloat())
+            }
+            val currentPosition by rememberUpdatedState(dragPosition)
+            var dragging by remember { mutableStateOf(false) }
+            val freePx = (viewportHeightPx - contentHeightPx).coerceAtLeast(0)
+            val canDrag = freePx > 0
+            val verticalPosition = dragPosition.coerceIn(0f, 100f)
+            val extraTop = if (canDrag) {
+                with(density) { freePx.toDp() } * (verticalPosition / 100f)
             } else {
                 0.dp
             }
+            val dragModifier = if (canDrag) {
+                Modifier.pointerInput(canDrag, freePx) {
+                    var startPercent = 0f
+                    var accumulated = 0f
+                    var lastPercent = 0f
+                    fun commit() {
+                        dragging = false
+                        val snapped = lastPercent.roundToInt().coerceIn(0, 100)
+                        dragPosition = snapped.toFloat()
+                        vm.updateSettings { it.copy(dialPadVerticalPosition = snapped) }
+                    }
+                    detectVerticalDragGestures(
+                        onDragStart = {
+                            startPercent = currentPosition
+                            accumulated = 0f
+                            lastPercent = startPercent
+                            dragging = true
+                        },
+                        onDragCancel = { commit() },
+                        onDragEnd = { commit() },
+                        onVerticalDrag = { change, dragAmount ->
+                            change.consume()
+                            accumulated += dragAmount
+                            lastPercent = (startPercent + accumulated / freePx * 100f).coerceIn(0f, 100f)
+                            dragPosition = lastPercent
+                        }
+                    )
+                }
+            } else {
+                Modifier
+            }
+            val padScrollState = rememberScrollState()
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -275,7 +332,8 @@ fun DialPadScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(padScrollState, enabled = !canDrag)
+                        .then(dragModifier)
                 ) {
                     Spacer(Modifier.height(4.dp + extraTop))
                     Column(
@@ -605,6 +663,12 @@ fun DialPadScreen(
                         }
                     }
                 }
+                if (dragging) {
+                    SurfaceBadge(
+                        text = "Position ${dragPosition.roundToInt()}%",
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                }
             }
 
             // ---- Bottom actions: customize · call pill · contacts / add -----
@@ -708,7 +772,7 @@ fun DialPadScreen(
 }
 
 @Composable
-private fun BlinkingCursor(color: Color) {
+internal fun BlinkingCursor(color: Color, height: Dp = 28.dp) {
     val transition = rememberInfiniteTransition(label = "cursor")
     val alpha by transition.animateFloat(
         initialValue = 1f,
@@ -719,13 +783,13 @@ private fun BlinkingCursor(color: Color) {
     Box(
         modifier = Modifier
             .width(2.dp)
-            .height(28.dp)
+            .height(height)
             .background(color.copy(alpha = alpha))
     )
 }
 
 @Composable
-private fun RoundIconSurface(
+internal fun RoundIconSurface(
     icon: Int,
     desc: String,
     bg: Color,

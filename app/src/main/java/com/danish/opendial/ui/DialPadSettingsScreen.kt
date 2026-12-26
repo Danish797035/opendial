@@ -25,7 +25,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,6 +39,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -46,10 +50,12 @@ import com.danish.opendial.DialerViewModel
 import com.danish.opendial.R
 import com.danish.opendial.ui.components.SwitchRow
 import com.danish.opendial.ui.components.TopBar
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private val ShapeIds = listOf("circle", "rounded", "square")
 private val KeyStyleIds = listOf("elevated", "tonal", "outline", "glass")
+private val FontIds = listOf("inter", "regular", "bold", "mono", "serif", "sans", "pixel")
 
 private fun keyStyleLabel(id: String): String = when (id) {
     "tonal" -> "Tonal"
@@ -58,8 +64,18 @@ private fun keyStyleLabel(id: String): String = when (id) {
     else -> "Elevated"
 }
 
+/**
+ * Dial pad settings: every dial pad control lives on this one page, grouped into
+ * Look, Background, Size, Spacing, Padding, Position, Key shape/style, Font,
+ * Keys & feedback and Reset. [focusSection] deep-links from Settings search and
+ * scrolls to the matching group.
+ */
 @Composable
-fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
+fun DialPadSettingsScreen(
+    vm: DialerViewModel,
+    onBack: () -> Unit,
+    focusSection: String? = null
+) {
     val settings = vm.custom.settings
     val accent = MaterialTheme.colorScheme.primary
     val systemDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -67,6 +83,7 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
     val dark = palette.dark
     val previewDigit = palette.digit
     val previewLetter = palette.letter
+    val isDock = settings.dialPadLook == "dock"
 
     // Local slider values update the live preview immediately; settings save on release.
     var keySize by remember(settings.dialPadKeySize) { mutableStateOf(settings.dialPadKeySize.toFloat()) }
@@ -84,97 +101,134 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
     val previewVisual = dialPadKeyVisual(settings.dialPadKeyStyle, dark)
     val (previewDigitFont, previewDigitWeight) = dialPadDigitFont(settings.dialPadFont)
 
+    // Deep-link scrolling: remember each group's offset inside the scroll column,
+    // scroll to the requested group and briefly highlight it.
+    val scrollState = rememberScrollState()
+    val sectionOffsets = remember { mutableStateMapOf<String, Float>() }
+    var highlighted by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(focusSection) {
+        val key = focusSection ?: return@LaunchedEffect
+        highlighted = key
+        delay(140)
+        val target = sectionOffsets[key]
+        if (target != null) {
+            scrollState.animateScrollTo((target - 16f).toInt().coerceAtLeast(0))
+        }
+        delay(1800)
+        highlighted = null
+    }
+
+    fun sectionModifier(key: String): Modifier = Modifier
+        .fillMaxWidth()
+        .onGloballyPositioned { sectionOffsets[key] = it.positionInParent().y }
+        .then(
+            if (highlighted == key) {
+                Modifier.background(accent.copy(alpha = 0.07f), RoundedCornerShape(20.dp))
+            } else {
+                Modifier
+            }
+        )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        TopBar(title = "Dial pad customization", onBack = onBack)
+        TopBar(title = "Dial pad", onBack = onBack)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(bottom = 28.dp)
         ) {
             // ---- Live preview ------------------------------------------------
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Brush.verticalGradient(listOf(palette.top, palette.bottom)))
-                    .border(1.dp, palette.cardBorder, RoundedCornerShape(24.dp))
-            ) {
-                Column(
+            if (isDock) {
+                DialPadDockPreview(
+                    settings = settings,
+                    systemDark = systemDark,
+                    accent = accent,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+            } else {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 14.dp, bottom = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Brush.verticalGradient(listOf(palette.top, palette.bottom)))
+                        .border(1.dp, palette.cardBorder, RoundedCornerShape(24.dp))
                 ) {
-                    Text(
-                        "Live preview",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.subtle
-                    )
-                    Spacer(Modifier.height((verticalPos / 100f * 26f).dp))
-                    if (settings.dialPadShowNumberCard) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "123",
-                            fontSize = 30.sp,
-                            lineHeight = 34.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = previewDigitFont,
-                            color = previewDigit
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(start = sidePad.dp, end = sidePad.dp, top = topPad.dp, bottom = bottomPad.dp),
-                        verticalArrangement = Arrangement.spacedBy(rowGap.dp, Alignment.CenterVertically),
+                            .padding(top = 14.dp, bottom = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        val rows = listOf(
-                            listOf(Triple("1", "", "voicemail"), Triple("2", "ABC", ""), Triple("3", "DEF", "")),
-                            listOf(Triple("4", "GHI", ""), Triple("5", "JKL", ""), Triple("6", "MNO", ""))
+                        Text(
+                            "Live preview",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.subtle
                         )
-                        rows.forEach { rowKeys ->
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(columnGap.dp, Alignment.CenterHorizontally),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                rowKeys.forEach { (digit, letters, badge) ->
-                                    Box(
-                                        modifier = Modifier.shadow(
-                                            elevation = previewVisual.shadowElevation,
-                                            shape = previewShape,
-                                            clip = false
-                                        )
-                                    ) {
-                                        DialpadKey(
-                                            digit = digit,
-                                            letters = letters,
-                                            badge = badge,
-                                            digitColor = previewDigit,
-                                            letterColor = previewLetter,
-                                            accentColor = accent,
-                                            keyColor = previewVisual.keyColor,
-                                            size = keySize.dp,
-                                            digitSize = digitSize.roundToInt(),
-                                            shape = previewShape,
-                                            showLetters = settings.dialPadShowLetters,
-                                            haptic = false,
-                                            letterSize = letterSize.roundToInt(),
-                                            borderColor = previewVisual.borderColor,
-                                            digitFontFamily = previewDigitFont,
-                                            digitFontWeight = previewDigitWeight,
-                                            onClick = {},
-                                            onLongClick = {}
-                                        )
+                        Spacer(Modifier.height((verticalPos / 100f * 26f).dp))
+                        if (settings.dialPadShowNumberCard) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "123",
+                                fontSize = 30.sp,
+                                lineHeight = 34.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = previewDigitFont,
+                                color = previewDigit
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(start = sidePad.dp, end = sidePad.dp, top = topPad.dp, bottom = bottomPad.dp),
+                            verticalArrangement = Arrangement.spacedBy(rowGap.dp, Alignment.CenterVertically),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            val rows = listOf(
+                                listOf(Triple("1", "", "voicemail"), Triple("2", "ABC", ""), Triple("3", "DEF", "")),
+                                listOf(Triple("4", "GHI", ""), Triple("5", "JKL", ""), Triple("6", "MNO", ""))
+                            )
+                            rows.forEach { rowKeys ->
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(columnGap.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    rowKeys.forEach { (digit, letters, badge) ->
+                                        Box(
+                                            modifier = Modifier.shadow(
+                                                elevation = previewVisual.shadowElevation,
+                                                shape = previewShape,
+                                                clip = false
+                                            )
+                                        ) {
+                                            DialpadKey(
+                                                digit = digit,
+                                                letters = letters,
+                                                badge = badge,
+                                                digitColor = previewDigit,
+                                                letterColor = previewLetter,
+                                                accentColor = accent,
+                                                keyColor = previewVisual.keyColor,
+                                                size = keySize.dp,
+                                                digitSize = digitSize.roundToInt(),
+                                                shape = previewShape,
+                                                showLetters = settings.dialPadShowLetters,
+                                                haptic = false,
+                                                letterSize = letterSize.roundToInt(),
+                                                borderColor = previewVisual.borderColor,
+                                                digitFontFamily = previewDigitFont,
+                                                digitFontWeight = previewDigitWeight,
+                                                onClick = {},
+                                                onLongClick = {}
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -183,188 +237,491 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                 }
             }
 
-            // ---- Background --------------------------------------------------
-            SectionTitle("Background")
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                DialPadBgPresets.forEach { preset ->
-                    val selected = settings.dialPadBackground == preset.id
-                    val swatch = dialPadPalette(preset.id, systemDark, accent)
-                    Column(
-                        modifier = Modifier
-                            .width(74.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                                else MaterialTheme.colorScheme.surfaceContainerLow
-                            )
-                            .border(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outlineVariant,
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            .clickable {
-                                vm.updateSettings { it.copy(dialPadBackground = preset.id) }
-                            }
-                            .padding(vertical = 9.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Brush.verticalGradient(listOf(swatch.top, swatch.bottom)))
-                                .border(1.dp, swatch.cardBorder, RoundedCornerShape(12.dp))
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            preset.label,
-                            fontSize = 11.5.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-
-            // ---- Keys --------------------------------------------------------
-            SectionCard(title = "Keys") {
-                SliderSetting(
-                    title = "Key size",
-                    valueText = "${keySize.roundToInt()} dp",
-                    value = keySize,
-                    range = 44f..92f,
-                    steps = 23,
-                    onValueChange = { keySize = it },
-                    onFinished = { vm.updateSettings { it.copy(dialPadKeySize = keySize.roundToInt()) } }
-                )
-                SliderSetting(
-                    title = "Digit size",
-                    valueText = "${digitSize.roundToInt()} sp",
-                    value = digitSize,
-                    range = 16f..40f,
-                    steps = 23,
-                    onValueChange = { digitSize = it },
-                    onFinished = { vm.updateSettings { it.copy(dialPadDigitSize = digitSize.roundToInt()) } }
-                )
-                SliderSetting(
-                    title = "Letters size",
-                    valueText = "${letterSize.roundToInt()} sp",
-                    value = letterSize,
-                    range = 8f..18f,
-                    steps = 9,
-                    onValueChange = { letterSize = it },
-                    onFinished = { vm.updateSettings { it.copy(dialPadLetterSize = letterSize.roundToInt()) } }
-                )
-                SliderSetting(
-                    title = "Corner roundness",
-                    valueText = "${corner.roundToInt()}%",
-                    value = corner,
-                    range = 8f..50f,
-                    steps = 20,
-                    onValueChange = { corner = it },
-                    onFinished = { vm.updateSettings { it.copy(dialPadCorner = corner.roundToInt()) } }
-                )
-            }
-
-            // ---- Spacing -----------------------------------------------------
-            SectionCard(title = "Spacing between keys") {
-                SliderSetting(
-                    title = "Row spacing",
-                    valueText = "${rowGap.roundToInt()} dp",
-                    value = rowGap,
-                    range = 2f..24f,
-                    steps = 21,
-                    onValueChange = { rowGap = it },
-                    onFinished = { vm.updateSettings { it.copy(dialPadGap = rowGap.roundToInt()) } }
-                )
-                SliderSetting(
-                    title = "Column spacing",
-                    valueText = "${columnGap.roundToInt()} dp",
-                    value = columnGap,
-                    range = 2f..24f,
-                    steps = 21,
-                    onValueChange = { columnGap = it },
-                    onFinished = { vm.updateSettings { it.copy(dialPadColumnGap = columnGap.roundToInt()) } }
-                )
-            }
-
-            // ---- Edges -------------------------------------------------------
-            SectionCard(title = "Padding around the keypad") {
-                SliderSetting(
-                    title = "Left / right padding",
-                    valueText = "${sidePad.roundToInt()} dp",
-                    value = sidePad,
-                    range = 0f..40f,
-                    steps = 19,
-                    onValueChange = { sidePad = it },
-                    onFinished = { vm.updateSettings { it.copy(dialPadSidePadding = sidePad.roundToInt()) } }
-                )
-                SliderSetting(
-                    title = "Top padding",
-                    valueText = "${topPad.roundToInt()} dp",
-                    value = topPad,
-                    range = 0f..40f,
-                    steps = 19,
-                    onValueChange = { topPad = it },
-                    onFinished = { vm.updateSettings { it.copy(dialPadTopPadding = topPad.roundToInt()) } }
-                )
-                SliderSetting(
-                    title = "Bottom padding",
-                    valueText = "${bottomPad.roundToInt()} dp",
-                    value = bottomPad,
-                    range = 0f..40f,
-                    steps = 19,
-                    onValueChange = { bottomPad = it },
-                    onFinished = { vm.updateSettings { it.copy(dialPadBottomPadding = bottomPad.roundToInt()) } }
-                )
-            }
-
-            // ---- Position (top -> bottom) ------------------------------------
-            SectionCard(title = "Position on screen") {
+            // ---- Look --------------------------------------------------------
+            Column(sectionModifier("look")) {
+                SectionTitle("Look")
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    DialPadVerticalPresets.forEach { (label, value) ->
-                        val selected = settings.dialPadVerticalPosition == value
-                        Box(
+                    DialPadLooks.forEach { id ->
+                        val selected = settings.dialPadLook == id
+                        val dock = id == "dock"
+                        Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(18.dp))
                                 .background(
-                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
-                                    else MaterialTheme.colorScheme.surface
+                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                                    else MaterialTheme.colorScheme.surfaceContainerLow
                                 )
                                 .border(
                                     width = if (selected) 2.dp else 1.dp,
                                     color = if (selected) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.outlineVariant,
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = RoundedCornerShape(18.dp)
                                 )
                                 .clickable {
-                                    verticalPos = value.toFloat()
-                                    vm.updateSettings { it.copy(dialPadVerticalPosition = value) }
+                                    vm.updateSettings { it.copy(dialPadLook = id) }
+                                }
+                                .padding(vertical = 12.dp, horizontal = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            // Tiny schematic of each look.
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(58.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (dock) Color(0xFF0B0C0E)
+                                        else MaterialTheme.colorScheme.surfaceContainerHighest
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (dock) {
+                                    Column(
+                                        modifier = Modifier
+                                            .padding(top = 8.dp)
+                                            .width(74.dp)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(Color(0xFF1C1C1E))
+                                            .padding(vertical = 5.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(18.dp)
+                                                .height(2.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(Color.White.copy(alpha = 0.55f))
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        repeat(2) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                repeat(3) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(4.dp)
+                                                            .clip(RoundedCornerShape(50))
+                                                            .background(Color.White.copy(alpha = 0.85f))
+                                                    )
+                                                }
+                                            }
+                                            Spacer(Modifier.height(3.dp))
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .size(16.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(Color(0xFF22B24C))
+                                    )
+                                } else {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        repeat(2) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                repeat(3) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(11.dp)
+                                                            .clip(RoundedCornerShape(50))
+                                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.75f))
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                dialPadLookLabel(id),
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                if (dock) "Rounded dock panel with green call button"
+                                else "Full grid with custom keys and style",
+                                fontSize = 10.5.sp,
+                                lineHeight = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ---- Background --------------------------------------------------
+            Column(sectionModifier("background")) {
+                SectionTitle("Background")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    DialPadBgPresets.forEach { preset ->
+                        val selected = settings.dialPadBackground == preset.id
+                        val swatch = dialPadPalette(preset.id, systemDark, accent)
+                        val dockSwatch = dockPalette(preset.id, systemDark, accent)
+                        Column(
+                            modifier = Modifier
+                                .width(74.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                                    else MaterialTheme.colorScheme.surfaceContainerLow
+                                )
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                .clickable {
+                                    vm.updateSettings { it.copy(dialPadBackground = preset.id) }
                                 }
                                 .padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (isDock) Brush.verticalGradient(listOf(dockSwatch.pageTop, dockSwatch.pageBottom))
+                                        else Brush.verticalGradient(listOf(swatch.top, swatch.bottom))
+                                    )
+                                    .border(1.dp, swatch.cardBorder, RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isDock) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 24.dp, height = 18.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(dockSwatch.panel)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
                             Text(
-                                label,
-                                fontSize = 12.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                preset.label,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ---- Size --------------------------------------------------------
+            Column(sectionModifier("size")) {
+                SectionCard(title = "Size") {
+                    SliderSetting(
+                        title = "Key size",
+                        valueText = "${keySize.roundToInt()} dp",
+                        value = keySize,
+                        range = 44f..92f,
+                        steps = 23,
+                        onValueChange = { keySize = it },
+                        onFinished = { vm.updateSettings { it.copy(dialPadKeySize = keySize.roundToInt()) } }
+                    )
+                    SliderSetting(
+                        title = "Digit size",
+                        valueText = "${digitSize.roundToInt()} sp",
+                        value = digitSize,
+                        range = 16f..40f,
+                        steps = 23,
+                        onValueChange = { digitSize = it },
+                        onFinished = { vm.updateSettings { it.copy(dialPadDigitSize = digitSize.roundToInt()) } }
+                    )
+                    SliderSetting(
+                        title = "Letters size",
+                        valueText = "${letterSize.roundToInt()} sp",
+                        value = letterSize,
+                        range = 8f..18f,
+                        steps = 9,
+                        onValueChange = { letterSize = it },
+                        onFinished = { vm.updateSettings { it.copy(dialPadLetterSize = letterSize.roundToInt()) } }
+                    )
+                }
+            }
+
+            // ---- Spacing -----------------------------------------------------
+            Column(sectionModifier("spacing")) {
+                SectionCard(title = "Spacing between keys") {
+                    SliderSetting(
+                        title = "Row spacing",
+                        valueText = "${rowGap.roundToInt()} dp",
+                        value = rowGap,
+                        range = 2f..24f,
+                        steps = 21,
+                        onValueChange = { rowGap = it },
+                        onFinished = { vm.updateSettings { it.copy(dialPadGap = rowGap.roundToInt()) } }
+                    )
+                    SliderSetting(
+                        title = "Column spacing",
+                        valueText = "${columnGap.roundToInt()} dp",
+                        value = columnGap,
+                        range = 2f..24f,
+                        steps = 21,
+                        onValueChange = { columnGap = it },
+                        onFinished = { vm.updateSettings { it.copy(dialPadColumnGap = columnGap.roundToInt()) } }
+                    )
+                }
+            }
+
+            // ---- Padding -----------------------------------------------------
+            Column(sectionModifier("padding")) {
+                SectionCard(title = "Padding around the keypad") {
+                    SliderSetting(
+                        title = "Left / right padding",
+                        valueText = "${sidePad.roundToInt()} dp",
+                        value = sidePad,
+                        range = 0f..40f,
+                        steps = 19,
+                        onValueChange = { sidePad = it },
+                        onFinished = { vm.updateSettings { it.copy(dialPadSidePadding = sidePad.roundToInt()) } }
+                    )
+                    SliderSetting(
+                        title = "Top padding",
+                        valueText = "${topPad.roundToInt()} dp",
+                        value = topPad,
+                        range = 0f..40f,
+                        steps = 19,
+                        onValueChange = { topPad = it },
+                        onFinished = { vm.updateSettings { it.copy(dialPadTopPadding = topPad.roundToInt()) } }
+                    )
+                    SliderSetting(
+                        title = "Bottom padding",
+                        valueText = "${bottomPad.roundToInt()} dp",
+                        value = bottomPad,
+                        range = 0f..40f,
+                        steps = 19,
+                        onValueChange = { bottomPad = it },
+                        onFinished = { vm.updateSettings { it.copy(dialPadBottomPadding = bottomPad.roundToInt()) } }
+                    )
+                }
+            }
+
+            // ---- Position (top -> bottom) ------------------------------------
+            Column(sectionModifier("position")) {
+                SectionCard(title = "Position on screen") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        DialPadVerticalPresets.forEach { (label, value) ->
+                            val selected = settings.dialPadVerticalPosition == value
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                                        else MaterialTheme.colorScheme.surface
+                                    )
+                                    .border(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .clickable {
+                                        verticalPos = value.toFloat()
+                                        vm.updateSettings { it.copy(dialPadVerticalPosition = value) }
+                                    }
+                                    .padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    label,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    SliderSetting(
+                        title = "Vertical position (top → bottom)",
+                        valueText = "${verticalPos.roundToInt()}%",
+                        value = verticalPos,
+                        range = 0f..100f,
+                        steps = 19,
+                        onValueChange = { verticalPos = it },
+                        onFinished = { vm.updateSettings { it.copy(dialPadVerticalPosition = verticalPos.roundToInt()) } }
+                    )
+                    Text(
+                        "Tip: you can also drag the dial pad up or down directly on the Dial pad screen — the position is saved automatically when you let go. 0% keeps the pad at the top, 100% moves it to the bottom; if the pad is taller than the screen it simply scrolls.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
+                    )
+                }
+            }
+
+            // ---- Key shape (Classic look) ------------------------------------
+            Column(sectionModifier("shape")) {
+                SectionTitle("Key shape · Classic look")
+                Text(
+                    "Used by the Classic look. Switch Look to Classic to see it on the dial pad.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ShapeIds.forEach { id ->
+                        val selected = settings.dialPadShape == id
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                                    else MaterialTheme.colorScheme.surfaceContainerLow
+                                )
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(18.dp)
+                                )
+                                .clickable {
+                                    vm.updateSettings { it.copy(dialPadShape = id) }
+                                }
+                                .padding(vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(dialPadShapeFor(id, 40f, corner.roundToInt()))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surfaceContainerHighest
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "5",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                dialPadShapeLabel(id),
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                SectionCard(title = "Corner roundness") {
+                    SliderSetting(
+                        title = "Corner roundness",
+                        valueText = "${corner.roundToInt()}%",
+                        value = corner,
+                        range = 8f..50f,
+                        steps = 20,
+                        onValueChange = { corner = it },
+                        onFinished = { vm.updateSettings { it.copy(dialPadCorner = corner.roundToInt()) } }
+                    )
+                }
+            }
+
+            // ---- Key style (Classic look) ------------------------------------
+            Column(sectionModifier("style")) {
+                SectionTitle("Key style · Classic look")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    KeyStyleIds.forEach { id ->
+                        val selected = settings.dialPadKeyStyle == id
+                        val visual = dialPadKeyVisual(id, dark)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                                    else MaterialTheme.colorScheme.surfaceContainerLow
+                                )
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                .clickable {
+                                    vm.updateSettings { it.copy(dialPadKeyStyle = id) }
+                                }
+                                .padding(vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .shadow(visual.shadowElevation, RoundedCornerShape(11.dp), clip = false)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(visual.keyColor)
+                                    .then(
+                                        if (visual.borderColor != null)
+                                            Modifier.border(1.dp, visual.borderColor, RoundedCornerShape(11.dp))
+                                        else Modifier
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "5",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = previewDigit
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                keyStyleLabel(id),
+                                fontSize = 11.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (selected) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurface,
                                 textAlign = TextAlign.Center,
@@ -373,320 +730,181 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
-                SliderSetting(
-                    title = "Vertical position (top → bottom)",
-                    valueText = "${verticalPos.roundToInt()}%",
-                    value = verticalPos,
-                    range = 0f..100f,
-                    steps = 19,
-                    onValueChange = { verticalPos = it },
-                    onFinished = { vm.updateSettings { it.copy(dialPadVerticalPosition = verticalPos.roundToInt()) } }
-                )
-                Text(
-                    "0% keeps the pad at the top, 100% moves it to the bottom just above the action bar; intermediate values share the free space evenly. If the pad is taller than the screen it simply scrolls.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
-                )
             }
-
-            // ---- Key shape ---------------------------------------------------
-            SectionTitle("Key shape")
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ShapeIds.forEach { id ->
-                    val selected = settings.dialPadShape == id
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                                else MaterialTheme.colorScheme.surfaceContainerLow
-                            )
-                            .border(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outlineVariant,
-                                shape = RoundedCornerShape(18.dp)
-                            )
-                            .clickable {
-                                vm.updateSettings { it.copy(dialPadShape = id) }
-                            }
-                            .padding(vertical = 12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(dialPadShapeFor(id, 40f, corner.roundToInt()))
-                                .background(
-                                    if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.surfaceContainerHighest
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                "5",
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary
-                                else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            dialPadShapeLabel(id),
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
-
-            // ---- Key style ---------------------------------------------------
-            Spacer(Modifier.height(14.dp))
-            SectionTitle("Key style")
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                KeyStyleIds.forEach { id ->
-                    val selected = settings.dialPadKeyStyle == id
-                    val visual = dialPadKeyVisual(id, dark)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                                else MaterialTheme.colorScheme.surfaceContainerLow
-                            )
-                            .border(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outlineVariant,
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            .clickable {
-                                vm.updateSettings { it.copy(dialPadKeyStyle = id) }
-                            }
-                            .padding(vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .shadow(visual.shadowElevation, RoundedCornerShape(11.dp), clip = false)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(visual.keyColor)
-                                .then(
-                                    if (visual.borderColor != null)
-                                        Modifier.border(1.dp, visual.borderColor, RoundedCornerShape(11.dp))
-                                    else Modifier
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                "5",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = previewDigit
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            keyStyleLabel(id),
-                            fontSize = 11.5.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
 
             // ---- Digit font ---------------------------------------------------
-            SectionTitle("Digit font")
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val fontOptions = listOf(
-                    "inter" to "Default", "regular" to "Regular", "bold" to "Bold",
-                    "mono" to "Mono", "serif" to "Serif", "sans" to "Sans"
-                )
-                fontOptions.chunked(3).forEach { rowOptions ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rowOptions.forEach { (id, label) ->
-                            val selected = settings.dialPadFont == id
-                            val (family, weight) = dialPadDigitFont(id)
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-                                        else MaterialTheme.colorScheme.surfaceContainerLow
-                                    )
-                                    .border(
-                                        width = if (selected) 2.dp else 1.dp,
+            Column(sectionModifier("font")) {
+                SectionTitle("Digit font")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FontIds.chunked(3).forEach { rowOptions ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowOptions.forEach { id ->
+                                val selected = settings.dialPadFont == id
+                                val (family, weight) = dialPadDigitFont(id)
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                                            else MaterialTheme.colorScheme.surfaceContainerLow
+                                        )
+                                        .border(
+                                            width = if (selected) 2.dp else 1.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.outlineVariant,
+                                            shape = RoundedCornerShape(14.dp)
+                                        )
+                                        .clickable {
+                                            vm.updateSettings { it.copy(dialPadFont = id) }
+                                        }
+                                        .padding(vertical = 9.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "123",
+                                        fontSize = 15.sp,
+                                        fontFamily = family,
+                                        fontWeight = weight,
                                         color = if (selected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.outlineVariant,
-                                        shape = RoundedCornerShape(14.dp)
+                                        else MaterialTheme.colorScheme.onSurface
                                     )
-                                    .clickable {
-                                        vm.updateSettings { it.copy(dialPadFont = id) }
-                                    }
-                                    .padding(vertical = 9.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "123",
-                                    fontSize = 15.sp,
-                                    fontFamily = family,
-                                    fontWeight = weight,
-                                    color = if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    label,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (selected) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1
-                                )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        dialPadFontLabel(id),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            repeat(3 - rowOptions.size) {
+                                Spacer(Modifier.weight(1f))
                             }
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
-
             // ---- Switches ----------------------------------------------------
-            SwitchRow(
-                title = "Show letters (ABC)",
-                subtitle = "Show the letter groups under each dial pad digit",
-                iconRes = R.drawable.language_fill,
-                checked = settings.dialPadShowLetters,
-                onCheckedChange = { value ->
-                    vm.updateSettings { it.copy(dialPadShowLetters = value) }
-                }
-            )
-            SwitchRow(
-                title = "Key press vibration",
-                subtitle = "Vibrate lightly every time a key is pressed",
-                iconRes = R.drawable.vibration_fill,
-                checked = settings.dialPadHaptic,
-                onCheckedChange = { value ->
-                    vm.updateSettings { it.copy(dialPadHaptic = value) }
-                }
-            )
-            SwitchRow(
-                title = "Dial pad tone",
-                subtitle = "Play a DTMF tone when you tap dial pad keys",
-                iconRes = R.drawable.dialpad_fill_pref,
-                checked = vm.uiPrefs.dialPadTone,
-                onCheckedChange = { value ->
-                    vm.updateUiPrefs { it.copy(dialPadTone = value) }
-                }
-            )
-            SwitchRow(
-                title = "Operator/SIM name",
-                subtitle = "Show operator and SIM name under the dial pad",
-                iconRes = R.drawable.info_fill,
-                checked = vm.uiPrefs.showOperator,
-                onCheckedChange = { value ->
-                    vm.updateUiPrefs { it.copy(showOperator = value) }
-                }
-            )
-
-            SwitchRow(
-                title = "Show number card",
-                subtitle = "Show the white number card with copy and backspace above the keys",
-                iconRes = R.drawable.ic_style,
-                checked = settings.dialPadShowNumberCard,
-                onCheckedChange = { value ->
-                    vm.updateSettings { it.copy(dialPadShowNumberCard = value) }
-                }
-            )
-            SwitchRow(
-                title = "Show suggestion row",
-                subtitle = "Show contact suggestion, add-to-contacts or offline note under the number card",
-                iconRes = R.drawable.ic_shield,
-                checked = settings.dialPadShowSuggestion,
-                onCheckedChange = { value ->
-                    vm.updateSettings { it.copy(dialPadShowSuggestion = value) }
-                }
-            )
-
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.padding(horizontal = 16.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        vm.updateSettings {
-                            it.copy(
-                                dialPadKeySize = 68,
-                                dialPadDigitSize = 24,
-                                dialPadLetterSize = 10,
-                                dialPadGap = 8,
-                                dialPadColumnGap = 8,
-                                dialPadSidePadding = 20,
-                                dialPadTopPadding = 8,
-                                dialPadBottomPadding = 8,
-                                dialPadCorner = 30,
-                                dialPadShape = "rounded",
-                                dialPadKeyStyle = "elevated",
-                                dialPadBackground = "auto",
-                                dialPadFont = "inter",
-                                dialPadShowLetters = true,
-                                dialPadHaptic = true,
-                                dialPadShowNumberCard = true,
-                                dialPadShowSuggestion = true,
-                                dialPadVerticalPosition = 0
-                            )
-                        }
-                        vm.updateUiPrefs { it.copy(dialPadTone = true, showOperator = false) }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        painterResource(R.drawable.autorenew_fill),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Reset dial pad to defaults")
-                }
+            Column(sectionModifier("feedback")) {
+                SectionTitle("Keys & feedback")
+                SwitchRow(
+                    title = "Show letters (ABC)",
+                    subtitle = "Show the letter groups under each dial pad digit",
+                    iconRes = R.drawable.language_fill,
+                    checked = settings.dialPadShowLetters,
+                    onCheckedChange = { value ->
+                        vm.updateSettings { it.copy(dialPadShowLetters = value) }
+                    }
+                )
+                SwitchRow(
+                    title = "Key press vibration",
+                    subtitle = "Vibrate lightly every time a key is pressed",
+                    iconRes = R.drawable.vibration_fill,
+                    checked = settings.dialPadHaptic,
+                    onCheckedChange = { value ->
+                        vm.updateSettings { it.copy(dialPadHaptic = value) }
+                    }
+                )
+                SwitchRow(
+                    title = "Dial pad tone",
+                    subtitle = "Play a DTMF tone when you tap dial pad keys",
+                    iconRes = R.drawable.dialpad_fill_pref,
+                    checked = vm.uiPrefs.dialPadTone,
+                    onCheckedChange = { value ->
+                        vm.updateUiPrefs { it.copy(dialPadTone = value) }
+                    }
+                )
+                SwitchRow(
+                    title = "Operator/SIM name",
+                    subtitle = "Show operator and SIM name on the dial pad",
+                    iconRes = R.drawable.info_fill,
+                    checked = vm.uiPrefs.showOperator,
+                    onCheckedChange = { value ->
+                        vm.updateUiPrefs { it.copy(showOperator = value) }
+                    }
+                )
+                SwitchRow(
+                    title = "Show number row",
+                    subtitle = "Show the number, copy and backspace row above the keys",
+                    iconRes = R.drawable.ic_style,
+                    checked = settings.dialPadShowNumberCard,
+                    onCheckedChange = { value ->
+                        vm.updateSettings { it.copy(dialPadShowNumberCard = value) }
+                    }
+                )
+                SwitchRow(
+                    title = "Show suggestion row",
+                    subtitle = "Show contact suggestion, add-to-contacts or offline note under the number row",
+                    iconRes = R.drawable.ic_shield,
+                    checked = settings.dialPadShowSuggestion,
+                    onCheckedChange = { value ->
+                        vm.updateSettings { it.copy(dialPadShowSuggestion = value) }
+                    }
+                )
             }
-            Text(
-                "Background preset, key size, digit & letter size, corner roundness, row/column spacing, padding on all four sides, vertical position (top to bottom) and key style apply to the Dial Pad immediately and are saved in backups. Keys shrink automatically only if a very large size would not fit the screen width.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-            )
+
+            // ---- Reset -------------------------------------------------------
+            Column(sectionModifier("reset")) {
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.padding(horizontal = 16.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            vm.updateSettings {
+                                it.copy(
+                                    dialPadLook = "dock",
+                                    dialPadKeySize = 68,
+                                    dialPadDigitSize = 24,
+                                    dialPadLetterSize = 10,
+                                    dialPadGap = 8,
+                                    dialPadColumnGap = 8,
+                                    dialPadSidePadding = 20,
+                                    dialPadTopPadding = 8,
+                                    dialPadBottomPadding = 8,
+                                    dialPadCorner = 30,
+                                    dialPadShape = "rounded",
+                                    dialPadKeyStyle = "elevated",
+                                    dialPadBackground = "auto",
+                                    dialPadFont = "pixel",
+                                    dialPadShowLetters = false,
+                                    dialPadHaptic = true,
+                                    dialPadShowNumberCard = true,
+                                    dialPadShowSuggestion = false,
+                                    dialPadVerticalPosition = 100
+                                )
+                            }
+                            vm.updateUiPrefs { it.copy(dialPadTone = true, showOperator = false) }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.autorenew_fill),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Reset dial pad to defaults")
+                    }
+                }
+                Text(
+                    "Look, background preset, key size, digit & letter size, corner roundness, row/column spacing, padding on all four sides, vertical position (top to bottom), key shape/style, digit font and the feedback switches apply to the Dial pad immediately and are saved in backups. Keys shrink automatically only if a very large size would not fit the screen width.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                )
+            }
         }
     }
 }

@@ -20,6 +20,14 @@ components, used under their own licenses:
   (https://github.com/rsms/inter).
 - **License:** SIL Open Font License, Version 1.1 — see `licenses/OFL-1.1.txt`.
 
+## Silkscreen (font)
+
+- **File:** `app/src/main/res/font/silkscreen.ttf`.
+- **Copyright:** Copyright 2001 The Silkscreen Project Authors
+  (https://github.com/google/fonts/tree/main/ofl/silkscreen).
+- **Source:** https://fonts.google.com/specimen/Silkscreen (Google Fonts).
+- **License:** SIL Open Font License, Version 1.1 — see `licenses/OFL-1.1.txt`.
+
 ## AndroidX and other libraries
 
 Kotlin, AndroidX, Jetpack Compose, Material Components and other Gradle

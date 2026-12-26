@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -33,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,14 +44,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +70,7 @@ import com.danish.opendial.ui.components.SettingRow
 import com.danish.opendial.ui.components.SwitchRow
 import com.danish.opendial.ui.components.TopBar
 import com.danish.opendial.util.AppIcons
+import com.danish.opendial.util.SettingsSearch
 import com.danish.opendial.util.PhoneUtils
 import com.danish.opendial.ui.theme.AccentPalettes
 import com.danish.opendial.ui.theme.LocalAccentColor
@@ -115,14 +123,66 @@ private fun SettingsPickerDialog(
     )
 }
 
-/** Root settings screen, laid out like the reference Material 3 preference list. */
+private data class SettingsEntry(
+    val title: String,
+    val subtitle: String?,
+    val section: String,
+    val keywords: String = "",
+    val searchOnly: Boolean = false,
+    val content: @Composable () -> Unit
+)
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun SettingsSearchField(query: String, onQueryChange: (String) -> Unit) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
+        placeholder = {
+            Text(
+                text = "Search settings",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        leadingIcon = {
+            Icon(
+                painter = painterResource(R.drawable.ic_search),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
+        },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = "Clear search",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(50),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() })
+    )
+}
+
 @Composable
 fun SettingsScreen(
     vm: DialerViewModel,
     onBack: () -> Unit,
     onOpenAppIcons: () -> Unit,
     onOpenAppearance: () -> Unit,
-    onOpenDialPadSettings: () -> Unit,
+    onOpenDialPadSettings: (String?) -> Unit,
     onOpenAnswerGesture: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenRecentlyDeleted: () -> Unit,
@@ -140,6 +200,7 @@ fun SettingsScreen(
     onRequestCallScreening: () -> Unit
 ) {
     val context = LocalContext.current
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var confirmReset by remember { mutableStateOf(false) }
     var themeDialog by remember { mutableStateOf(false) }
     var blurDialog by remember { mutableStateOf(false) }
@@ -160,26 +221,49 @@ fun SettingsScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
-    ) {
-        TopBar(title = "Settings", onBack = onBack)
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 32.dp)
-        ) {
-            // ---------------- Appearance ----------------
-            SettingsSection("Appearance")
+    val dp = vm.custom.settings
+    val blurLabel = when (dp.blurRadius) {
+        0 -> "Turned off"
+        in 1..4 -> "Low"
+        in 5..11 -> "Medium"
+        else -> "High"
+    }
+    val themeLabel = when (vm.themeMode) {
+        "dark" -> "Dark"
+        "light" -> "Light"
+        else -> "System default"
+    }
+    val dialPadSummary = "${dialPadLookLabel(dp.dialPadLook)} · ${dialPadFontLabel(dp.dialPadFont)} font · " +
+        "${dp.dialPadKeySize} dp keys · ${dp.dialPadVerticalPosition}% position"
+    val dialPadKeywords = "dialpad dial pad keypad keys numbers tones sound vibration haptic letters digit font " +
+        "size spacing padding background colour color shape style corner roundness dock classic classic look " +
+        "vertical position top bottom drag number card suggestion operator sim pixel"
+
+    // Every setting is one searchable entry; extra search-only rows deep-link into the
+    // Dial pad screen so individual dial pad controls are findable from Settings search.
+    val entries = mutableListOf<SettingsEntry>()
+
+    // ---------------- Appearance ----------------
+    entries.add(SettingsEntry(
+        title = "App icon",
+        subtitle = "Customize icon which appears on your home screen",
+        section = "Appearance",
+        keywords = "icon launcher logo home screen app",
+        content = {
             SettingRow(
                 title = "App icon",
                 subtitle = "Customize icon which appears on your home screen",
                 iconRes = R.drawable.category_fill,
                 onClick = onOpenAppIcons
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Color",
+        subtitle = "${accentLabel(vm.uiPrefs.accentColor)} · theme, black mode and accent colour",
+        section = "Appearance",
+        keywords = "colour color accent palette theme black mode dark light appearance",
+        content = {
             SettingRow(
                 title = "Color",
                 subtitle = "${accentLabel(vm.uiPrefs.accentColor)} · theme, black mode and accent colour",
@@ -187,6 +271,14 @@ fun SettingsScreen(
                 iconTint = MaterialTheme.colorScheme.primary,
                 onClick = onOpenAppearance
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Tabs",
+        subtitle = "Change visible tabs, order and default tab",
+        section = "Appearance",
+        keywords = "tabs bottom navigation notes favourites recents contacts order",
+        content = {
             SettingRow(
                 title = "Tabs",
                 subtitle = "Change visible tabs, order and default tab",
@@ -195,6 +287,14 @@ fun SettingsScreen(
                     infoDialog = "Tabs" to "OpenDial keeps the four home tabs fixed: Notes, Favourites, Recent and Contacts."
                 }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Contact avatar",
+        subtitle = "Contact photos come from your phone contacts",
+        section = "Appearance",
+        keywords = "contact avatar photo picture image",
+        content = {
             SettingRow(
                 title = "Contact avatar",
                 subtitle = "Contact photos come from your phone contacts",
@@ -203,97 +303,439 @@ fun SettingsScreen(
                     infoDialog = "Contact avatar" to "OpenDial reads contact photos from this phone. Sharing an avatar with other phones needs an online service, which OpenDial does not use."
                 }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Theme",
+        subtitle = themeLabel,
+        section = "Appearance",
+        keywords = "theme dark light system mode appearance",
+        content = {
             SettingRow(
                 title = "Theme",
-                subtitle = when (vm.themeMode) {
-                    "dark" -> "Dark"
-                    "light" -> "Light"
-                    else -> "System default"
-                },
+                subtitle = themeLabel,
                 iconRes = R.drawable.dark_mode_fill,
                 onClick = { themeDialog = true }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Call screen blur",
+        subtitle = blurLabel,
+        section = "Appearance",
+        keywords = "call screen blur background blurry appearance",
+        content = {
             SettingRow(
                 title = "Call screen blur",
-                subtitle = when (vm.custom.settings.blurRadius) {
-                    0 -> "Turned off"
-                    in 1..4 -> "Low"
-                    in 5..11 -> "Medium"
-                    else -> "High"
-                },
+                subtitle = blurLabel,
                 iconRes = R.drawable.blur_on_fill,
                 onClick = { blurDialog = true }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Black theme",
+        subtitle = "Use a pure black dark theme in dark mode",
+        section = "Appearance",
+        keywords = "black theme dark amoled pure black background",
+        content = {
             SwitchRow(
                 title = "Black theme",
                 subtitle = "Use a pure black dark theme in dark mode",
                 checked = vm.uiPrefs.blackTheme,
                 onCheckedChange = { value -> vm.updateUiPrefs { it.copy(blackTheme = value) } }
             )
+        }
+    ))
 
-            // ---------------- Dial Pad ----------------
-            SettingsSection("Dial Pad")
-            val dpSettings = vm.custom.settings
+    // ---------------- Dial pad (all controls live inside the Dial pad screen) ----------------
+    entries.add(SettingsEntry(
+        title = "Dial pad",
+        subtitle = dialPadSummary,
+        section = "Dial pad",
+        keywords = dialPadKeywords,
+        content = {
             SettingRow(
-                title = "Dial pad customization",
-                subtitle = "${dpSettings.dialPadKeySize} dp keys · ${dialPadShapeLabel(dpSettings.dialPadShape)} · " +
-                    "${dpSettings.dialPadGap}/${dpSettings.dialPadColumnGap} dp spacing · " +
-                    (if (dpSettings.dialPadShowLetters) "letters on" else "letters off"),
+                title = "Dial pad",
+                subtitle = dialPadSummary,
                 iconRes = R.drawable.dialpad_fill_pref,
-                onClick = onOpenDialPadSettings
+                showChevron = true,
+                onClick = { onOpenDialPadSettings(null) }
             )
-            SwitchRow(
-                title = "Dial pad tone",
-                subtitle = "Play a tone when you tap dial pad keys",
-                iconRes = R.drawable.dialpad_fill_pref,
-                checked = vm.uiPrefs.dialPadTone,
-                onCheckedChange = { value -> vm.updateUiPrefs { it.copy(dialPadTone = value) } }
-            )
-            SwitchRow(
-                title = "Operator/SIM Name",
-                subtitle = "Show operator and SIM name in dialer",
-                iconRes = R.drawable.info_fill,
-                checked = vm.uiPrefs.showOperator,
-                onCheckedChange = { value -> vm.updateUiPrefs { it.copy(showOperator = value) } }
-            )
+        }
+    ))
 
-            // ---------------- OpenDial Configuration ----------------
-            SettingsSection("OpenDial Configuration")
+    // Search-only deep links into Dial pad sections (visible while typing a query).
+    entries.add(SettingsEntry(
+        title = "Dial pad look",
+        subtitle = "Dock (reference panel) or Classic",
+        section = "Dial pad",
+        keywords = "dial pad look design format template style layout dock classic key shape key style corner roundness panel",
+        searchOnly = true,
+        content = {
+            SettingRow(
+                title = "Dial pad look",
+                subtitle = "Dock (reference panel) or Classic",
+                iconRes = R.drawable.dialpad_fill_pref,
+                onClick = { onOpenDialPadSettings("look") }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Dial pad background",
+        subtitle = "Default, White, Sky, Azure, Mint, Lavender, Warm, Accent, Midnight",
+        section = "Dial pad",
+        keywords = "dial pad background colour color theme gradient wallpaper preset dark light white midnight sky mint lavender warm accent",
+        searchOnly = true,
+        content = {
+            SettingRow(
+                title = "Dial pad background",
+                subtitle = "Default, White, Sky, Azure, Mint, Lavender, Warm, Accent, Midnight",
+                iconRes = R.drawable.palette_fill_w200,
+                onClick = { onOpenDialPadSettings("background") }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Dial pad key size",
+        subtitle = "${dp.dialPadKeySize} dp · Compact, Normal, Large, Extra large presets",
+        section = "Dial pad",
+        keywords = "dial pad key size keys big small compact normal large extra xl presets size",
+        searchOnly = true,
+        content = {
+            SettingRow(
+                title = "Dial pad key size",
+                subtitle = "${dp.dialPadKeySize} dp · Compact, Normal, Large, Extra large presets",
+                iconRes = R.drawable.dialpad_fill_pref,
+                onClick = { onOpenDialPadSettings("size") }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Dial pad digit size",
+        subtitle = "${dp.dialPadDigitSize} sp",
+        section = "Dial pad",
+        keywords = "dial pad digit size number text big small digits size",
+        searchOnly = true,
+        content = {
+            SettingRow(
+                title = "Dial pad digit size",
+                subtitle = "${dp.dialPadDigitSize} sp",
+                iconRes = R.drawable.dialpad_fill_pref,
+                onClick = { onOpenDialPadSettings("size") }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Dial pad letters size",
+        subtitle = "${dp.dialPadLetterSize} sp",
+        section = "Dial pad",
+        keywords = "dial pad letters size abc text under digits size",
+        searchOnly = true,
+        content = {
+            SettingRow(
+                title = "Dial pad letters size",
+                subtitle = "${dp.dialPadLetterSize} sp",
+                iconRes = R.drawable.language_fill,
+                onClick = { onOpenDialPadSettings("size") }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Dial pad spacing",
+        subtitle = "Row ${dp.dialPadGap} dp · column ${dp.dialPadColumnGap} dp",
+        section = "Dial pad",
+        keywords = "dial pad key spacing gap row column space between keys",
+        searchOnly = true,
+        content = {
+            SettingRow(
+                title = "Dial pad spacing",
+                subtitle = "Row ${dp.dialPadGap} dp · column ${dp.dialPadColumnGap} dp",
+                iconRes = R.drawable.dialpad_fill_pref,
+                onClick = { onOpenDialPadSettings("spacing") }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Dial pad padding",
+        subtitle = "Sides ${dp.dialPadSidePadding} dp · top ${dp.dialPadTopPadding} dp · bottom ${dp.dialPadBottomPadding} dp",
+        section = "Dial pad",
+        keywords = "dial pad padding margin left right top bottom edges keypad",
+        searchOnly = true,
+        content = {
+            SettingRow(
+                title = "Dial pad padding",
+                subtitle = "Sides ${dp.dialPadSidePadding} dp · top ${dp.dialPadTopPadding} dp · bottom ${dp.dialPadBottomPadding} dp",
+                iconRes = R.drawable.dialpad_fill_pref,
+                onClick = { onOpenDialPadSettings("padding") }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Dial pad vertical position",
+        subtitle = "${dp.dialPadVerticalPosition}% · Top to bottom · drag on the dial pad to move",
+        section = "Dial pad",
+        keywords = "dial pad vertical position move up down top upper center lower bottom drag place screen",
+        searchOnly = true,
+        content = {
+            SettingRow(
+                title = "Dial pad vertical position",
+                subtitle = "${dp.dialPadVerticalPosition}% · Top to bottom · drag on the dial pad to move",
+                iconRes = R.drawable.swipe_fill,
+                onClick = { onOpenDialPadSettings("position") }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Dial pad digit font",
+        subtitle = "${dialPadFontLabel(dp.dialPadFont)} · Default, Regular, Bold, Mono, Serif, Sans, Pixel",
+        section = "Dial pad",
+        keywords = "dial pad digit font typeface text numbers pixel retro mono serif sans bold regular",
+        searchOnly = true,
+        content = {
+            SettingRow(
+                title = "Dial pad digit font",
+                subtitle = "${dialPadFontLabel(dp.dialPadFont)} · Default, Regular, Bold, Mono, Serif, Sans, Pixel",
+                iconRes = R.drawable.language_fill,
+                onClick = { onOpenDialPadSettings("font") }
+            )
+        }
+    ))
+        entries.add(SettingsEntry(
+            title = "Dial pad key shape",
+            subtitle = "${dialPadShapeLabel(dp.dialPadShape)} · Classic look",
+            section = "Dial pad",
+            keywords = "dial pad key shape circle rounded square corners classic",
+            searchOnly = true,
+            content = {
+                SettingRow(
+                    title = "Dial pad key shape",
+                    subtitle = "${dialPadShapeLabel(dp.dialPadShape)} · Classic look",
+                    iconRes = R.drawable.dialpad_fill_pref,
+                    onClick = { onOpenDialPadSettings("shape") }
+                )
+            }
+        ))
+        entries.add(SettingsEntry(
+            title = "Dial pad key style",
+            subtitle = "Elevated, Tonal, Outline, Glass · Classic look",
+            section = "Dial pad",
+            keywords = "dial pad key style elevated tonal outline glass classic",
+            searchOnly = true,
+            content = {
+                SettingRow(
+                    title = "Dial pad key style",
+                    subtitle = "Elevated, Tonal, Outline, Glass · Classic look",
+                    iconRes = R.drawable.ic_style,
+                    onClick = { onOpenDialPadSettings("style") }
+                )
+            }
+        ))
+        entries.add(SettingsEntry(
+            title = "Dial pad corner roundness",
+            subtitle = "${dp.dialPadCorner}% · Classic look",
+            section = "Dial pad",
+            keywords = "dial pad corner roundness rounded corners classic",
+            searchOnly = true,
+            content = {
+                SettingRow(
+                    title = "Dial pad corner roundness",
+                    subtitle = "${dp.dialPadCorner}% · Classic look",
+                    iconRes = R.drawable.ic_style,
+                    onClick = { onOpenDialPadSettings("shape") }
+                )
+            }
+        ))
+    entries.add(SettingsEntry(
+        title = "Show dial pad letters (ABC)",
+        subtitle = if (dp.dialPadShowLetters) "On" else "Off",
+        section = "Dial pad",
+        keywords = "dial pad show letters abc under digits switch",
+        searchOnly = true,
+        content = {
+            SettingRow(
+                title = "Show dial pad letters (ABC)",
+                subtitle = if (dp.dialPadShowLetters) "On" else "Off",
+                iconRes = R.drawable.language_fill,
+                onClick = { onOpenDialPadSettings("feedback") }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Dial pad key press vibration",
+        subtitle = if (dp.dialPadHaptic) "On" else "Off",
+        section = "Dial pad",
+        keywords = "dial pad key press vibration haptic feedback vibrate buzz switch",
+        searchOnly = true,
+        content = {
+            SettingRow(
+                title = "Dial pad key press vibration",
+                subtitle = if (dp.dialPadHaptic) "On" else "Off",
+                iconRes = R.drawable.vibration_fill,
+                onClick = { onOpenDialPadSettings("feedback") }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Dial pad tone",
+        subtitle = if (vm.uiPrefs.dialPadTone) "On · DTMF tones while dialling" else "Off",
+        section = "Dial pad",
+        keywords = "dial pad tone sound dtmf beep keypad audio switch",
+        searchOnly = true,
+        content = {
+            SettingRow(
+                title = "Dial pad tone",
+                subtitle = if (vm.uiPrefs.dialPadTone) "On · DTMF tones while dialling" else "Off",
+                iconRes = R.drawable.dialpad_fill_pref,
+                onClick = { onOpenDialPadSettings("feedback") }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Dial pad operator/SIM name",
+        subtitle = if (vm.uiPrefs.showOperator) "On" else "Off",
+        section = "Dial pad",
+        keywords = "dial pad operator sim name carrier network show switch",
+        searchOnly = true,
+        content = {
+            SettingRow(
+                title = "Dial pad operator/SIM name",
+                subtitle = if (vm.uiPrefs.showOperator) "On" else "Off",
+                iconRes = R.drawable.info_fill,
+                onClick = { onOpenDialPadSettings("feedback") }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Show dial pad number row",
+        subtitle = if (dp.dialPadShowNumberCard) "On · number, copy and backspace above the keys" else "Off",
+        section = "Dial pad",
+        keywords = "dial pad show number card row copy backspace delete above keys switch",
+        searchOnly = true,
+        content = {
+            SettingRow(
+                title = "Show dial pad number row",
+                subtitle = if (dp.dialPadShowNumberCard) "On · number, copy and backspace above the keys" else "Off",
+                iconRes = R.drawable.ic_style,
+                onClick = { onOpenDialPadSettings("feedback") }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Show dial pad suggestion row",
+        subtitle = if (dp.dialPadShowSuggestion) "On · contact suggestion and add to contacts" else "Off",
+        section = "Dial pad",
+        keywords = "dial pad show suggestion row contact add offline hint switch",
+        searchOnly = true,
+        content = {
+            SettingRow(
+                title = "Show dial pad suggestion row",
+                subtitle = if (dp.dialPadShowSuggestion) "On · contact suggestion and add to contacts" else "Off",
+                iconRes = R.drawable.ic_shield,
+                onClick = { onOpenDialPadSettings("feedback") }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Reset dial pad to defaults",
+        subtitle = "Restore every dial pad setting",
+        section = "Dial pad",
+        keywords = "dial pad reset restore default defaults clear",
+        searchOnly = true,
+        content = {
+            SettingRow(
+                title = "Reset dial pad to defaults",
+                subtitle = "Restore every dial pad setting",
+                iconRes = R.drawable.autorenew_fill,
+                onClick = { onOpenDialPadSettings("reset") }
+            )
+        }
+    ))
+
+    // ---------------- OpenDial Configuration ----------------
+    entries.add(SettingsEntry(
+        title = "App language",
+        subtitle = "English",
+        section = "OpenDial Configuration",
+        keywords = "language english locale app",
+        content = {
             SettingRow(
                 title = "App language",
                 subtitle = "English",
                 iconRes = R.drawable.language_fill,
                 onClick = { languageDialog = true }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Backup",
+        subtitle = "Backup all your configurations and settings",
+        section = "OpenDial Configuration",
+        keywords = "backup restore export import file settings data",
+        content = {
             SettingRow(
                 title = "Backup",
                 subtitle = "Backup all your configurations and settings",
                 iconRes = R.drawable.backup_fill,
                 onClick = onOpenBackup
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Display Incoming Call As",
+        subtitle = if (dp.callScreenEnabled) "Full screen" else "Notification",
+        section = "OpenDial Configuration",
+        keywords = "incoming call full screen notification display",
+        content = {
             SettingRow(
                 title = "Display Incoming Call As",
-                subtitle = if (vm.custom.settings.callScreenEnabled) "Full screen" else "Notification",
+                subtitle = if (dp.callScreenEnabled) "Full screen" else "Notification",
                 iconRes = R.drawable.phone_callback_fill,
                 onClick = { incomingDialog = true }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Full screen calls",
+        subtitle = "Show incoming calls in full screen",
+        section = "OpenDial Configuration",
+        keywords = "full screen calls incoming call screen switch",
+        content = {
             SwitchRow(
                 title = "Full screen calls",
                 subtitle = "Show incoming calls in full screen",
                 iconRes = R.drawable.fullscreen_fill,
-                checked = vm.custom.settings.callScreenEnabled,
+                checked = dp.callScreenEnabled,
                 onCheckedChange = { value ->
                     vm.updateSettings { it.copy(callScreenEnabled = value) }
                 }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Auto redial",
+        subtitle = if (dp.autoRedial)
+            "Every ${dp.autoRedialIntervalMs / 1000}s · up to ${dp.autoRedialMaxCount} times"
+        else "Off",
+        section = "OpenDial Configuration",
+        keywords = "auto redial retry redial interval count call",
+        content = {
             SettingRow(
                 title = "Auto redial",
-                subtitle = if (vm.custom.settings.autoRedial)
-                    "Every ${vm.custom.settings.autoRedialIntervalMs / 1000}s · up to ${vm.custom.settings.autoRedialMaxCount} times"
+                subtitle = if (dp.autoRedial)
+                    "Every ${dp.autoRedialIntervalMs / 1000}s · up to ${dp.autoRedialMaxCount} times"
                 else "Off",
                 iconRes = R.drawable.autorenew_fill,
                 onClick = onOpenAutoRedial
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Swipe to call or text",
+        subtitle = "Swipe right to call and left to text in call history",
+        section = "OpenDial Configuration",
+        keywords = "swipe call text recents call history gesture switch",
+        content = {
             SwitchRow(
                 title = "Swipe to call or text",
                 subtitle = "Swipe right to call and left to text in call history",
@@ -301,6 +743,14 @@ fun SettingsScreen(
                 checked = vm.uiPrefs.swipeToCall,
                 onCheckedChange = { value -> vm.updateUiPrefs { it.copy(swipeToCall = value) } }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Flash alerts",
+        subtitle = "Flash the screen when you get an incoming call",
+        section = "OpenDial Configuration",
+        keywords = "flash alerts blink screen incoming call switch",
+        content = {
             SwitchRow(
                 title = "Flash alerts",
                 subtitle = "Flash the screen when you get an incoming call",
@@ -308,6 +758,14 @@ fun SettingsScreen(
                 checked = vm.uiPrefs.flashAlerts,
                 onCheckedChange = { value -> vm.updateUiPrefs { it.copy(flashAlerts = value) } }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Flip To Silence",
+        subtitle = "Flip your phone to silence incoming calls",
+        section = "OpenDial Configuration",
+        keywords = "flip silence mute incoming call switch",
+        content = {
             SwitchRow(
                 title = "Flip To Silence",
                 subtitle = "Flip your phone to silence incoming calls",
@@ -315,6 +773,14 @@ fun SettingsScreen(
                 checked = vm.uiPrefs.flipToSilence,
                 onCheckedChange = { value -> vm.updateUiPrefs { it.copy(flipToSilence = value) } }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Contact Image as Background",
+        subtitle = "Use contact image (if available) as background when no custom background is assigned",
+        section = "OpenDial Configuration",
+        keywords = "contact image background call screen photo switch",
+        content = {
             SwitchRow(
                 title = "Contact Image as Background",
                 subtitle = "Use contact image (if available) as background when no custom background is assigned",
@@ -322,26 +788,57 @@ fun SettingsScreen(
                 checked = vm.uiPrefs.contactImageBackground,
                 onCheckedChange = { value -> vm.updateUiPrefs { it.copy(contactImageBackground = value) } }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Disable proximity sensor during calls",
+        subtitle = "Keep the screen on while holding the phone to your ear",
+        section = "OpenDial Configuration",
+        keywords = "proximity sensor call screen off ear switch",
+        content = {
             SwitchRow(
                 title = "Disable proximity sensor during calls",
                 checked = vm.uiPrefs.disableProximity,
                 onCheckedChange = { value -> vm.updateUiPrefs { it.copy(disableProximity = value) } }
             )
+        }
+    ))
 
-            // ---------------- Call ----------------
-            SettingsSection("Call")
+    // ---------------- Call ----------------
+    entries.add(SettingsEntry(
+        title = "Call pick gesture",
+        subtitle = answerGestureLabel(dp.answerGesture),
+        section = "Call",
+        keywords = "call pick answer gesture swipe buttons slide incoming",
+        content = {
             SettingRow(
                 title = "Call pick gesture",
-                subtitle = answerGestureLabel(vm.custom.settings.answerGesture),
+                subtitle = answerGestureLabel(dp.answerGesture),
                 iconRes = R.drawable.swipe_fill,
                 onClick = onOpenAnswerGesture
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Default SIM Card",
+        subtitle = "Always ask",
+        section = "Call",
+        keywords = "default sim card dual sim ask call",
+        content = {
             SettingRow(
                 title = "Default SIM Card",
                 subtitle = "Always ask",
                 iconRes = R.drawable.sim_card_2_fill,
                 onClick = { simDialog = true }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Callback SIM check",
+        subtitle = "Check the SIM card before calling back",
+        section = "Call",
+        keywords = "callback sim check call back switch",
+        content = {
             SwitchRow(
                 title = "Callback SIM check",
                 subtitle = "Check the SIM card before calling back",
@@ -349,21 +846,45 @@ fun SettingsScreen(
                 checked = vm.uiPrefs.callbackSimCheck,
                 onCheckedChange = { value -> vm.updateUiPrefs { it.copy(callbackSimCheck = value) } }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "SIM ringtones",
+        subtitle = "Choose the ringtone used for calls",
+        section = "Call",
+        keywords = "sim ringtones ringtone sound call",
+        content = {
             SettingRow(
                 title = "SIM ringtones",
                 subtitle = "Choose the ringtone used for calls",
                 iconRes = R.drawable.notifications_active_fill,
                 onClick = onOpenPersonalize
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Use OpenDial Ringtone",
+        subtitle = "Use the built-in OpenDial ringtone instead of the system ringtone",
+        section = "Call",
+        keywords = "opendial ringtone ringtone sound switch",
+        content = {
             SwitchRow(
                 title = "Use OpenDial Ringtone",
                 subtitle = "Use the built-in OpenDial ringtone instead of the system ringtone",
                 iconRes = R.drawable.phonelink_ring_fill,
-                checked = vm.custom.settings.appRingerEnabled,
+                checked = dp.appRingerEnabled,
                 onCheckedChange = { value ->
                     vm.updateSettings { it.copy(appRingerEnabled = value) }
                 }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Sound & vibration",
+        subtitle = "Manage system sound and vibration for calls",
+        section = "Call",
+        keywords = "sound vibration system ringtone ring volume calls",
+        content = {
             SettingRow(
                 title = "Sound & vibration",
                 subtitle = "Manage system sound and vibration for calls",
@@ -372,18 +893,42 @@ fun SettingsScreen(
                     launchSystem(Intent(Settings.ACTION_SOUND_SETTINGS), "Could not open sound settings")
                 }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Quick responses",
+        subtitle = "Edit quick responses for rejecting calls",
+        section = "Call",
+        keywords = "quick responses reject message sms text call",
+        content = {
             SettingRow(
                 title = "Quick responses",
                 subtitle = "Edit quick responses for rejecting calls",
                 iconRes = R.drawable.chat_fill,
                 onClick = { quickResponsesDialog = true }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Blocked numbers",
+        subtitle = "Manage blocked numbers",
+        section = "Call",
+        keywords = "blocked numbers block spam blacklist call screening",
+        content = {
             SettingRow(
                 title = "Blocked numbers",
                 subtitle = "Manage blocked numbers",
                 iconRes = R.drawable.block_fill,
                 onClick = onOpenBlocked
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Call Bubble",
+        subtitle = "Show call in a floating bubble while using other apps",
+        section = "Call",
+        keywords = "call bubble floating popup overlay call",
+        content = {
             SwitchRow(
                 title = "Call Bubble",
                 subtitle = "Show call in a floating bubble while using other apps",
@@ -391,21 +936,44 @@ fun SettingsScreen(
                 checked = false,
                 onCheckedChange = { if (it) bubbleDialog = true }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Manage Speed Dial",
+        subtitle = "Assign speed dial keys 2–9",
+        section = "Call",
+        keywords = "manage speed dial speed dial keys 2 9 favourites call",
+        content = {
             SettingRow(
                 title = "Manage Speed Dial",
                 subtitle = "Assign speed dial keys 2–9",
                 iconRes = R.drawable.dialpad_fill_pref,
                 onClick = onOpenSpeedDial
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Call waiting sound",
+        subtitle = "Choose the sound played for call waiting",
+        section = "Call",
+        keywords = "call waiting sound beep vibrate silent call",
+        content = {
             SettingRow(
                 title = "Call waiting sound",
                 subtitle = "Choose the sound played for call waiting",
                 iconRes = R.drawable.ring_volume_fill,
                 onClick = onOpenPersonalize
             )
+        }
+    ))
 
-            // ---------------- Others ----------------
-            SettingsSection("Others")
+    // ---------------- Others ----------------
+    entries.add(SettingsEntry(
+        title = "Calling accounts",
+        subtitle = "Manage calling accounts in system settings",
+        section = "Others",
+        keywords = "calling accounts sip phone account system",
+        content = {
             SettingRow(
                 title = "Calling accounts",
                 onClick = {
@@ -415,6 +983,14 @@ fun SettingsScreen(
                     )
                 }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Accessibility",
+        subtitle = "Open system accessibility settings",
+        section = "Others",
+        keywords = "accessibility system settings",
+        content = {
             SettingRow(
                 title = "Accessibility",
                 onClick = {
@@ -424,6 +1000,14 @@ fun SettingsScreen(
                     )
                 }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Other settings",
+        subtitle = "Change default phone app and system call settings",
+        section = "Others",
+        keywords = "other settings default phone app system call settings default apps",
+        content = {
             SettingRow(
                 title = "Other settings",
                 subtitle = "Change default phone app and system call settings",
@@ -434,6 +1018,14 @@ fun SettingsScreen(
                     )
                 }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Clear cache",
+        subtitle = "Clear temporary files and free up storage",
+        section = "Others",
+        keywords = "clear cache temporary files storage free up space",
+        content = {
             SettingRow(
                 title = "Clear cache",
                 subtitle = "Clear temporary files and free up storage",
@@ -445,16 +1037,31 @@ fun SettingsScreen(
                     }
                 }
             )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Miscellaneous",
+        subtitle = "Recently deleted, privacy and about OpenDial",
+        section = "Others",
+        keywords = "miscellaneous recently deleted privacy about restore default settings reset",
+        content = {
             SettingRow(
                 title = "Miscellaneous",
                 subtitle = "Recently deleted, privacy and about OpenDial",
                 onClick = { miscDialog = true }
             )
+        }
+    ))
 
-            // ---------------- Setup status (only when something needs attention) ----------------
-            if (!vm.isDefaultDialer || missing.isNotEmpty() || !vm.isCallScreeningRole) {
-                SettingsSection("Setup")
-                if (!vm.isDefaultDialer) {
+    // ---------------- Setup status (only when something needs attention) ----------------
+    if (!vm.isDefaultDialer || missing.isNotEmpty() || !vm.isCallScreeningRole) {
+        if (!vm.isDefaultDialer) {
+            entries.add(SettingsEntry(
+                title = "Default phone app",
+                subtitle = "Tap to make OpenDial your default dialer (needed for call screen, blocking and call log editing)",
+                section = "Setup",
+                keywords = "default phone app dialer setup role",
+                content = {
                     SettingRow(
                         title = "Default phone app",
                         subtitle = "Tap to make OpenDial your default dialer (needed for call screen, blocking and call log editing)",
@@ -463,7 +1070,15 @@ fun SettingsScreen(
                         onClick = onRequestDefaultDialer
                     )
                 }
-                if (missing.isNotEmpty()) {
+            ))
+        }
+        if (missing.isNotEmpty()) {
+            entries.add(SettingsEntry(
+                title = "Permissions needed",
+                subtitle = "Missing ${missing.size}: ${missing.joinToString(", ") { it.substringAfterLast('.') }}",
+                section = "Setup",
+                keywords = "permissions needed missing access setup contacts phone call log",
+                content = {
                     SettingRow(
                         title = "Permissions needed",
                         subtitle = "Missing ${missing.size}: ${missing.joinToString(", ") { it.substringAfterLast('.') }}",
@@ -472,7 +1087,15 @@ fun SettingsScreen(
                         onClick = onRequestPermissions
                     )
                 }
-                if (!vm.isCallScreeningRole) {
+            ))
+        }
+        if (!vm.isCallScreeningRole) {
+            entries.add(SettingsEntry(
+                title = "Call screening access",
+                subtitle = "Needed to reject blocked numbers and profile rules",
+                section = "Setup",
+                keywords = "call screening access role blocked numbers profile setup",
+                content = {
                     SettingRow(
                         title = "Call screening access",
                         subtitle = "Needed to reject blocked numbers and profile rules",
@@ -480,6 +1103,71 @@ fun SettingsScreen(
                         iconTint = MaterialTheme.colorScheme.error,
                         onClick = onRequestCallScreening
                     )
+                }
+            ))
+        }
+    }
+
+    val query = searchQuery.trim()
+    val visible = if (query.isEmpty()) {
+        entries.filter { !it.searchOnly }
+    } else {
+        entries.filter { entry ->
+            SettingsSearch.matches(query, entry.title, entry.subtitle, entry.section, entry.keywords)
+        }
+    }
+    val grouped = LinkedHashMap<String, MutableList<SettingsEntry>>()
+    visible.forEach { entry ->
+        grouped.getOrPut(entry.section) { mutableListOf() }.add(entry)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
+        TopBar(title = "Settings", onBack = onBack)
+        SettingsSearchField(query = searchQuery, onQueryChange = { searchQuery = it })
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 32.dp)
+        ) {
+            if (visible.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp, vertical = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_search),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(34.dp)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "No settings found for \"$query\"",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Try words like \"dial pad\", \"theme\", \"backup\", \"tone\" or \"blocked\".",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                grouped.forEach { (section, sectionEntries) ->
+                    SettingsSection(section)
+                    sectionEntries.forEach { entry -> entry.content() }
                 }
             }
             Spacer(Modifier.height(8.dp))

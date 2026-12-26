@@ -1,9 +1,40 @@
 package com.danish.opendial.ui
 
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 
-/** Dial pad background presets (Settings › Dial Pad › Background). */
+/** Dial pad look: the default Dock panel or the fully customisable Classic grid. */
+val DialPadLooks: List<String> = listOf("dock", "classic")
+
+fun dialPadLookLabel(id: String?): String = when (id) {
+    "classic" -> "Classic"
+    else -> "Dock"
+}
+
+/** Human-readable names for the seven dial pad digit fonts. */
+fun dialPadFontLabel(id: String?): String = when (id) {
+    "inter" -> "Default"
+    "regular" -> "Regular"
+    "bold" -> "Bold"
+    "mono" -> "Mono"
+    "serif" -> "Serif"
+    "sans" -> "Sans"
+    "pixel" -> "Pixel"
+    else -> "Pixel"
+}
+
+/** Dial pad background presets (Settings › Dial pad › Background). */
 data class DialPadBgPreset(val id: String, val label: String)
 
 val DialPadBgPresets: List<DialPadBgPreset> = listOf(
@@ -120,3 +151,96 @@ val DialPadVerticalPresets: List<Pair<String, Int>> = listOf(
     "Lower" to 75,
     "Bottom" to 100
 )
+
+/**
+ * Colours for the Dock look: a dark (or white) rounded panel docked over the page
+ * background, borderless digits, a red backspace key and a green circular call button.
+ */
+data class DockPalette(
+    val pageTop: Color,
+    val pageBottom: Color,
+    val panel: Color,
+    val panelBorder: Color,
+    val digit: Color,
+    val letter: Color,
+    val subtle: Color,
+    val backspace: Color,
+    val callEnabled: Color,
+    val callDisabled: Color,
+    val callIcon: Color,
+    val callDisabledIcon: Color
+)
+
+fun dockPalette(preset: String?, systemDark: Boolean, accent: Color): DockPalette {
+    val base = dialPadPalette(preset, systemDark, accent)
+    return if (base.dark) {
+        val neutralPage = preset.isNullOrBlank() || preset == "auto"
+        DockPalette(
+            pageTop = if (neutralPage) Color(0xFF000000) else base.top,
+            pageBottom = if (neutralPage) Color(0xFF090A0C) else base.bottom,
+            panel = Color(0xFF1C1C1E),
+            panelBorder = Color.White.copy(alpha = 0.06f),
+            digit = Color(0xFFF5F5F7),
+            letter = Color(0xFF9A9AA1),
+            subtle = Color(0xFF8E8E93),
+            backspace = Color(0xFFFF453A),
+            callEnabled = Color(0xFF22B24C),
+            callDisabled = Color(0xFF2C2C2E),
+            callIcon = Color.White,
+            callDisabledIcon = Color(0xFF6E6E73)
+        )
+    } else {
+        DockPalette(
+            pageTop = base.top,
+            pageBottom = base.bottom,
+            panel = Color.White,
+            panelBorder = Color(0xFFE3E7EE),
+            digit = Color(0xFF111318),
+            letter = Color(0xFF7A8494),
+            subtle = Color(0xFF6B7280),
+            backspace = Color(0xFFD92D20),
+            callEnabled = Color(0xFF1FA64A),
+            callDisabled = Color(0xFFDCE1E8),
+            callIcon = Color.White,
+            callDisabledIcon = Color(0xFF98A2B3)
+        )
+    }
+}
+
+/**
+ * Rounded panel outline with a semicircular notch cut out of the bottom edge so the
+ * circular call button sits inside the curve over the page background.
+ */
+class DockPadShape(
+    private val cornerDp: Float = 32f,
+    private val notchRadiusDp: Float = 54f
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val corner = with(density) { cornerDp.dp.toPx() }
+        val notch = with(density) { notchRadiusDp.dp.toPx() }
+        val body = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    left = 0f,
+                    top = 0f,
+                    right = size.width,
+                    bottom = size.height,
+                    cornerRadius = CornerRadius(corner, corner)
+                )
+            )
+        }
+        val cutout = Path().apply {
+            addOval(
+                Rect(
+                    left = size.width / 2f - notch,
+                    top = size.height - notch,
+                    right = size.width / 2f + notch,
+                    bottom = size.height + notch
+                )
+            )
+        }
+        val result = Path()
+        result.op(body, cutout, PathOperation.Difference)
+        return Outline.Generic(result)
+    }
+}

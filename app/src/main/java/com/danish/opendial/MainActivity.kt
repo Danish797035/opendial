@@ -414,7 +414,9 @@ private fun DialerRoot(
                     onBack = { pop() },
                     onOpenAppIcons = { push("icons") },
                     onOpenAppearance = { push("appearance") },
-                    onOpenDialPadSettings = { push("dialpad") },
+                    onOpenDialPadSettings = { focus ->
+                        push(if (focus.isNullOrBlank()) "dialpad" else "dialpad:$focus")
+                    },
                     onOpenAnswerGesture = { push("gesture") },
                     onOpenBackup = { push("backup") },
                     onOpenRecentlyDeleted = { push("deleted") },
@@ -449,6 +451,11 @@ private fun DialerRoot(
                 route == "styles" -> AnsweringStylesScreen(vm = vm, onBack = { pop() }, onOpenGesture = { push("gesture") })
                 route == "gesture" -> AnswerGestureScreen(vm = vm, onBack = { pop() })
                 route == "dialpad" -> DialPadSettingsScreen(vm = vm, onBack = { pop() })
+                route.startsWith("dialpad:") -> DialPadSettingsScreen(
+                    vm = vm,
+                    onBack = { pop() },
+                    focusSection = route.removePrefix("dialpad:").ifBlank { null }
+                )
                 route == "keypad" -> DialPadScreen(
                     vm = vm,
                     onBack = { pop() },
