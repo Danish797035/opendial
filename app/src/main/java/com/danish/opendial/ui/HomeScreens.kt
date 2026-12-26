@@ -89,6 +89,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -1837,6 +1838,16 @@ fun DialpadSheet(
 }
 
 /** Shape used by every dial pad key: percentage-rounded so it scales with key size. */
+/** Digit font family + weight for the six dial pad font options. */
+internal fun dialPadDigitFont(id: String?): Pair<FontFamily?, FontWeight> = when (id) {
+    "regular" -> null to FontWeight.Normal
+    "bold" -> null to FontWeight.Bold
+    "mono" -> FontFamily.Monospace to FontWeight.Medium
+    "serif" -> FontFamily.Serif to FontWeight.Medium
+    "sans" -> FontFamily.SansSerif to FontWeight.Medium
+    else -> null to FontWeight.Medium
+}
+
 internal fun dialPadShapeFor(shape: String, sizeDp: Float, cornerPercent: Int = 30): Shape = when (shape) {
     "circle" -> CircleShape
     "square" -> RoundedCornerShape(percent = (cornerPercent * 2 / 5).coerceIn(0, 20))
@@ -1890,6 +1901,8 @@ internal fun DialpadKey(
     haptic: Boolean = true,
     letterSize: Int = 0,
     borderColor: Color? = null,
+    digitFontFamily: FontFamily? = null,
+    digitFontWeight: FontWeight = FontWeight.Medium,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -1934,7 +1947,8 @@ internal fun DialpadKey(
                 text = digit,
                 fontSize = digitSize.sp,
                 lineHeight = (digitSize + 2).sp,
-                fontWeight = FontWeight.Medium,
+                fontFamily = digitFontFamily,
+                fontWeight = digitFontWeight,
                 color = digitColor
             )
             when (badge) {

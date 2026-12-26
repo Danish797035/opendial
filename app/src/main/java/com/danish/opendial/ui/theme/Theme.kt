@@ -207,27 +207,27 @@ private val InterFamily = FontFamily(
     Font(R.font.inter_medium, weight = FontWeight.Bold)
 )
 
-private fun TextStyle.jolt(weight: FontWeight = FontWeight.Normal): TextStyle =
+private fun TextStyle.styled(weight: FontWeight = FontWeight.Normal): TextStyle =
     copy(fontFamily = InterFamily, fontWeight = weight)
 
 private val BaseTypography = Typography()
 
-private val JoltTypography = Typography(
-    displayLarge = BaseTypography.displayLarge.jolt(FontWeight.Bold),
-    displayMedium = BaseTypography.displayMedium.jolt(FontWeight.Bold),
-    displaySmall = BaseTypography.displaySmall.jolt(FontWeight.Bold),
-    headlineLarge = BaseTypography.headlineLarge.jolt(FontWeight.Bold),
-    headlineMedium = BaseTypography.headlineMedium.jolt(FontWeight.Bold),
-    headlineSmall = BaseTypography.headlineSmall.jolt(FontWeight.Bold),
-    titleLarge = BaseTypography.titleLarge.jolt(FontWeight.Bold),
-    titleMedium = BaseTypography.titleMedium.jolt(FontWeight.Medium),
-    titleSmall = BaseTypography.titleSmall.jolt(FontWeight.Medium),
-    bodyLarge = BaseTypography.bodyLarge.jolt(),
-    bodyMedium = BaseTypography.bodyMedium.jolt(),
-    bodySmall = BaseTypography.bodySmall.jolt(),
-    labelLarge = BaseTypography.labelLarge.jolt(FontWeight.Bold),
-    labelMedium = BaseTypography.labelMedium.jolt(FontWeight.Medium),
-    labelSmall = BaseTypography.labelSmall.jolt(FontWeight.Medium)
+private val AppTypography = Typography(
+    displayLarge = BaseTypography.displayLarge.styled(FontWeight.Bold),
+    displayMedium = BaseTypography.displayMedium.styled(FontWeight.Bold),
+    displaySmall = BaseTypography.displaySmall.styled(FontWeight.Bold),
+    headlineLarge = BaseTypography.headlineLarge.styled(FontWeight.Bold),
+    headlineMedium = BaseTypography.headlineMedium.styled(FontWeight.Bold),
+    headlineSmall = BaseTypography.headlineSmall.styled(FontWeight.Bold),
+    titleLarge = BaseTypography.titleLarge.styled(FontWeight.Bold),
+    titleMedium = BaseTypography.titleMedium.styled(FontWeight.Medium),
+    titleSmall = BaseTypography.titleSmall.styled(FontWeight.Medium),
+    bodyLarge = BaseTypography.bodyLarge.styled(),
+    bodyMedium = BaseTypography.bodyMedium.styled(),
+    bodySmall = BaseTypography.bodySmall.styled(),
+    labelLarge = BaseTypography.labelLarge.styled(FontWeight.Bold),
+    labelMedium = BaseTypography.labelMedium.styled(FontWeight.Medium),
+    labelSmall = BaseTypography.labelSmall.styled(FontWeight.Medium)
 )
 
 @Composable
@@ -276,7 +276,7 @@ fun OpenDialTheme(
                 darkTheme -> dark
                 else -> light
             },
-            typography = JoltTypography,
+            typography = AppTypography,
             content = content
         )
     }

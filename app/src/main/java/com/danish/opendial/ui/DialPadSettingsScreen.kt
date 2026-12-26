@@ -81,6 +81,7 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
 
     val previewShape: Shape = dialPadShapeFor(settings.dialPadShape, keySize, corner.roundToInt())
     val previewVisual = dialPadKeyVisual(settings.dialPadKeyStyle, dark)
+    val (previewDigitFont, previewDigitWeight) = dialPadDigitFont(settings.dialPadFont)
 
     Column(
         modifier = Modifier
@@ -115,14 +116,17 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.subtle
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "123",
-                        fontSize = 30.sp,
-                        lineHeight = 34.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = previewDigit
-                    )
+                    if (settings.dialPadShowNumberCard) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "123",
+                            fontSize = 30.sp,
+                            lineHeight = 34.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = previewDigitFont,
+                            color = previewDigit
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                     Column(
                         modifier = Modifier
@@ -164,6 +168,8 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                                             haptic = false,
                                             letterSize = letterSize.roundToInt(),
                                             borderColor = previewVisual.borderColor,
+                                            digitFontFamily = previewDigitFont,
+                                            digitFontWeight = previewDigitWeight,
                                             onClick = {},
                                             onLongClick = {}
                                         )
@@ -451,6 +457,72 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
 
             Spacer(Modifier.height(14.dp))
 
+            // ---- Digit font ---------------------------------------------------
+            SectionTitle("Digit font")
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val fontOptions = listOf(
+                    "inter" to "Default", "regular" to "Regular", "bold" to "Bold",
+                    "mono" to "Mono", "serif" to "Serif", "sans" to "Sans"
+                )
+                fontOptions.chunked(3).forEach { rowOptions ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowOptions.forEach { (id, label) ->
+                            val selected = settings.dialPadFont == id
+                            val (family, weight) = dialPadDigitFont(id)
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                                        else MaterialTheme.colorScheme.surfaceContainerLow
+                                    )
+                                    .border(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable {
+                                        vm.updateSettings { it.copy(dialPadFont = id) }
+                                    }
+                                    .padding(vertical = 9.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "123",
+                                    fontSize = 15.sp,
+                                    fontFamily = family,
+                                    fontWeight = weight,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
             // ---- Switches ----------------------------------------------------
             SwitchRow(
                 title = "Show letters (ABC)",
@@ -489,6 +561,25 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                 }
             )
 
+            SwitchRow(
+                title = "Show number card",
+                subtitle = "Show the white number card with copy and backspace above the keys",
+                iconRes = R.drawable.ic_style,
+                checked = settings.dialPadShowNumberCard,
+                onCheckedChange = { value ->
+                    vm.updateSettings { it.copy(dialPadShowNumberCard = value) }
+                }
+            )
+            SwitchRow(
+                title = "Show suggestion row",
+                subtitle = "Show contact suggestion, add-to-contacts or offline note under the number card",
+                iconRes = R.drawable.ic_shield,
+                checked = settings.dialPadShowSuggestion,
+                onCheckedChange = { value ->
+                    vm.updateSettings { it.copy(dialPadShowSuggestion = value) }
+                }
+            )
+
             Spacer(Modifier.height(8.dp))
             Row(Modifier.padding(horizontal = 16.dp)) {
                 OutlinedButton(
@@ -507,8 +598,11 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                                 dialPadShape = "rounded",
                                 dialPadKeyStyle = "elevated",
                                 dialPadBackground = "auto",
+                                dialPadFont = "inter",
                                 dialPadShowLetters = true,
-                                dialPadHaptic = true
+                                dialPadHaptic = true,
+                                dialPadShowNumberCard = true,
+                                dialPadShowSuggestion = true
                             )
                         }
                         vm.updateUiPrefs { it.copy(dialPadTone = true, showOperator = false) }

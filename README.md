@@ -1,6 +1,6 @@
 # OpenDial
 
-OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.x was a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (Recents-first bottom navigation, search-first header, customization drawer) — with every feature **free and unlocked**. **v2.1.7** adds a **Customize** button right on the Dial Pad that opens a bottom-sheet panel with everything in one place: one-tap size presets (**Compact / Normal / Large / Extra large**), key/digit/letters/corner/spacing/padding sliders, 9 background presets, shape, key style, letters/vibration/tone switches and a live scaled preview — on top of v2.1.6's blue-white app refresh and v2.1.4–v2.1.5's redesigned call screen and fully customizable pad.
+OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.x was a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (Recents-first bottom navigation, search-first header, customization drawer) — with every feature **free and unlocked**. **v2.1.8** builds on v2.1.7's on-pad **Customize** sheet with a larger auto-scaling live preview and a press pulse when a size preset is applied, adds **6 digit fonts** and **Show number card / Show suggestion row** switches, brings the Dial Pad background preset and digit font to the **in-call keypad**, and adds repository tooling (CodeRabbit config, Dependabot, repo-guard checks and an Android Lint report workflow) — on top of v2.1.6's blue-white app refresh and v2.1.4–v2.1.5's redesigned call screen and fully customizable pad.
 
 No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking — and **no `INTERNET` permission** at all.
 
@@ -13,6 +13,18 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 ---
 
 ## What's new
+
+### v2.1.8 (bigger preview, in-call keypad presets, fonts, visibility switches & repo tooling)
+
+- **Larger live preview in the Customize sheet** — the preview now scales itself automatically from 35 % up to 84 % based on your chosen key size, gaps and side padding so it fits the sheet width without horizontal scrolling; the header shows `Preview · <preset or Custom> · <scale>%`.
+- **Preset apply pulse** — tapping Compact / Normal / Large / Extra large gives the preview a short 240 ms scale pulse (0.94 → 1.0) so the change is easy to see.
+- **6 digit fonts** in both the on-pad Customize sheet and Settings › Dial Pad: **Default** (Inter Medium), **Regular**, **Bold**, **Mono**, **Serif** and **Sans** — applied to the Dial Pad digits, the number card/typed draft, the preview and the in-call keypad.
+- **Show number card** and **Show suggestion row** switches — hide the white number card (a slim centred draft line appears only while a number is typed so you still see what you dial) and/or hide the contact suggestion / add-to-contacts / offline hint row under it.
+- **In-call keypad now matches the Dial Pad background preset and digit font** — the bottom-sheet keypad uses the same gradient palette (Default/White/Sky/Azure/Mint/Lavender/Warm/Accent/Midnight), recoloured text/keys/backspace/end/speaker controls, chosen shape, corner, key style, spacing, letters and digit font (key size still capped at 52–64 dp so all rows fit).
+- **Customization saved in backups** — `dialPadFont`, `dialPadShowNumberCard` and `dialPadShowSuggestion` are normalized, serialized and parsed with safe defaults; older backups load with Default font and both rows shown. Reset restores all three.
+- **Repository tooling** — `.coderabbit.yaml` (offline/clean-room/Compose-focused review instructions for CodeRabbit), `.github/dependabot.yml` (weekly Gradle + GitHub Actions updates), `.github/workflows/code-quality.yml` (runs `tools/repo_checks.py` and an informational Android Lint report) and `tools/repo_checks.py` (local/CI guard for no INTERNET permission, forbidden network/ads deps, clean-room naming, version sync, secrets/binaries and dial pad settings persistence).
+- **Clean-up:** internal typography helper renamed to a neutral name (no third-party brand identifiers in source).
+- Offline-first guarantees unchanged: no ads, no tracking, **no `INTERNET` permission**.
 
 ### v2.1.7 (bottom customization panel on the Dial Pad)
 
@@ -122,7 +134,7 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 | --- | --- |
 | **Bottom navigation** | **Notes**, **Favourites**, **Recents** (default), **Contacts** — in a blue Material 3 theme (8 accent palettes) with light, dark and system modes. |
 | **Search** | Top search pill — searches contacts, notes and numbers across all tabs, with dial-any-number card. |
-| **Dial pad** | **Full-screen Dial Pad** with header + settings shortcut, number card with copy/backspace, contact suggestion / add-to-contacts, clean rounded keys and pill call button. Fully customizable from all sides: key size 44–92 dp (with Compact/Normal/Large/Extra large presets in the on-pad Customize sheet), digit 16–40 sp, letters 8–18 sp, corner roundness, separate row/column spacing, left/right/top/bottom padding, Circle / Rounded / Square shape, four key styles (Elevated / Tonal / Outline / Glass), nine background presets, letters, haptics, live preview. Long-press `0` for `+`, `1` for voicemail, `2`–`9` for speed dial, DTMF tones. |
+| **Dial pad** | **Full-screen Dial Pad** with header + settings shortcut, number card with copy/backspace, contact suggestion / add-to-contacts, clean rounded keys and pill call button; bottom bar has Customize, call pill and contacts buttons. Fully customizable from all sides (Settings › Dial Pad or the on-pad **Customize** bottom sheet with live auto-scaling preview): key size 44–92 dp (Compact/Normal/Large/Extra large presets), digit 16–40 sp, letters 8–18 sp, corner roundness, separate row/column spacing, left/right/top/bottom padding, Circle / Rounded / Square shape, four key styles (Elevated / Tonal / Outline / Glass), nine background presets (Default / White / Sky / Azure / Mint / Lavender / Warm / Accent / Midnight), six digit fonts (Default / Regular / Bold / Mono / Serif / Sans), show letters, show number card, show suggestion row, key vibration, dial pad tone. In-call keypad follows the background preset, shape, key style, spacing, letters and digit font. Long-press `0` for `+`, `1` for voicemail, `2`–`9` for speed dial, DTMF tones. |
 | **Recents** | Full device call log with type icons, duration, tap-to-call, call-back, multi-select delete to **Recently deleted**, filter (All / Missed / Incoming / Outgoing) and a "Make OpenDial your default dialer" banner when not default. |
 | **Contacts & Favourites** | Searchable contacts with avatars, tap-to-call, favourite starring, ABCD sections, contact detail with call, message, history, note, custom background / ringtone / call status / group. |
 | **Notes** | Local SQLite notes linked to a name/number, searchable, editable, callable; optional date & time reminder notification. |
@@ -202,6 +214,14 @@ cd opendial
 
 Create `local.properties` with `sdk.dir=/path/to/Android/Sdk` if `ANDROID_HOME` is not set.
 
+Repository guards (offline promise, forbidden dependencies, clean-room naming, version sync, secrets/binaries, dial-pad settings persistence):
+
+```bash
+python3 tools/repo_checks.py
+```
+
+CI runs these guards plus Android Lint (report-only) in `.github/workflows/code-quality.yml`; Dependabot checks Gradle and GitHub Actions weekly; `.coderabbit.yaml` configures CodeRabbit reviews once the CodeRabbit GitHub App is enabled for the repository.
+
 ### First run
 
 1. Open **OpenDial** — the Recents tab shows a banner to set OpenDial as your default dialer.
@@ -232,6 +252,7 @@ app/src/main/java/com/danish/opendial/
 ├── AfterCallActivity.kt       # After-call summary host
 ├── DialerViewModel.kt         # UI state + actions for the main app
 ├── BuildConfigInfo.kt         # Version constants
+├── (repo root) tools/repo_checks.py  # Offline / clean-room / version / secrets guards
 ├── call/
 │   ├── OpenDialInCallService.kt      # Telecom InCallService (calls, custom ringer, notifications)
 │   ├── OpenDialCallScreeningService.kt # Blocked numbers + profile reject rules
@@ -254,6 +275,10 @@ app/src/main/java/com/danish/opendial/
 │   ├── SettingsScreens.kt     # Settings hub, appearance, backup, recently deleted, privacy, about
 │   ├── Pickers.kt             # Gradient / image / video / ringtone pickers
 │   ├── InCallScreen.kt        # In-call UI: styles, backgrounds, video ringtone, controls
+│   ├── DialPadScreen.kt       # Full-screen dial pad (background presets, fonts, visibility)
+│   ├── DialPadCustomizeSheet.kt # On-pad bottom-sheet customizer + size presets
+│   ├── DialPadSettingsScreen.kt # Full dial pad customization page
+│   ├── DialPadStyles.kt       # Dial pad background presets and palette resolver
 │   ├── AfterCallScreen.kt     # After-call summary
 │   ├── components/            # Wallpapers, avatars, CallBackgroundView, rows, dialogs
 │   └── theme/                 # Material 3 theme (blue default, 8 accent palettes)
@@ -319,15 +344,17 @@ Exports are plain UTF-8 JSON written wherever you choose via the system file pic
 
 ---
 
-## Known limitations (v2.1.7)
+## Known limitations (v2.1.8)
 
-- **No on-device runtime testing yet.** This release was verified by successful debug + release builds, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs (including the new full-screen Dial Pad, bottom Customize sheet, size presets, blue default theme, redesigned call screen, keypad sheet, pick gestures, dial pad customization, background presets and refreshed home/settings surfaces) is still pending. Bug reports with device/Android version are very welcome.
-- **Customize sheet preview is scaled (~62 %).** The mini preview inside the bottom panel shows proportions faithfully but smaller than the real pad; close the panel to see the pad at full size.
+- **No on-device runtime testing yet.** This release was verified by successful debug + release builds, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs (including the full-screen Dial Pad, bottom Customize sheet, size presets, digit fonts, visibility switches, in-call keypad presets, blue default theme, redesigned call screen, keypad sheet, pick gestures, dial pad customization, background presets and refreshed home/settings surfaces) is still pending. Bug reports with device/Android version are very welcome.
+- **Customize sheet preview is auto-scaled (35–84 %).** It fits the sheet width without scrolling and shows the exact chosen proportions; very large pads are shown at a smaller percentage so all three columns stay visible. Close the sheet to see the pad at full size.
+- **CodeRabbit needs a one-time GitHub App install.** The configuration file is in the repo, but automated CodeRabbit reviews start only after the repository owner installs the CodeRabbit GitHub App from https://github.com/apps/coderabbitai. The repo-guard checks and the Android Lint report workflow run in GitHub Actions without any extra setup.
+- **Lint report is informational.** Android Lint runs with `continue-on-error` and uploads its report as an artifact; it does not block builds yet.
 - **Preset matching is exact.** Size presets stay highlighted only while every size value matches the preset exactly; moving any slider clears the highlight.
-- **Fixed background presets override the system theme on the Dial Pad only.** Choosing White/Sky/Azure/Mint/Lavender/Warm/Accent/Midnight always uses that pad palette (with readable text) regardless of light/dark mode; all other screens follow the app theme. The in-call keypad still follows the app light/dark theme rather than the Dial Pad background preset.
+- **Fixed background presets override the system theme on the Dial Pad and in-call keypad only.** Choosing White/Sky/Azure/Mint/Lavender/Warm/Accent/Midnight always uses that pad palette (with readable text) regardless of light/dark mode; all other screens follow the app theme. The in-call keypad now uses the same background preset, shape, key style, spacing, letters and digit font, with key size capped at 52–64 dp so the sheet fits comfortably.
 - **No country/dial-code row.** The Dial Pad deliberately omits the country picker and dial-code banner; type an international prefix manually (`+` via long-press `0`).
 - **Auto-shrink safeguard.** If a very large key size combined with wide side/column spacing would overflow the screen width, keys are drawn slightly smaller than the chosen size so all three columns stay visible; the settings preview shows the true chosen size.
-- **In-call keypad is compact by design.** It follows your shape, corner, key style, spacing and letter/digit preferences but caps key size (52–64 dp) so the keypad sheet fits comfortably on screen.
+- **In-call keypad is compact by design.** It follows your background preset, shape, corner, key style, spacing, letters, digit font and haptic preference, but caps key size (52–64 dp), digit size (18–30 sp), letter size (8–16 sp), row gap (4–12 dp) and column gap (4–14 dp) so the keypad sheet fits comfortably on screen.
 - **Minimize uses Android task backgrounding.** The top-left button sends OpenDial's task to the back (`moveTaskToBack`); the call keeps running in the foreground service with its ongoing notification. Behaviour of the return-to-call notification depends on your OEM's battery policy.
 - **Extra in-call actions are one tap away.** Hold, Add call, Note, Swap and Merge live behind the top-right "more" glass button so the main row keeps the reference's three pill controls (Mute, Keypad, Speaker).
 - **Design is reference-inspired, not a pixel-exact clone.** It follows the clean blue-white dial pad, blue gradient call screen, ringed photo, glass pills and keypad sheet layout using OpenDial's own colors, icons and offline wording; commercial rate banners, online features and proprietary assets are intentionally not reproduced.

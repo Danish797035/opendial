@@ -37,6 +37,8 @@ cd opendial
 Before opening a pull request:
 
 - `./gradlew assembleDebug` must succeed (and ideally `assembleRelease` too — it runs lint vital).
+- `python3 tools/repo_checks.py` must pass (offline permissions, forbidden dependencies, clean-room naming, version sync, secrets/binaries and dial-pad settings persistence). The same guards run in `.github/workflows/code-quality.yml`, which also publishes an informational Android Lint report.
+- Review comments from CodeRabbit (configured in `.coderabbit.yaml`) are welcome but not mandatory; maintainers still decide merges.
 - Keep new UI in Compose + Material 3 and reuse the existing custom vector drawables in `res/drawable` instead of pulling in `material-icons-extended`.
 - Do not add new exported activities, services or receivers unless strictly required; explain why in the PR.
 - Do not add new permissions without a clear on-device-only reason.

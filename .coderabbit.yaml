@@ -1,0 +1,94 @@
+# CodeRabbit configuration for OpenDial
+# Docs: https://docs.coderabbit.ai/reference/configuration
+#
+# The CodeRabbit GitHub App still has to be installed on Danish797035/opendial
+# from https://github.com/apps/coderabbitai (one-time, by the repository owner).
+# Once installed, CodeRabbit reads this file and reviews every PR / push to main.
+language: en-US
+tone_instructions: >-
+  Be concise, constructive and specific. OpenDial is a GPL-3.0 offline-only
+  Android dialer written in Kotlin + Jetpack Compose. Prioritise user-visible
+  bugs, offline/privacy regressions, Compose state mistakes, permission changes
+  and data-loss risks in backup/customization code over style nits. Reply to
+  review comments in the language the PR author used.
+
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  high_level_summary_placeholder: "@coderabbitai summary"
+  poem: false
+  review_status: true
+  collapse_walkthrough: false
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - main
+  path_filters:
+    - "!**/build/**"
+    - "!**/.gradle/**"
+    - "!**/.kotlin/**"
+    - "!gradlew"
+    - "!gradlew.bat"
+  path_instructions:
+    - path: "app/src/main/**"
+      instructions: |
+        OpenDial is an offline-only Android dialer (Kotlin, Jetpack Compose,
+        Material 3, no third-party UI or networking libraries).
+        Blockers to flag:
+        - Any use of network APIs, INTERNET/ACCESS_NETWORK_STATE permission,
+          WebView, ads, analytics, crash reporting, tracking or remote config.
+        - Anything copied from another dialer (Jolt or any commercial app):
+          brand names, logos, sounds, wallpapers, rate banners, strings or assets.
+        - Compose state bugs: reads of mutableStateOf inside non-composable lambdas
+          that will not recompose, remember keys missing for inputs that change,
+          calling coroutines from non-suspend click lambdas, leaked Context.
+        - New permissions or exported components without a clear offline-only reason.
+        - Mutable global/static state or blocking work on the main thread.
+        Style: new UI should be Compose + Material 3 and reuse existing vector
+        drawables in res/drawable (no material-icons-extended).
+    - path: "app/src/main/AndroidManifest.xml"
+      instructions: |
+        This app promises NO INTERNET permission and an offline-only dialer role.
+        Flag any added permission that is not strictly required for on-device
+        dialing, contacts, call log, notes, audio/vibration or user-picked files.
+        Flag any new exported activity/service/receiver or intent-filter that is
+        not part of the dialer/InCallService flow.
+    - path: "app/src/main/java/com/danish/opendial/data/**"
+      instructions: |
+        Data lives in SharedPreferences / SQLite / app-private files only.
+        Check that new AppCustomSettings fields are normalized (range/whitelist),
+        serialized and parsed with safe defaults so old backups keep loading.
+        Never log phone numbers, contact names, notes or ringtone paths.
+        Keep JSON backup import tolerant of missing/extra fields.
+    - path: "app/src/main/java/com/danish/opendial/ui/**"
+      instructions: |
+        UI follows the blue-white Material 3 palette via MaterialTheme.colorScheme
+        and LocalAccentColor; dial pad colours come from dialPadPalette(preset,
+        systemDark, accent). Check both light and dark readability, and that
+        dial-pad customizations (key size 44-92 dp, digit 16-40 sp, letters 8-18 sp,
+        corner 8-50%, gaps 2-24 dp, padding 0-40 dp, shape, key style, background,
+        digit font, visibility switches) stay reachable from both the on-pad
+        Customize sheet (DialPadCustomizeSheet.kt) and the full settings screen.
+        Flag hard-coded colours that break dark mode or fixed dial pad backgrounds.
+    - path: ".github/workflows/**"
+      instructions: |
+        Workflows run on GitHub-hosted ubuntu-latest with JDK 21 and Android SDK
+        platform 37 / build-tools 36.0.0. Keep permissions minimal (contents: read),
+        pin actions to major versions, never print secrets, and do not add steps
+        that require network access from inside the app build.
+    - path: "tools/**"
+      instructions: |
+        Python 3 standard library only (no pip installs). repo_checks.py guards
+        offline permissions, forbidden dependencies, clean-room naming, version
+        consistency, secrets/binaries and dial pad settings persistence. Keep it
+        runnable with: python3 tools/repo_checks.py
+    - path: "**/*.md"
+      instructions: |
+        Keep README/PRIVACY/CONTRIBUTING honest: never claim on-device runtime
+        testing that did not happen, always disclose the debug/test signing key,
+        and keep the "no INTERNET permission" guarantee accurate.
+
+chat:
+  auto_reply: true

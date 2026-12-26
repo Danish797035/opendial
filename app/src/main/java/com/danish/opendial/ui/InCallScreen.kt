@@ -1515,14 +1515,17 @@ private fun InCallKeypadSheet(
     pad: AppCustomSettings,
     modifier: Modifier = Modifier
 ) {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val sheetBg = if (dark) Color(0xFF17191F) else Color(0xFFF4F7FD)
-    val keyBg = if (dark) Color(0xFF262932) else Color(0xFFF2F5FA)
-    val digitColor = if (dark) Color(0xFFF3F4F6) else Color(0xFF111827)
-    val letterColor = digitColor.copy(alpha = 0.42f)
-    val subtle = if (dark) Color(0xFF9AA3B2) else Color(0xFF6B7280)
+    val systemDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val accent = MaterialTheme.colorScheme.primary
+    val palette = dialPadPalette(pad.dialPadBackground, systemDark, accent)
+    val dark = palette.dark
+    val sheetBg = palette.card
+    val keyBg = palette.suggestionChip
+    val digitColor = palette.digit
+    val letterColor = palette.letter
+    val subtle = palette.subtle
     val visual = dialPadKeyVisual(pad.dialPadKeyStyle, dark)
+    val (digitFontFamily, digitFontWeight) = dialPadDigitFont(pad.dialPadFont)
     val keySize = pad.dialPadKeySize.coerceIn(52, 64)
     val digitSize = pad.dialPadDigitSize.coerceIn(18, 30)
     val letterSize = pad.dialPadLetterSize.coerceIn(8, 16)
@@ -1554,6 +1557,7 @@ private fun InCallKeypadSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(interactionSource = sheetInteraction, indication = null) {}
+                .background(Brush.verticalGradient(listOf(palette.top, palette.bottom)))
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(top = 10.dp, bottom = 10.dp),
@@ -1569,7 +1573,7 @@ private fun InCallKeypadSheet(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(if (dark) Color(0xFF262932) else Color(0xFFF2F5FA))
+                        .background(palette.suggestionChip)
                         .clickable(onClick = onClose),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1629,6 +1633,8 @@ private fun InCallKeypadSheet(
                                     haptic = pad.dialPadHaptic,
                                     letterSize = letterSize,
                                     borderColor = visual.borderColor,
+                                    digitFontFamily = digitFontFamily,
+                                    digitFontWeight = digitFontWeight,
                                     onClick = { onDigit(digit) },
                                     onLongClick = { onDigit(digit) }
                                 )

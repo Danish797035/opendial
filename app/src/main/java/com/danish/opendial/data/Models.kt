@@ -139,7 +139,11 @@ data class AppCustomSettings(
     /** elevated | tonal | outline | glass */
     val dialPadKeyStyle: String = "elevated",
     /** auto | white | sky | azure | mint | lavender | warm | accent | midnight */
-    val dialPadBackground: String = "auto"
+    val dialPadBackground: String = "auto",
+    /** inter | regular | bold | mono | serif | sans */
+    val dialPadFont: String = "inter",
+    val dialPadShowNumberCard: Boolean = true,
+    val dialPadShowSuggestion: Boolean = true
 )
 
 data class CustomizationData(
