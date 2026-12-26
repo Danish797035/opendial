@@ -119,7 +119,17 @@ data class AppCustomSettings(
     val callWaitingSound: String = "default",
     val recentlyDeletedDays: Int = 30,
     val vibrateOnAnswer: Boolean = true,
-    val appRingerEnabled: Boolean = true
+    val appRingerEnabled: Boolean = true,
+    /** style | buttons | swipe_up | swipe_right | swipe_left | swipe_any | swipe_up_only */
+    val answerGesture: String = "style",
+    // Dial pad appearance
+    val dialPadKeySize: Int = 72,
+    val dialPadDigitSize: Int = 29,
+    val dialPadGap: Int = 10,
+    /** circle | rounded | square */
+    val dialPadShape: String = "circle",
+    val dialPadShowLetters: Boolean = true,
+    val dialPadHaptic: Boolean = true
 )
 
 data class CustomizationData(
@@ -144,7 +154,8 @@ data class ResolvedCall(
     val showAddNotes: Boolean = true,
     val showRemindMe: Boolean = true,
     val showFullScreenAfterAnswer: Boolean = true,
-    val answerStyle: String = "two_button"
+    val answerStyle: String = "two_button",
+    val answerGesture: String = "style"
 )
 
 data class EndedCall(

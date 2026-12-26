@@ -81,7 +81,8 @@ class PrefsStore(context: Context) {
         flipToSilence = prefs.getBoolean("ui_flip_to_silence", false),
         contactImageBackground = prefs.getBoolean("ui_contact_image_background", false),
         disableProximity = prefs.getBoolean("ui_disable_proximity", false),
-        callbackSimCheck = prefs.getBoolean("ui_callback_sim_check", false)
+        callbackSimCheck = prefs.getBoolean("ui_callback_sim_check", false),
+        accentColor = prefs.getString("ui_accent_color", "rose") ?: "rose"
     )
 
     fun saveUiPrefs(p: UiPrefs) {
@@ -95,6 +96,7 @@ class PrefsStore(context: Context) {
             .putBoolean("ui_contact_image_background", p.contactImageBackground)
             .putBoolean("ui_disable_proximity", p.disableProximity)
             .putBoolean("ui_callback_sim_check", p.callbackSimCheck)
+            .putString("ui_accent_color", p.accentColor)
             .apply()
     }
 
@@ -134,5 +136,6 @@ data class UiPrefs(
     val flipToSilence: Boolean = false,
     val contactImageBackground: Boolean = false,
     val disableProximity: Boolean = false,
-    val callbackSimCheck: Boolean = false
+    val callbackSimCheck: Boolean = false,
+    val accentColor: String = "rose"
 )

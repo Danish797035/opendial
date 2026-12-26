@@ -366,7 +366,8 @@ class CustomizationStore(context: Context) {
             showAddNotes = settings.showAddNotes,
             showRemindMe = settings.showRemindMe,
             showFullScreenAfterAnswer = settings.showFullScreenAfterAnswer,
-            answerStyle = settings.answerStyle
+            answerStyle = settings.answerStyle,
+            answerGesture = settings.answerGesture
         )
     }
 
@@ -452,6 +453,8 @@ class CustomizationStore(context: Context) {
             "classic", "material", "compact", "banner", "fullscreen", "google"
         )
         val PROFILE_ACTIONS = listOf("none", "reject_unknown", "reject_all")
+        val ANSWER_GESTURES = listOf("style", "buttons", "swipe_up", "swipe_right", "swipe_left", "swipe_any", "swipe_up_only")
+        val DIALPAD_SHAPES = listOf("circle", "rounded", "square")
 
         const val ICON_IDS = "default,black,blue,gradient,green,ios,kitkat,kitty,samsung,whiteblue,google,pink"
 
@@ -469,14 +472,21 @@ class CustomizationStore(context: Context) {
         private fun normalizeSettings(s: AppCustomSettings): AppCustomSettings {
             val style = if (s.answerStyle in ANSWER_STYLES) s.answerStyle else "two_button"
             val icon = if (s.appIcon in ICON_IDS.split(",")) s.appIcon else "default"
+            val gesture = if (s.answerGesture in ANSWER_GESTURES) s.answerGesture else "style"
+            val shape = if (s.dialPadShape in DIALPAD_SHAPES) s.dialPadShape else "circle"
             return s.copy(
                 answerStyle = style,
+                answerGesture = gesture,
                 appIcon = icon,
                 blurRadius = s.blurRadius.coerceIn(0, 25),
                 tintPercent = s.tintPercent.coerceIn(0, 80),
                 recentlyDeletedDays = s.recentlyDeletedDays.coerceIn(1, 3650),
                 autoRedialIntervalMs = s.autoRedialIntervalMs.coerceIn(1000, 30_000),
-                autoRedialMaxCount = s.autoRedialMaxCount.coerceIn(1, 10)
+                autoRedialMaxCount = s.autoRedialMaxCount.coerceIn(1, 10),
+                dialPadKeySize = s.dialPadKeySize.coerceIn(56, 88),
+                dialPadDigitSize = s.dialPadDigitSize.coerceIn(20, 38),
+                dialPadGap = s.dialPadGap.coerceIn(4, 18),
+                dialPadShape = shape
             )
         }
 
@@ -526,6 +536,13 @@ class CustomizationStore(context: Context) {
                     .put("recentlyDeletedDays", s.recentlyDeletedDays)
                     .put("vibrateOnAnswer", s.vibrateOnAnswer)
                     .put("appRingerEnabled", s.appRingerEnabled)
+                    .put("answerGesture", s.answerGesture)
+                    .put("dialPadKeySize", s.dialPadKeySize)
+                    .put("dialPadDigitSize", s.dialPadDigitSize)
+                    .put("dialPadGap", s.dialPadGap)
+                    .put("dialPadShape", s.dialPadShape)
+                    .put("dialPadShowLetters", s.dialPadShowLetters)
+                    .put("dialPadHaptic", s.dialPadHaptic)
             )
             val contacts = JSONArray()
             data.contacts.forEach { c ->
@@ -598,7 +615,14 @@ class CustomizationStore(context: Context) {
                 callWaitingSound = o.optString("callWaitingSound", "default").ifBlank { "default" },
                 recentlyDeletedDays = o.optInt("recentlyDeletedDays", 30),
                 vibrateOnAnswer = o.optBoolean("vibrateOnAnswer", true),
-                appRingerEnabled = o.optBoolean("appRingerEnabled", true)
+                appRingerEnabled = o.optBoolean("appRingerEnabled", true),
+                answerGesture = o.optString("answerGesture", "style").ifBlank { "style" },
+                dialPadKeySize = o.optInt("dialPadKeySize", 72),
+                dialPadDigitSize = o.optInt("dialPadDigitSize", 29),
+                dialPadGap = o.optInt("dialPadGap", 10),
+                dialPadShape = o.optString("dialPadShape", "circle").ifBlank { "circle" },
+                dialPadShowLetters = o.optBoolean("dialPadShowLetters", true),
+                dialPadHaptic = o.optBoolean("dialPadHaptic", true)
             )
 
             val contacts = mutableListOf<ContactCustom>()

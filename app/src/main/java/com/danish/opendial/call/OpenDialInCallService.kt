@@ -62,6 +62,11 @@ class OpenDialInCallService : InCallService() {
         stopCustomRingtone()
     }
 
+    /** Stops the app ringtone player (used by Flip to silence). */
+    fun silenceAppRinger() {
+        stopCustomRingtone()
+    }
+
     override fun onDestroy() {
         stopCustomRingtone()
         notifications.cancel()

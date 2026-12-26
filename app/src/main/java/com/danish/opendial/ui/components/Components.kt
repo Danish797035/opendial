@@ -61,7 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.danish.opendial.R
-import com.danish.opendial.ui.theme.AccentPink
+import com.danish.opendial.ui.theme.LocalAccentColor
 import com.danish.opendial.data.BackgroundManager
 import com.danish.opendial.data.BackgroundType
 import com.danish.opendial.data.ContactItem
@@ -307,7 +307,7 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
-        color = AccentPink,
+        color = LocalAccentColor.current,
         fontWeight = FontWeight.Medium,
         modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp)
     )

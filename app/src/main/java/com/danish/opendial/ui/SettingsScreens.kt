@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,7 +64,10 @@ import com.danish.opendial.ui.components.SwitchRow
 import com.danish.opendial.ui.components.TopBar
 import com.danish.opendial.util.AppIcons
 import com.danish.opendial.util.PhoneUtils
-import com.danish.opendial.ui.theme.AccentPink
+import com.danish.opendial.ui.theme.AccentPalettes
+import com.danish.opendial.ui.theme.LocalAccentColor
+import com.danish.opendial.ui.theme.accentLabel
+import com.danish.opendial.ui.theme.normalizeAccent
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -73,7 +77,7 @@ private fun SettingsSection(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
-        color = AccentPink,
+        color = LocalAccentColor.current,
         fontWeight = FontWeight.Medium,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp)
     )
@@ -118,6 +122,8 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenAppIcons: () -> Unit,
     onOpenAppearance: () -> Unit,
+    onOpenDialPadSettings: () -> Unit,
+    onOpenAnswerGesture: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenRecentlyDeleted: () -> Unit,
     onOpenPrivacy: () -> Unit,
@@ -176,7 +182,7 @@ fun SettingsScreen(
             )
             SettingRow(
                 title = "Color",
-                subtitle = "Rose",
+                subtitle = "${accentLabel(vm.uiPrefs.accentColor)} · theme, black mode and accent colour",
                 iconRes = R.drawable.palette_fill_w200,
                 iconTint = MaterialTheme.colorScheme.primary,
                 onClick = onOpenAppearance
@@ -227,6 +233,14 @@ fun SettingsScreen(
 
             // ---------------- Dial Pad ----------------
             SettingsSection("Dial Pad")
+            val dpSettings = vm.custom.settings
+            SettingRow(
+                title = "Dial pad size & style",
+                subtitle = "${dpSettings.dialPadKeySize} dp keys · ${dialPadShapeLabel(dpSettings.dialPadShape)} · " +
+                    (if (dpSettings.dialPadShowLetters) "letters on" else "letters off"),
+                iconRes = R.drawable.dialpad_fill_pref,
+                onClick = onOpenDialPadSettings
+            )
             SwitchRow(
                 title = "Dial pad tone",
                 subtitle = "Play a tone when you tap dial pad keys",
@@ -315,6 +329,12 @@ fun SettingsScreen(
 
             // ---------------- Call ----------------
             SettingsSection("Call")
+            SettingRow(
+                title = "Call pick gesture",
+                subtitle = answerGestureLabel(vm.custom.settings.answerGesture),
+                iconRes = R.drawable.swipe_fill,
+                onClick = onOpenAnswerGesture
+            )
             SettingRow(
                 title = "Default SIM Card",
                 subtitle = "Always ask",
@@ -578,7 +598,7 @@ fun SettingsScreen(
     if (confirmReset) {
         ConfirmDialog(
             title = "Restore default settings?",
-            message = "Call screen, background, blur, tint, answering style, app icon, auto redial and voicemail settings return to defaults. Contacts, groups, profiles, blocked numbers, notes and favourites are kept.",
+            message = "Call screen, background, blur, tint, answering style, call pick gesture, dial pad size and style, accent colour, app icon, auto redial and voicemail settings return to defaults. Contacts, groups, profiles, blocked numbers, notes and favourites are kept.",
             confirmLabel = "Reset",
             onConfirm = {
                 vm.resetDefaultSettings()
@@ -623,25 +643,44 @@ fun AppearanceScreen(vm: DialerViewModel, onBack: () -> Unit) {
                 selected = current == "dark",
                 onClick = { vm.updateThemeMode("dark") }
             )
-            SettingsSection("Accent")
-            Row(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
+            SettingsSection("Accent colour")
+            val currentAccent = normalizeAccent(vm.uiPrefs.accentColor)
+            AccentPalettes.forEach { spec ->
+                val selected = spec.id == currentAccent
+                Row(
                     modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(Color(0xFFFF365A), Color(0xFFB3123A))))
-                )
-                Spacer(Modifier.width(14.dp))
-                Column {
-                    Text("Rose", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
-                    Text("#FF365A", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        .fillMaxWidth()
+                        .clickable { vm.updateUiPrefs { it.copy(accentColor = spec.id) } }
+                        .padding(horizontal = 20.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(spec.accent)
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            spec.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                        Text(
+                            if (spec.id == "rose") "Default pink" else "${spec.label} accent",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    RadioButton(
+                        selected = selected,
+                        onClick = { vm.updateUiPrefs { it.copy(accentColor = spec.id) } }
+                    )
                 }
             }
             Text(
-                "The call screen background, blur and tint can be changed in Customize call screen.",
+                "Accent colour changes buttons, highlights, category headings and the dial pad accent. Call screen background, blur and tint can be changed in Customize call screen.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)

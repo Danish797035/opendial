@@ -58,8 +58,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.danish.opendial.ui.AboutScreen
+import com.danish.opendial.ui.AnswerGestureScreen
 import com.danish.opendial.ui.AnsweringStylesScreen
 import com.danish.opendial.ui.AppIconScreen
+import com.danish.opendial.ui.DialPadSettingsScreen
 import com.danish.opendial.ui.AfterCallSettingsScreen
 import com.danish.opendial.ui.AppearanceScreen
 import com.danish.opendial.ui.AutoRedialScreen
@@ -109,7 +111,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val vm = viewModel
-            OpenDialTheme(themeMode = vm.themeMode, blackTheme = vm.uiPrefs.blackTheme) {
+            OpenDialTheme(
+                themeMode = vm.themeMode,
+                blackTheme = vm.uiPrefs.blackTheme,
+                accentColor = vm.uiPrefs.accentColor
+            ) {
                 DialerRoot(
                     vm = vm,
                     dialRequest = pendingDial.value,
@@ -399,6 +405,8 @@ private fun DialerRoot(
                     onBack = { pop() },
                     onOpenAppIcons = { push("icons") },
                     onOpenAppearance = { push("appearance") },
+                    onOpenDialPadSettings = { push("dialpad") },
+                    onOpenAnswerGesture = { push("gesture") },
                     onOpenBackup = { push("backup") },
                     onOpenRecentlyDeleted = { push("deleted") },
                     onOpenPrivacy = { push("privacy") },
@@ -425,9 +433,13 @@ private fun DialerRoot(
                     vm = vm,
                     onBack = { pop() },
                     onOpenAnswerStyles = { push("styles") },
+                    onOpenAnswerGesture = { push("gesture") },
+                    onOpenDialPad = { push("dialpad") },
                     onOpenAppIcon = { push("icons") }
                 )
-                route == "styles" -> AnsweringStylesScreen(vm = vm, onBack = { pop() })
+                route == "styles" -> AnsweringStylesScreen(vm = vm, onBack = { pop() }, onOpenGesture = { push("gesture") })
+                route == "gesture" -> AnswerGestureScreen(vm = vm, onBack = { pop() })
+                route == "dialpad" -> DialPadSettingsScreen(vm = vm, onBack = { pop() })
                 route == "icons" -> AppIconScreen(vm = vm, onBack = { pop() })
                 route == "status" -> CallStatusScreen(vm = vm, onBack = { pop() })
                 route == "manage" -> ManageCallsScreen(

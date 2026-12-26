@@ -27,9 +27,11 @@ class InCallActivity : ComponentActivity() {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        val themeMode = PrefsStore(this).themeMode
+        val prefs = PrefsStore(this)
+        val themeMode = prefs.themeMode
+        val ui = prefs.getUiPrefs()
         setContent {
-            OpenDialTheme(themeMode = themeMode) {
+            OpenDialTheme(themeMode = themeMode, blackTheme = ui.blackTheme, accentColor = ui.accentColor) {
                 InCallScreen()
             }
         }

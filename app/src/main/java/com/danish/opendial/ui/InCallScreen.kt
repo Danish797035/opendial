@@ -1,24 +1,33 @@
 package com.danish.opendial.ui
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.ToneGenerator
 import android.os.Build
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.widget.Toast
 import android.widget.VideoView
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -47,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -59,16 +70,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -79,6 +95,7 @@ import com.danish.opendial.data.BackgroundType
 import com.danish.opendial.data.ContactsRepository
 import com.danish.opendial.data.CustomizationStore
 import com.danish.opendial.data.NotesRepository
+import com.danish.opendial.data.PrefsStore
 import com.danish.opendial.data.ResolvedCall
 import com.danish.opendial.ui.components.CallBackgroundView
 import com.danish.opendial.ui.components.ContactAvatar
@@ -88,6 +105,8 @@ import com.danish.opendial.ui.theme.CallRed
 import com.danish.opendial.util.AfterCallState
 import com.danish.opendial.util.NoteReminders
 import com.danish.opendial.util.PhoneUtils
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -158,6 +177,27 @@ fun InCallScreen() {
         }
     }
 
+    val uiPrefs = remember { PrefsStore(context).getUiPrefs() }
+    val contactImage by androidx.compose.runtime.produceState<ImageBitmap?>(
+        initialValue = null,
+        contact?.contactId,
+        uiPrefs.contactImageBackground,
+        resolved.backgroundType
+    ) {
+        val c = contact
+        value = if (uiPrefs.contactImageBackground && resolved.backgroundType == BackgroundType.NONE && c != null && c.contactId > 0) {
+            withContext(Dispatchers.IO) {
+                try {
+                    ContactsRepository.loadAvatar(context, c.contactId)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        } else {
+            null
+        }
+    }
+
     var elapsedSeconds by remember { mutableStateOf(0L) }
     val activeSince = if (current.isActive) current.activeSinceMillis else null
     LaunchedEffect(activeSince) {
@@ -211,6 +251,72 @@ fun InCallScreen() {
         }
     }
 
+    // Flip to silence: face-down gesture while ringing.
+    DisposableEffect(uiPrefs.flipToSilence, current.isRinging) {
+        val sensorManager = if (uiPrefs.flipToSilence && current.isRinging) {
+            context.getSystemService(SensorManager::class.java)
+        } else {
+            null
+        }
+        val sensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        var silenced = false
+        val listener: SensorEventListener? = if (sensorManager != null && sensor != null) {
+            object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    if (silenced) return
+                    val z = event.values.getOrNull(2) ?: return
+                    if (z < -8.5f) {
+                        silenced = true
+                        silenceIncomingCall(context)
+                    }
+                }
+
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+            }
+        } else {
+            null
+        }
+        if (sensorManager != null && sensor != null && listener != null) {
+            try {
+                sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+            } catch (_: Exception) {
+            }
+        }
+        onDispose {
+            if (sensorManager != null && listener != null) {
+                try {
+                    sensorManager.unregisterListener(listener)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    // Proximity screen-off during earpiece calls unless disabled in Settings.
+    DisposableEffect(current.isActive, current.isSpeaker, current.isBluetooth, uiPrefs.disableProximity) {
+        val pm = if (current.isActive && !current.isSpeaker && !current.isBluetooth && !uiPrefs.disableProximity) {
+            context.getSystemService(PowerManager::class.java)
+        } else {
+            null
+        }
+        var lock: PowerManager.WakeLock? = null
+        if (pm != null) {
+            try {
+                @Suppress("DEPRECATION")
+                lock = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "OpenDial:proximity")
+                lock?.acquire()
+            } catch (_: Exception) {
+                lock = null
+            }
+        }
+        onDispose {
+            try {
+                if (lock?.isHeld == true) lock?.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     var showNoteDialog by remember { mutableStateOf(false) }
     var showDtmf by remember { mutableStateOf(false) }
     var showAddCall by remember { mutableStateOf(false) }
@@ -227,6 +333,15 @@ fun InCallScreen() {
             tintPercent = resolved.tintPercent,
             wallpaperId = if (resolved.backgroundType == BackgroundType.GRADIENT) resolved.backgroundPath else null
         )
+        val bgImage = contactImage
+        if (bgImage != null) {
+            Image(
+                bitmap = bgImage,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         if (resolved.backgroundType == BackgroundType.NONE || resolved.backgroundType == BackgroundType.GRADIENT) {
             Box(
                 Modifier
@@ -247,6 +362,18 @@ fun InCallScreen() {
                 modifier = Modifier.fillMaxSize()
             )
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+        }
+
+        // Flash alerts: pulse a white overlay while the phone is ringing.
+        if (uiPrefs.flashAlerts && current.isRinging) {
+            val flashTransition = rememberInfiniteTransition(label = "flashAlerts")
+            val flashAlpha by flashTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 0.55f,
+                animationSpec = infiniteRepeatable(animation = tween(420), repeatMode = RepeatMode.Reverse),
+                label = "flashAlpha"
+            )
+            Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = flashAlpha)))
         }
 
         Column(
@@ -312,6 +439,7 @@ fun InCallScreen() {
             if (current.isRinging) {
                 IncomingCallControls(
                     style = resolved.answerStyle,
+                    gesture = resolved.answerGesture,
                     showRemindMe = resolved.showRemindMe,
                     speakerOn = current.isSpeaker,
                     onAnswer = { InCallManager.answer() },
@@ -437,6 +565,21 @@ private fun vibrateOnce(context: Context, millis: Long) {
     }
 }
 
+private fun silenceIncomingCall(context: Context) {
+    try {
+        context.getSystemService(android.telecom.TelecomManager::class.java)?.silenceRinger()
+    } catch (_: Exception) {
+    }
+    try {
+        InCallManager.silenceRinger()
+    } catch (_: Exception) {
+    }
+    try {
+        context.getSystemService(Vibrator::class.java)?.cancel()
+    } catch (_: Exception) {
+    }
+}
+
 @Composable
 private fun VideoRingtoneView(path: String, modifier: Modifier = Modifier) {
     androidx.compose.runtime.key(path) {
@@ -481,6 +624,7 @@ private fun callStatusText(state: InCallManager.CallUiState, elapsedSeconds: Lon
 @Composable
 private fun IncomingCallControls(
     style: String,
+    gesture: String,
     showRemindMe: Boolean,
     speakerOn: Boolean,
     onAnswer: () -> Unit,
@@ -489,30 +633,6 @@ private fun IncomingCallControls(
     onRemindMe: () -> Unit,
     onRejectMessage: () -> Unit
 ) {
-    val swipeStyle = style == "swipe_up" || style == "glide" || style == "simple_you"
-    if (swipeStyle) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SmallGlassButton(iconRes = R.drawable.ic_volume_up, label = if (speakerOn) "Speaker on" else "Speaker", onClick = onToggleSpeaker)
-                SmallGlassButton(iconRes = R.drawable.ic_chat, label = "Message", onClick = onRejectMessage)
-                if (showRemindMe) {
-                    SmallGlassButton(iconRes = R.drawable.ic_bell, label = "Remind me", onClick = onRemindMe)
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            SwipeToAnswer(
-                styleLabel = answerStyleLabel(style),
-                onAnswer = onAnswer,
-                onDecline = onDecline
-            )
-        }
-        return
-    }
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -524,8 +644,29 @@ private fun IncomingCallControls(
             SmallGlassButton(iconRes = R.drawable.ic_bell, label = "Remind me", onClick = onRemindMe)
         }
     }
-    Spacer(Modifier.height(18.dp))
+    Spacer(Modifier.height(16.dp))
 
+    val effective = resolveAnswerGesture(gesture, style)
+    if (effective == "buttons") {
+        AnswerButtonsByStyle(style = style, onAnswer = onAnswer, onDecline = onDecline)
+    } else {
+        GestureAnswer(gesture = effective, onAnswer = onAnswer, onDecline = onDecline)
+    }
+}
+
+/** Picks the gesture actually shown on screen: explicit gestures win; "style" follows the answering style. */
+private fun resolveAnswerGesture(gesture: String, style: String): String {
+    val explicit = setOf("buttons", "swipe_up", "swipe_right", "swipe_left", "swipe_any", "swipe_up_only")
+    if (gesture in explicit) return gesture
+    return if (style == "swipe_up" || style == "glide" || style == "simple_you") "swipe_up" else "buttons"
+}
+
+@Composable
+private fun AnswerButtonsByStyle(
+    style: String,
+    onAnswer: () -> Unit,
+    onDecline: () -> Unit
+) {
     when (style) {
         "glow" -> {
             Row(
@@ -612,7 +753,6 @@ private fun IncomingCallControls(
                     label = "Answer",
                     background = CallGreen,
                     size = if (style == "fullscreen" || isGoogle) 72.dp else 68.dp,
-                    iconResRotate = if (style == "material" || isGoogle) 0f else 0f,
                     onClick = onAnswer
                 )
             }
@@ -621,89 +761,181 @@ private fun IncomingCallControls(
 }
 
 @Composable
-private fun SwipeToAnswer(
-    styleLabel: String,
+private fun GestureAnswer(
+    gesture: String,
     onAnswer: () -> Unit,
     onDecline: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val offsetY = remember { Animatable(0f) }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(250.dp)
-            .pointerInput(Unit) {
-                val threshold = 150.dp.toPx()
-                detectVerticalDragGestures(
-                    onDragEnd = {
-                        scope.launch {
-                            when {
-                                offsetY.value <= -threshold -> {
-                                    offsetY.animateTo(-threshold * 1.2f, tween(120))
-                                    onAnswer()
-                                }
-                                offsetY.value >= threshold -> {
-                                    offsetY.animateTo(threshold * 1.2f, tween(120))
-                                    onDecline()
-                                }
-                                else -> offsetY.animateTo(0f)
-                            }
-                        }
-                    },
-                    onDragCancel = {
-                        scope.launch { offsetY.animateTo(0f) }
-                    },
-                    onVerticalDrag = { change, dragAmount ->
-                        change.consume()
-                        scope.launch {
-                            offsetY.snapTo((offsetY.value + dragAmount).coerceIn(-threshold * 1.4f, threshold * 1.4f))
-                        }
-                    }
-                )
-            },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            painterResource(R.drawable.ic_expand_more),
-            contentDescription = null,
-            tint = CallGreen.copy(alpha = 0.9f),
-            modifier = Modifier
-                .size(28.dp)
-                .rotate(180f)
-        )
-        Text("Swipe up to answer", color = CallGreen, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(10.dp))
-        Box(
-            modifier = Modifier
-                .size(68.dp)
-                .graphicsLayer { translationY = offsetY.value }
-                .clip(CircleShape)
-                .background(CallGreen),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(painterResource(R.drawable.ic_call), contentDescription = "Answer", tint = Color.White, modifier = Modifier.size(30.dp))
+    val offset = remember(gesture) { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val density = LocalDensity.current
+    val threshold = with(density) { 105.dp.toPx() }
+    val limit = with(density) { 150.dp.toPx() }
+    var handled by remember(gesture) { mutableStateOf(false) }
+    val isUpOnly = gesture == "swipe_up_only"
+
+    fun clampDrag(current: Offset, drag: Offset): Offset {
+        var x = current.x + drag.x
+        var y = current.y + drag.y
+        when (gesture) {
+            "swipe_up", "swipe_up_only" -> x = 0f
+            "swipe_right", "swipe_left" -> y = 0f
         }
-        Spacer(Modifier.height(10.dp))
-        Text("Swipe down to decline", color = CallRed.copy(alpha = 0.95f), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-        Icon(
-            painterResource(R.drawable.ic_expand_more),
-            contentDescription = null,
-            tint = CallRed.copy(alpha = 0.9f),
-            modifier = Modifier.size(28.dp)
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(styleLabel, color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall)
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(onClick = onDecline) {
-                Text("Decline", color = CallRed, fontWeight = FontWeight.SemiBold)
+        return Offset(x.coerceIn(-limit, limit), y.coerceIn(-limit, limit))
+    }
+
+    fun decide(value: Offset): String? {
+        val x = value.x
+        val y = value.y
+        return when (gesture) {
+            "swipe_up_only" -> if (-y >= threshold) "answer" else null
+            "swipe_up" -> when {
+                -y >= threshold -> "answer"
+                y >= threshold -> "decline"
+                else -> null
             }
-            TextButton(onClick = onAnswer) {
-                Text("Answer", color = CallGreen, fontWeight = FontWeight.SemiBold)
+            "swipe_right" -> when {
+                x >= threshold -> "answer"
+                -x >= threshold -> "decline"
+                else -> null
             }
+            "swipe_left" -> when {
+                -x >= threshold -> "answer"
+                x >= threshold -> "decline"
+                else -> null
+            }
+            "swipe_any" -> if (abs(x) >= abs(y)) {
+                when {
+                    x >= threshold -> "answer"
+                    -x >= threshold -> "decline"
+                    else -> null
+                }
+            } else {
+                when {
+                    -y >= threshold -> "answer"
+                    y >= threshold -> "decline"
+                    else -> null
+                }
+            }
+            else -> null
         }
     }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (isUpOnly) 168.dp else 196.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color.White.copy(alpha = 0.10f))
+                .pointerInput(gesture) {
+                    detectDragGestures(
+                        onDragStart = { handled = false },
+                        onDragCancel = {
+                            scope.launch { offset.animateTo(Offset.Zero) }
+                        },
+                        onDragEnd = {
+                            if (handled) return@detectDragGestures
+                            val decision = decide(offset.value)
+                            if (decision == null) {
+                                scope.launch { offset.animateTo(Offset.Zero) }
+                            } else {
+                                scope.launch {
+                                    handled = true
+                                    val start = offset.value
+                                    val target = when (gesture) {
+                                        "swipe_up", "swipe_up_only" -> Offset(0f, -limit)
+                                        "swipe_right" -> Offset(limit, 0f)
+                                        "swipe_left" -> Offset(-limit, 0f)
+                                        else -> if (abs(start.x) >= abs(start.y)) {
+                                            Offset(if (start.x >= 0) limit else -limit, 0f)
+                                        } else {
+                                            Offset(0f, if (start.y <= 0) -limit else limit)
+                                        }
+                                    }
+                                    offset.animateTo(target, tween(130))
+                                    if (decision == "answer") onAnswer() else onDecline()
+                                }
+                            }
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            scope.launch { offset.snapTo(clampDrag(offset.value, dragAmount)) }
+                        }
+                    )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            when (gesture) {
+                "swipe_up" -> {
+                    GestureHint("↑  Swipe up to answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
+                    GestureHint("↓  Swipe down to decline", CallRed, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
+                }
+                "swipe_up_only" -> {
+                    GestureHint("↑  Slide up to answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
+                    GestureHint("↓  Swipe down does nothing", Color.White.copy(alpha = 0.65f), Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
+                }
+                "swipe_right" -> {
+                    GestureHint("← Decline", CallRed, Modifier.align(Alignment.CenterStart).padding(start = 12.dp))
+                    GestureHint("Answer →", CallGreen, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp))
+                }
+                "swipe_left" -> {
+                    GestureHint("← Answer", CallGreen, Modifier.align(Alignment.CenterStart).padding(start = 12.dp))
+                    GestureHint("Decline →", CallRed, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp))
+                }
+                "swipe_any" -> {
+                    GestureHint("↑ Answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
+                    GestureHint("↓ Decline", CallRed, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+                    GestureHint("← Decline", CallRed, Modifier.align(Alignment.CenterStart).padding(start = 10.dp))
+                    GestureHint("Answer →", CallGreen, Modifier.align(Alignment.CenterEnd).padding(end = 10.dp))
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(74.dp)
+                    .offset { IntOffset(offset.value.x.roundToInt(), offset.value.y.roundToInt()) }
+                    .graphicsLayer {
+                        shadowElevation = 16f
+                        shape = CircleShape
+                        clip = true
+                    }
+                    .background(CallGreen),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_call),
+                    contentDescription = "Answer",
+                    tint = Color.White,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+        }
+        if (isUpOnly) {
+            Spacer(Modifier.height(10.dp))
+            CallCircleButton(
+                iconRes = R.drawable.ic_call_end,
+                label = "Decline",
+                background = CallRed,
+                size = 60.dp,
+                onClick = onDecline
+            )
+        }
+    }
+}
+
+@Composable
+private fun GestureHint(text: String, color: Color, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        color = color,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.35f))
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    )
 }
 
 @Composable

@@ -105,6 +105,59 @@ val AnswerStyles = listOf(
 
 fun answerStyleLabel(id: String): String = AnswerStyles.firstOrNull { it.id == id }?.label ?: "Two button"
 
+data class AnswerGestureInfo(
+    val id: String,
+    val label: String,
+    val description: String,
+    @DrawableRes val icon: Int
+)
+
+val AnswerGestures = listOf(
+    AnswerGestureInfo(
+        "style", "Match answering style",
+        "Button styles use tap buttons; swipe styles use swipe up / down",
+        R.drawable.ic_style
+    ),
+    AnswerGestureInfo(
+        "buttons", "Tap buttons",
+        "Classic Decline and Answer buttons (for any answering style)",
+        R.drawable.ic_call
+    ),
+    AnswerGestureInfo(
+        "swipe_up", "Swipe up",
+        "Swipe up to answer · swipe down to decline",
+        R.drawable.ic_expand_less_22px
+    ),
+    AnswerGestureInfo(
+        "swipe_right", "Swipe right",
+        "Swipe right to answer · swipe left to decline",
+        R.drawable.ic_call_made
+    ),
+    AnswerGestureInfo(
+        "swipe_left", "Swipe left",
+        "Swipe left to answer · swipe right to decline",
+        R.drawable.ic_call_received
+    ),
+    AnswerGestureInfo(
+        "swipe_any", "Any direction",
+        "Swipe up or right to answer · down or left to decline",
+        R.drawable.swipe_fill
+    ),
+    AnswerGestureInfo(
+        "swipe_up_only", "Slide up + Decline button",
+        "Swipe up to answer, tap the red Decline button to reject",
+        R.drawable.ic_call_end
+    )
+)
+
+fun answerGestureLabel(id: String): String = AnswerGestures.firstOrNull { it.id == id }?.label ?: "Match answering style"
+
+fun dialPadShapeLabel(id: String): String = when (id) {
+    "rounded" -> "Rounded"
+    "square" -> "Square"
+    else -> "Circle"
+}
+
 fun profileActionLabel(action: String): String = when (action) {
     "reject_unknown" -> "Reject unknown callers"
     "reject_all" -> "Reject all calls"
@@ -413,6 +466,8 @@ fun PersonalizeScreen(
     vm: DialerViewModel,
     onBack: () -> Unit,
     onOpenAnswerStyles: () -> Unit,
+    onOpenAnswerGesture: () -> Unit,
+    onOpenDialPad: () -> Unit,
     onOpenAppIcon: () -> Unit
 ) {
     val settings = vm.custom.settings
@@ -442,6 +497,19 @@ fun PersonalizeScreen(
                 subtitle = answerStyleLabel(settings.answerStyle),
                 iconRes = R.drawable.ic_style,
                 onClick = onOpenAnswerStyles
+            )
+            SettingRow(
+                title = "Call pick gesture",
+                subtitle = answerGestureLabel(settings.answerGesture),
+                iconRes = R.drawable.swipe_fill,
+                onClick = onOpenAnswerGesture
+            )
+            SettingRow(
+                title = "Dial pad size & style",
+                subtitle = "${settings.dialPadKeySize} dp keys · ${dialPadShapeLabel(settings.dialPadShape)} · " +
+                    (if (settings.dialPadShowLetters) "letters on" else "letters off"),
+                iconRes = R.drawable.dialpad_fill_pref,
+                onClick = onOpenDialPad
             )
             SettingRow(
                 title = "App icon",
@@ -525,7 +593,7 @@ fun PersonalizeScreen(
 // ---- Answering styles ----------------------------------------------------
 
 @Composable
-fun AnsweringStylesScreen(vm: DialerViewModel, onBack: () -> Unit) {
+fun AnsweringStylesScreen(vm: DialerViewModel, onBack: () -> Unit, onOpenGesture: () -> Unit) {
     val current = vm.custom.settings.answerStyle
     Column(
         modifier = Modifier
@@ -539,6 +607,13 @@ fun AnsweringStylesScreen(vm: DialerViewModel, onBack: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp)
         ) {
+            SettingRow(
+                title = "Call pick gesture",
+                subtitle = answerGestureLabel(vm.custom.settings.answerGesture) +
+                    " · choose swipe direction, buttons or any direction",
+                iconRes = R.drawable.swipe_fill,
+                onClick = onOpenGesture
+            )
             Text(
                 "Choose how incoming calls look and how you answer them. All 12 styles are free and unlocked.",
                 style = MaterialTheme.typography.bodySmall,
@@ -598,6 +673,47 @@ fun AnsweringStylesScreen(vm: DialerViewModel, onBack: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+// ---- Call pick gesture ---------------------------------------------------
+
+@Composable
+fun AnswerGestureScreen(vm: DialerViewModel, onBack: () -> Unit) {
+    val current = vm.custom.settings.answerGesture
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        TopBar(title = "Call pick gesture", onBack = onBack)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 32.dp)
+        ) {
+            Text(
+                "Choose how you pick up and reject incoming calls. The gesture works with every answering style — explicit gestures override a style's own swipe layout.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+            )
+            AnswerGestures.forEach { gesture ->
+                val selected = gesture.id == current
+                SettingRow(
+                    title = gesture.label,
+                    subtitle = gesture.description,
+                    iconRes = gesture.icon,
+                    iconTint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    onClick = { vm.updateSettings { it.copy(answerGesture = gesture.id) } },
+                    trailing = {
+                        RadioButton(selected = selected, onClick = { vm.updateSettings { it.copy(answerGesture = gesture.id) } })
+                    }
+                )
+            }
+            InfoCard("Tip: swipe gestures show a live hint on the incoming call screen. The threshold is about a third of the screen width, so accidental touches do not answer calls.")
         }
     }
 }

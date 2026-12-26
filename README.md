@@ -14,6 +14,14 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 
 ## What's new
 
+### v2.1.3 (call pick gestures, adjustable dial pad, more customization)
+
+- **Call pick gestures — 7 options** in Settings › Call, Personalize and Answering styles: *Match answering style* (default), *Tap buttons*, *Swipe up* (up = answer, down = decline), *Swipe right* (right = answer, left = decline), *Swipe left* (left = answer, right = decline), *Any direction* (up/right = answer, down/left = decline) and *Slide up + Decline button*. Gestures work over any answering style, with direction hints and a draggable answer knob.
+- **Dial pad size & style screen** (Settings › Dial Pad or Personalize) with a live preview: key size 56–88 dp, digit size 20–38 sp, key spacing 4–18 dp, key shape (Circle / Rounded / Square), show letters toggle and key press vibration toggle. Changes apply to the dial pad immediately and are saved in backups.
+- **Accent colour picker** in Appearance with 8 palettes (Rose default, Blue, Green, Purple, Orange, Teal, Red, Graphite); button, highlight and heading colours update across the app.
+- **More switches now actually work:** Swipe right to call / left to text in Recents, screen flash pulse on incoming calls, Flip to silence (accelerometer), contact photo as call-screen background when no custom background is assigned, and disable proximity sensor during earpiece calls. All preferences (including the new ones) are included in local backups.
+- **UI text and copy:** unchanged offline-first behaviour — no ads, no tracking, **no `INTERNET` permission**.
+
 ### v2.1.2 (fresh dial pad)
 
 - **Redesigned dial pad** — circular 72 dp keys with 29 sp digits and spaced 11 sp letters, subtle tonal sheet, no divider lines and no long instruction paragraph.
@@ -65,7 +73,7 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 | --- | --- |
 | **Bottom navigation** | **Notes**, **Favourites**, **Recents** (default), **Contacts** — in a pink Material 3 theme with light, dark and system modes. |
 | **Search** | Top search pill — searches contacts, notes and numbers across all tabs, with dial-any-number card. |
-| **Dial pad** | Bottom-sheet keypad with large keys, long-press `0` for `+`, long-press `2`–`9` for speed dial, live contact-name preview, DTMF tones while in a call. |
+| **Dial pad** | Bottom-sheet keypad with adjustable key size (56–88 dp), digit size, spacing, Circle / Rounded / Square shapes, optional letters, haptic feedback and a live preview; long-press `0` for `+`, long-press `2`–`9` for speed dial, live contact-name preview, DTMF tones. |
 | **Recents** | Full device call log with type icons, duration, tap-to-call, call-back, multi-select delete to **Recently deleted**, filter (All / Missed / Incoming / Outgoing) and a "Make OpenDial your default dialer" banner when not default. |
 | **Contacts & Favourites** | Searchable contacts with avatars, tap-to-call, favourite starring, ABCD sections, contact detail with call, message, history, note, custom background / ringtone / call status / group. |
 | **Notes** | Local SQLite notes linked to a name/number, searchable, editable, callable; optional date & time reminder notification. |
@@ -80,16 +88,17 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 | **Call-screen backgrounds** | **12 built-in gradients** (Rose, Sunset, Violet, Ocean, Mint, Peach, Midnight, Lime, Coral, Lavender, Sky, Graphite) plus your own photo or looping video. Assigned to the default call screen, a contact, a group or a time profile. |
 | **Blur & tint** | Per-background blur (default 8) and dark tint (default 35 %) sliders. Blur uses Android 12+ RenderEffect; older versions show the unblurred image. |
 | **Answering styles** | 12 styles — Two button, Swipe up, Glide, Simple you, Glow light, Aura, Classic, Material, Compact, Banner, Fullscreen, Google. |
+| **Call pick gestures** | Match answering style (default), Tap buttons, Swipe up, Swipe right, Swipe left, Any direction (up/right answer · down/left decline), or Slide up + Decline button — works with every answering style. |
 | **Ringtones** | Custom audio ringtone per contact / group / profile, default app ringtone, video ringtones (muted looping video with its own audio), app ringer on/off, vibrate on answer. |
 | **Call status** | Emoji + short text per contact, displayed on the open call screen — stored and matched entirely on-device. |
 | **Call groups** | Named groups of contacts that share one call-screen background and ringtone. |
 | **Call profiles** | Time-and-day profiles (e.g. 22:00–07:00) with background, ringtone, vibrate and rejection rules: none / reject unknown callers / reject all calls. |
 | **Blocked numbers** | Local blocklist enforced by OpenDial's `CallScreeningService` (requires the Call screening role on Android 10+). |
 | **Auto redial** | When a call ends quickly, redial after 1 / 2 / 5 seconds up to a chosen retry count, with a cancel notification. |
-| **Personalize** | 12 app icons (Default, Black, Blue, Gradient, Green, Minimal, KitKat, Kitty, One, White Blue, Pixel, Rose), answering style, app ringer and default ringtone. |
+| **Personalize** | 12 app icons (Default, Black, Blue, Gradient, Green, Minimal, KitKat, Kitty, One, White Blue, Pixel, Rose), answering style, call pick gesture, dial pad size & style, app ringer and default ringtone. |
 | **After-call options** | Toggle the after-call summary, voicemail number, add-note and remind-me shortcuts, full-screen-after-answer. |
 | **In-call options** | Call-waiting sound (Default / Beep / Vibrate / Silent), hold, mute, speaker, add call, merge, swap, DTMF, add note, remind me, call reject messages. |
-| **Settings** | Theme, default background, permissions, default dialer, call screening role, reset to defaults, backup & restore, privacy, about. |
+| **Settings** | Theme, black theme, 8 accent colour palettes, default background, dial pad size & style, call pick gesture, wired call switches (swipe to call/text, flash alerts, flip to silence, contact image background, proximity off, auto redial), permissions, default dialer, call screening role, reset to defaults, backup & restore, privacy, about. |
 
 ### Paid in the original → free & offline in OpenDial
 
@@ -260,10 +269,11 @@ Exports are plain UTF-8 JSON written wherever you choose via the system file pic
 
 ---
 
-## Known limitations (v2.1.2)
+## Known limitations (v2.1.3)
 
-- **No on-device runtime testing yet.** This release was verified by a successful debug + release build, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs is still pending. Bug reports with device/Android version are very welcome.
-- Several switches added for settings parity are saved as preferences but do not yet change call behaviour: Swipe to call or text, Flash alerts, Flip to silence, Contact image as background, Disable proximity sensor during calls and Callback SIM check. Call Bubble and Quick responses show an explanation instead of a toggle.
+- **No on-device runtime testing yet.** This release was verified by a successful debug + release build, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs (including the new pick gestures, dial pad sizing, accent palettes and sensor-based switches) is still pending. Bug reports with device/Android version are very welcome.
+- **Still preference-only / informational:** Callback SIM check is saved as a preference but does not change call behaviour yet; Call Bubble and Quick responses show an explanation instead of a toggle.
+- **Sensor-based features depend on hardware and OEM battery policies:** Flip to silence uses the accelerometer while ringing (silences the ringtone and vibration, it does not reject the call); Disable proximity sensor uses a proximity wake lock during earpiece calls; Flash alerts pulses a white screen overlay (not the camera LED flash); Contact image as background only applies when no custom background is assigned and the contact has a photo.
 - Default SIM Card opens the system SIM settings; in-app per-call SIM selection is not implemented.
 - Tags, user avatars, social links and online cloud features from commercial dialers are intentionally absent (offline equivalents only).
 - No call recording, SIP/VoIP accounts, video calling or manual dual-SIM picker (the system default SIM is used).

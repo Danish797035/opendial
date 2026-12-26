@@ -274,6 +274,14 @@ object InCallManager {
         primaryCall()?.takeIf { it.details.state == Call.STATE_RINGING || it.details.state == Call.STATE_SIMULATED_RINGING }?.answer(0)
     }
 
+    /** Stops the custom app ringtone (used by Flip to silence). */
+    fun silenceRinger() {
+        try {
+            service?.silenceAppRinger()
+        } catch (_: Exception) {
+        }
+    }
+
     fun reject() {
         val call = primaryCall() ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

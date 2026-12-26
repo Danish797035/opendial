@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -78,9 +79,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -91,6 +94,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.danish.opendial.DialerViewModel
@@ -440,9 +444,33 @@ fun RecentsTab(
                         val isExpanded = expanded == item.id
                         val selecting = selection.isNotEmpty()
                         val checked = item.id in selection
+                        val swipeEnabled = vm.uiPrefs.swipeToCall
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(
+                                    if (swipeEnabled) Modifier.pointerInput(item.id, selecting) {
+                                        if (selecting) return@pointerInput
+                                        var dragged = 0f
+                                        detectHorizontalDragGestures(
+                                            onDragStart = { dragged = 0f },
+                                            onDragCancel = { dragged = 0f },
+                                            onDragEnd = {
+                                                val threshold = 105.dp.toPx()
+                                                if (dragged > threshold) {
+                                                    PhoneUtils.call(context, item.number)
+                                                } else if (dragged < -threshold) {
+                                                    PhoneUtils.sendSms(context, item.number)
+                                                }
+                                                dragged = 0f
+                                            },
+                                            onHorizontalDrag = { change, dragAmount ->
+                                                change.consume()
+                                                dragged += dragAmount
+                                            }
+                                        )
+                                    } else Modifier
+                                )
                                 .combinedClickable(
                                     onClick = {
                                         if (selecting) {
@@ -1566,6 +1594,15 @@ fun DialpadSheet(
         playTone(key)
     }
 
+    val dpSettings = vm.custom.settings
+    val keySize = dpSettings.dialPadKeySize.coerceIn(56, 88)
+    val digitSize = dpSettings.dialPadDigitSize.coerceIn(20, 38)
+    val keyGap = dpSettings.dialPadGap.coerceIn(4, 18)
+    val keyShape: Shape = when (dpSettings.dialPadShape) {
+        "rounded" -> RoundedCornerShape(24.dp)
+        "square" -> RoundedCornerShape(10.dp)
+        else -> CircleShape
+    }
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val sheetBg = if (dark) Color(0xFF151315) else Color(0xFFFFFFFF)
     val keyBg = if (dark) Color(0xFF262326) else Color(0xFFF3F2F6)
@@ -1701,15 +1738,15 @@ fun DialpadSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(keyGap.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 keys.chunked(3).forEach { rowKeys ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 26.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(keyGap.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         rowKeys.forEach { (digit, letters, badge) ->
@@ -1721,6 +1758,11 @@ fun DialpadSheet(
                                 letterColor = letterColor,
                                 accentColor = accent,
                                 keyColor = keyBg,
+                                size = keySize.dp,
+                                digitSize = digitSize,
+                                shape = keyShape,
+                                showLetters = dpSettings.dialPadShowLetters,
+                                haptic = dpSettings.dialPadHaptic,
                                 onClick = { press(digit) },
                                 onLongClick = {
                                     when (digit) {
@@ -1786,7 +1828,7 @@ fun DialpadSheet(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DialpadKey(
+internal fun DialpadKey(
     digit: String,
     letters: String,
     badge: String,
@@ -1794,6 +1836,11 @@ private fun DialpadKey(
     letterColor: Color,
     accentColor: Color,
     keyColor: Color,
+    size: Dp = 72.dp,
+    digitSize: Int = 29,
+    shape: Shape = CircleShape,
+    showLetters: Boolean = true,
+    haptic: Boolean = true,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -1805,24 +1852,26 @@ private fun DialpadKey(
     )
     val view = LocalView.current
     val isAccentDigit = badge == "accent"
+    val letterSp = (digitSize * 0.38f).coerceIn(9f, 14f).sp
+    val badgeIconSize = (size.value * 0.25f).coerceIn(14f, 22f).dp
     Box(
         modifier = Modifier
-            .size(72.dp)
+            .size(size)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(CircleShape)
+            .clip(shape)
             .background(keyColor)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 onClick = {
-                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    if (haptic) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     onClick()
                 },
                 onLongClick = {
-                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    if (haptic) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     onLongClick()
                 }
             ),
@@ -1834,8 +1883,8 @@ private fun DialpadKey(
         ) {
             Text(
                 text = digit,
-                fontSize = 29.sp,
-                lineHeight = 31.sp,
+                fontSize = digitSize.sp,
+                lineHeight = (digitSize + 2).sp,
                 fontWeight = FontWeight.Medium,
                 color = if (isAccentDigit) accentColor else digitColor
             )
@@ -1844,23 +1893,25 @@ private fun DialpadKey(
                     painterResource(R.drawable.voicemail_24dp),
                     contentDescription = "Voicemail",
                     tint = accentColor,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(badgeIconSize)
                 )
                 "plus" -> Text(
                     text = "+",
-                    fontSize = 14.sp,
-                    lineHeight = 14.sp,
+                    fontSize = (digitSize * 0.48f).coerceIn(12f, 18f).sp,
+                    lineHeight = (digitSize * 0.52f).coerceIn(13f, 20f).sp,
                     fontWeight = FontWeight.Bold,
                     color = accentColor
                 )
                 "accent" -> Unit
-                else -> Text(
-                    text = letters,
-                    fontSize = 11.sp,
-                    lineHeight = 13.sp,
-                    letterSpacing = 1.sp,
-                    color = letterColor
-                )
+                else -> if (showLetters) {
+                    Text(
+                        text = letters,
+                        fontSize = letterSp,
+                        lineHeight = (letterSp.value + 2f).sp,
+                        letterSpacing = 1.sp,
+                        color = letterColor
+                    )
+                }
             }
         }
     }

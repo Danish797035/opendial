@@ -13,9 +13,11 @@ class AfterCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val themeMode = PrefsStore(this).themeMode
+        val prefs = PrefsStore(this)
+        val themeMode = prefs.themeMode
+        val ui = prefs.getUiPrefs()
         setContent {
-            OpenDialTheme(themeMode = themeMode) {
+            OpenDialTheme(themeMode = themeMode, blackTheme = ui.blackTheme, accentColor = ui.accentColor) {
                 AfterCallScreen(onDone = { finish() })
             }
         }

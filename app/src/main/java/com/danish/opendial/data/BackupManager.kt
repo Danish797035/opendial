@@ -90,6 +90,21 @@ object BackupManager {
             }
             root.put("background", backgroundObject)
             root.put("customization", customStore.exportJson())
+            val ui = prefs.getUiPrefs()
+            root.put(
+                "uiPrefs",
+                JSONObject()
+                    .put("blackTheme", ui.blackTheme)
+                    .put("accentColor", ui.accentColor)
+                    .put("dialPadTone", ui.dialPadTone)
+                    .put("showOperator", ui.showOperator)
+                    .put("swipeToCall", ui.swipeToCall)
+                    .put("flashAlerts", ui.flashAlerts)
+                    .put("flipToSilence", ui.flipToSilence)
+                    .put("contactImageBackground", ui.contactImageBackground)
+                    .put("disableProximity", ui.disableProximity)
+                    .put("callbackSimCheck", ui.callbackSimCheck)
+            )
 
             val deletedArray = JSONArray()
             deletedRepo.getAll().take(MAX_DELETED).forEach { d ->
@@ -205,12 +220,29 @@ object BackupManager {
                 )
             }
             val customization = root.optJSONObject("customization")
+            val uiObject = root.optJSONObject("uiPrefs")
+            val importedUi = uiObject?.let { o ->
+                val defaults = UiPrefs()
+                UiPrefs(
+                    blackTheme = o.optBoolean("blackTheme", defaults.blackTheme),
+                    dialPadTone = o.optBoolean("dialPadTone", defaults.dialPadTone),
+                    showOperator = o.optBoolean("showOperator", defaults.showOperator),
+                    swipeToCall = o.optBoolean("swipeToCall", defaults.swipeToCall),
+                    flashAlerts = o.optBoolean("flashAlerts", defaults.flashAlerts),
+                    flipToSilence = o.optBoolean("flipToSilence", defaults.flipToSilence),
+                    contactImageBackground = o.optBoolean("contactImageBackground", defaults.contactImageBackground),
+                    disableProximity = o.optBoolean("disableProximity", defaults.disableProximity),
+                    callbackSimCheck = o.optBoolean("callbackSimCheck", defaults.callbackSimCheck),
+                    accentColor = o.optString("accentColor", defaults.accentColor).ifBlank { defaults.accentColor }
+                )
+            }
 
             // Apply changes.
             val prefs = PrefsStore(app)
             prefs.saveFavourites(favourites)
             prefs.saveSpeedDialNumbers(speedDial)
             prefs.themeMode = theme
+            if (importedUi != null) prefs.saveUiPrefs(importedUi)
             NotesRepository.get(app).replaceAll(notes)
             RecentlyDeletedRepository.get(app).replaceAll(deleted)
             if (customization != null) {

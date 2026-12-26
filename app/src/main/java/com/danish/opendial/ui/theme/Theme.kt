@@ -6,12 +6,87 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.danish.opendial.R
+
+/** Accent colour currently selected in Appearance; section headings use it. */
+val LocalAccentColor = staticCompositionLocalOf { AccentPink }
+
+/** Selectable accent palettes (Appearance › Accent colour). Rose is the default pink theme. */
+data class AccentSpec(
+    val id: String,
+    val label: String,
+    val accent: Color,
+    val lightPrimary: Color,
+    val lightOnPrimary: Color,
+    val lightPrimaryContainer: Color,
+    val lightOnPrimaryContainer: Color,
+    val darkPrimary: Color,
+    val darkOnPrimary: Color,
+    val darkPrimaryContainer: Color,
+    val darkOnPrimaryContainer: Color
+)
+
+val AccentPalettes: List<AccentSpec> = listOf(
+    AccentSpec(
+        "rose", "Rose",
+        Color(0xFFFF365A),
+        Color(0xFFBC0049), Color(0xFFFFFFFF), Color(0xFFFFD9DF), Color(0xFF400013),
+        Color(0xFFFFB2C0), Color(0xFF670024), Color(0xFF900036), Color(0xFFFFD9DF)
+    ),
+    AccentSpec(
+        "blue", "Blue",
+        Color(0xFF2979FF),
+        Color(0xFF1565C0), Color(0xFFFFFFFF), Color(0xFFD6E3FF), Color(0xFF001B3E),
+        Color(0xFF90CAF9), Color(0xFF003258), Color(0xFF00497D), Color(0xFFD1E4FF)
+    ),
+    AccentSpec(
+        "green", "Green",
+        Color(0xFF43A047),
+        Color(0xFF2E7D32), Color(0xFFFFFFFF), Color(0xFFC8E6C9), Color(0xFF002105),
+        Color(0xFFA5D6A7), Color(0xFF00390F), Color(0xFF005313), Color(0xFFC8E6C9)
+    ),
+    AccentSpec(
+        "purple", "Purple",
+        Color(0xFF8E24AA),
+        Color(0xFF6A1B9A), Color(0xFFFFFFFF), Color(0xFFEFDDFF), Color(0xFF310056),
+        Color(0xFFE1BEE7), Color(0xFF4A0072), Color(0xFF6A1B9A), Color(0xFFF3D5FF)
+    ),
+    AccentSpec(
+        "orange", "Orange",
+        Color(0xFFF4511E),
+        Color(0xFFBF360C), Color(0xFFFFFFFF), Color(0xFFFFDBD0), Color(0xFF3D0A00),
+        Color(0xFFFFB59A), Color(0xFF5E1600), Color(0xFF842800), Color(0xFFFFDAD0)
+    ),
+    AccentSpec(
+        "teal", "Teal",
+        Color(0xFF00897B),
+        Color(0xFF00695C), Color(0xFFFFFFFF), Color(0xFFB2DFDB), Color(0xFF00201C),
+        Color(0xFF4DD0C4), Color(0xFF00332C), Color(0xFF00504A), Color(0xFFA7F2E7)
+    ),
+    AccentSpec(
+        "red", "Red",
+        Color(0xFFE53935),
+        Color(0xFFB71C1C), Color(0xFFFFFFFF), Color(0xFFFFDAD6), Color(0xFF410001),
+        Color(0xFFFFB4AB), Color(0xFF690005), Color(0xFF93000A), Color(0xFFFFDAD6)
+    ),
+    AccentSpec(
+        "graphite", "Graphite",
+        Color(0xFF616161),
+        Color(0xFF424242), Color(0xFFFFFFFF), Color(0xFFE0E0E0), Color(0xFF1B1B1B),
+        Color(0xFFE0E0E0), Color(0xFF2C2C2C), Color(0xFF3D3D3D), Color(0xFFE0E0E0)
+    )
+)
+
+fun normalizeAccent(id: String?): String = AccentPalettes.firstOrNull { it.id == id }?.id ?: "rose"
+
+fun accentLabel(id: String?): String = AccentPalettes.firstOrNull { it.id == id }?.label ?: "Rose"
 
 // Legacy accent colours used by the call screen controls.
 val CallGreen = Color(0xFF439546)
@@ -160,6 +235,7 @@ private val JoltTypography = Typography(
 fun OpenDialTheme(
     themeMode: String,
     blackTheme: Boolean = false,
+    accentColor: String = "rose",
     content: @Composable () -> Unit
 ) {
     val darkTheme = when (themeMode) {
@@ -167,13 +243,40 @@ fun OpenDialTheme(
         "light" -> false
         else -> isSystemInDarkTheme()
     }
-    MaterialTheme(
-        colorScheme = when {
-            darkTheme && blackTheme -> BlackColors
-            darkTheme -> DarkColors
-            else -> LightColors
-        },
-        typography = JoltTypography,
-        content = content
+    val accent = AccentPalettes.firstOrNull { it.id == accentColor } ?: AccentPalettes.first()
+    val light = LightColors.copy(
+        primary = accent.lightPrimary,
+        onPrimary = accent.lightOnPrimary,
+        primaryContainer = accent.lightPrimaryContainer,
+        onPrimaryContainer = accent.lightOnPrimaryContainer,
+        surfaceTint = accent.lightPrimary,
+        inversePrimary = accent.darkPrimary
     )
+    val dark = DarkColors.copy(
+        primary = accent.darkPrimary,
+        onPrimary = accent.darkOnPrimary,
+        primaryContainer = accent.darkPrimaryContainer,
+        onPrimaryContainer = accent.darkOnPrimaryContainer,
+        surfaceTint = accent.darkPrimary,
+        inversePrimary = accent.lightPrimary
+    )
+    val black = BlackColors.copy(
+        primary = accent.darkPrimary,
+        onPrimary = accent.darkOnPrimary,
+        primaryContainer = accent.darkPrimaryContainer,
+        onPrimaryContainer = accent.darkOnPrimaryContainer,
+        surfaceTint = accent.darkPrimary,
+        inversePrimary = accent.lightPrimary
+    )
+    CompositionLocalProvider(LocalAccentColor provides accent.accent) {
+        MaterialTheme(
+            colorScheme = when {
+                darkTheme && blackTheme -> black
+                darkTheme -> dark
+                else -> light
+            },
+            typography = JoltTypography,
+            content = content
+        )
+    }
 }
