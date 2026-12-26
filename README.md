@@ -1,6 +1,6 @@
 # OpenDial
 
-OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.0 is a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (pink accent, Recents-first bottom navigation, search-first header, bottom-sheet dial pad, customization drawer) — with every feature **free and unlocked**.
+OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.x is a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (pink accent, Recents-first bottom navigation, search-first header, bottom-sheet dial pad, customization drawer) — with every feature **free and unlocked**.
 
 No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking — and **no `INTERNET` permission** at all.
 
@@ -12,7 +12,14 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 
 ---
 
-## What's new in v2.0.0
+## What's new
+
+### v2.0.1 (default dialer fix)
+
+- **Default dialer role now qualifies on Android 10+.** The app was missing the required `ACTION_DIAL` intent-filter *without* a phone number, which is one of the components Android's `RoleManager.ROLE_DIALER` checks. Added it (plus `CALL_BUTTON`), so the "Set as default dialer" prompt now succeeds. Opening OpenDial via `DIAL` without a number shows the keypad.
+- If an OEM has no role controller, the Set button falls back to the system **Default apps** screen.
+
+### v2.0.0
 
 - **New home experience** — Notes · Favourites · Recents · Contacts bottom navigation (Recents opens by default), top search pill with menu, filter and call groups, dial-pad bottom sheet, FABs and a full left navigation drawer.
 - **Call-screen studio** — 12 built-in gradients, custom image or looping video backgrounds, per-call blur and tint, applied per contact, group or time profile.
@@ -229,7 +236,7 @@ Exports are plain UTF-8 JSON written wherever you choose via the system file pic
 
 ---
 
-## Known limitations (v2.0.0)
+## Known limitations (v2.0.1)
 
 - **No on-device runtime testing yet.** This release was verified by a successful debug + release build, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs is still pending. Bug reports with device/Android version are very welcome.
 - No call recording, SIP/VoIP accounts, video calling or manual dual-SIM picker (the system default SIM is used).

@@ -47,16 +47,19 @@ object SystemState {
     }
 
     fun defaultDialerRequestIntent(context: Context): Intent {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val rm = context.getSystemService(RoleManager::class.java)
-            rm.createRequestRoleIntent(RoleManager.ROLE_DIALER)
-        } else {
-            @Suppress("DEPRECATION")
-            Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER).putExtra(
-                TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME,
-                context.packageName
-            )
+            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_DIALER)) {
+                return rm.createRequestRoleIntent(RoleManager.ROLE_DIALER)
+            }
+            // OEMs without the role controller: fall back to the system Default apps screen.
+            return Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
         }
+        @Suppress("DEPRECATION")
+        return Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER).putExtra(
+            TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME,
+            context.packageName
+        )
     }
 
     fun isCallScreeningRoleHeld(context: Context): Boolean {

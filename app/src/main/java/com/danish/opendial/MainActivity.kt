@@ -134,11 +134,18 @@ class MainActivity : ComponentActivity() {
     private fun handleDialIntent(intent: Intent?) {
         if (intent == null) return
         val action = intent.action
-        if (action != Intent.ACTION_DIAL && action != Intent.ACTION_VIEW) return
+        if (action != Intent.ACTION_DIAL && action != Intent.ACTION_VIEW &&
+            action != Intent.ACTION_CALL_BUTTON
+        ) return
         val data: Uri? = intent.data
-        if (data == null || !data.scheme.equals("tel", ignoreCase = true)) return
-        val number = data.schemeSpecificPart?.let { Uri.decode(it) }?.trim().orEmpty()
-        if (number.isNotEmpty()) pendingDial.value = number
+        val isTel = data != null && data.scheme.equals("tel", ignoreCase = true)
+        val number = if (isTel) data?.schemeSpecificPart?.let { Uri.decode(it) }?.trim().orEmpty() else ""
+        when {
+            number.isNotEmpty() -> pendingDial.value = number
+            // DIAL without a number opens the keypad (also how the system launches the role holder).
+            action == Intent.ACTION_DIAL && (data == null || isTel) -> pendingDial.value = ""
+            action == Intent.ACTION_CALL_BUTTON -> pendingDial.value = ""
+        }
     }
 
     private fun handleOpenIntent(intent: Intent?) {
@@ -210,7 +217,7 @@ private fun DialerRoot(
     }
 
     LaunchedEffect(dialRequest) {
-        if (!dialRequest.isNullOrBlank()) {
+        if (dialRequest != null) {
             vm.dialDraft = dialRequest
             stack = listOf("home")
             searchActive = false
