@@ -1,6 +1,6 @@
 # OpenDial
 
-OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.x was a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (Recents-first bottom navigation, search-first header, customization drawer) — with every feature **free and unlocked**. **v2.1.5** streamlines the **Dial Pad** (country row removed) and makes it fully customizable on every side — key size, digit/letter size, corner roundness, row & column spacing, left/right/top/bottom padding, shape and key style — alongside the v2.1.4 blue default accent, full-screen Dial Pad, blue-gradient in-call screen with concentric-ring contact photo and glass pill controls, and white bottom-sheet in-call keypad.
+OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.x was a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (Recents-first bottom navigation, search-first header, customization drawer) — with every feature **free and unlocked**. **v2.1.6** finishes the clean blue-white refresh across the whole app: **9 dial pad background presets** (including accent tint and Midnight), finer Jolt-style dial pad polish, and a matching blue-white look for Home, Recents, Contacts, Notes, the bottom navigation bar, Settings and every inner screen — on top of v2.1.5's fully customizable Dial Pad and v2.1.4's in-call redesign.
 
 No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking — and **no `INTERNET` permission** at all.
 
@@ -14,6 +14,16 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 
 ## What's new
 
+### v2.1.6 (all-in-one blue-white refresh)
+
+- **Dial pad background presets** — Settings › Dial Pad › Background adds 9 live-previewed options: **Default** (blue-white gradient in light mode, soft dark in dark mode), **White**, **Sky**, **Azure**, **Mint**, **Lavender**, **Warm**, **Accent** (tinted from your chosen accent palette) and **Midnight** (fixed deep-blue dark pad). Text, cards, suggestion row, keys and the bottom call button recolor automatically for contrast, and the preview card shows the chosen background behind the keys.
+- **Dial Pad polish** — slightly larger bold "Dial Pad" title, softer key shadows with a faint blue hairline border, wider 108×50 dp call pill with deeper shadow and brighter enabled state, balanced contacts button, and cleaner number-card / suggestion spacing.
+- **Blue-white theme everywhere** — new Material 3 palette: soft blue-tinted background `#F8FAFE`, white surfaces, slate-blue secondary text, blue-tinted containers and outlines, plus matching dark/black themes. Accent palettes still override the primary colour.
+- **Home, Recents, Contacts, Notes** — white pill search bar with hairline border, white bottom navigation bar with blue accent indicator/icons, and each Recents call, Contact and Note row now sits on a clean white rounded card on the blue-tinted background. Date headers and section letters use the new palette.
+- **Settings & inner screens** — Settings uses a pure white list surface with blue section headings; the shared top bar title is semi-bold; all cards, dialogs and pickers pick up the blue-tinted containers automatically.
+- **Fixed/cleaned:** day headers no longer use a hard-coded grey; key-style preview swatches follow the selected background; all new background choices are saved and included in local backups. Reset dial pad to defaults restores the Default background.
+- Offline-first guarantees unchanged: no ads, no tracking, **no `INTERNET` permission**. v2.1.5, v2.1.4 and earlier features remain included.
+
 ### v2.1.5 (cleaner, fully customizable Dial Pad)
 
 - **Country row removed** — the Dial Pad no longer shows a country name/dial code row or country picker; it opens straight into the clean number card, suggestion row and keys.
@@ -22,7 +32,7 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
   - **Spacing:** row spacing 2–24 dp and column spacing 2–24 dp (separately adjustable).
   - **Padding:** left/right padding 0–40 dp, top padding 0–40 dp, bottom padding 0–40 dp.
   - **Key shape:** Circle, Rounded, Square (corner slider controls how round Rounded/Square appear).
-  - **Key style:** Elevated (white keys with soft shadow — default), Tonal (soft blue fill), Outline (transparent with border) and Glass (translucent).
+  - **Key style:** Elevated (white keys with soft shadow — default), Tonal (soft blue fill), Outline (transparent with border) and Glass (translucent). Background presets were added in v2.1.6 (Default, White, Sky, Azure, Mint, Lavender, Warm, Accent, Midnight).
   - Existing switches kept: Show letters, Key press vibration, Dial pad tone, Operator/SIM name.
 - **In-call keypad matches your style** — the bottom-sheet DTMF keypad now uses your chosen shape, corner roundness, key style, column/row spacing and letter/digit sizing (scaled down slightly so all rows fit).
 - **Cleaner look** — more breathing room above the number card, softer blue-tinted surfaces, consistent blue accent and white/soft keys; keys shrink automatically only if an extreme custom size would not fit the screen width.
@@ -98,7 +108,7 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 | --- | --- |
 | **Bottom navigation** | **Notes**, **Favourites**, **Recents** (default), **Contacts** — in a blue Material 3 theme (8 accent palettes) with light, dark and system modes. |
 | **Search** | Top search pill — searches contacts, notes and numbers across all tabs, with dial-any-number card. |
-| **Dial pad** | **Full-screen Dial Pad** with header + settings shortcut, number card with copy/backspace, contact suggestion / add-to-contacts, clean rounded keys and pill call button. Fully customizable from all sides: key size 56–92 dp, digit 18–40 sp, letters 8–18 sp, corner roundness, separate row/column spacing, left/right/top/bottom padding, Circle / Rounded / Square shape, four key styles (Elevated / Tonal / Outline / Glass), letters, haptics, live preview. Long-press `0` for `+`, `1` for voicemail, `2`–`9` for speed dial, DTMF tones. |
+| **Dial pad** | **Full-screen Dial Pad** with header + settings shortcut, number card with copy/backspace, contact suggestion / add-to-contacts, clean rounded keys and pill call button. Fully customizable from all sides: key size 56–92 dp, digit 18–40 sp, letters 8–18 sp, corner roundness, separate row/column spacing, left/right/top/bottom padding, Circle / Rounded / Square shape, four key styles (Elevated / Tonal / Outline / Glass), nine background presets, letters, haptics, live preview. Long-press `0` for `+`, `1` for voicemail, `2`–`9` for speed dial, DTMF tones. |
 | **Recents** | Full device call log with type icons, duration, tap-to-call, call-back, multi-select delete to **Recently deleted**, filter (All / Missed / Incoming / Outgoing) and a "Make OpenDial your default dialer" banner when not default. |
 | **Contacts & Favourites** | Searchable contacts with avatars, tap-to-call, favourite starring, ABCD sections, contact detail with call, message, history, note, custom background / ringtone / call status / group. |
 | **Notes** | Local SQLite notes linked to a name/number, searchable, editable, callable; optional date & time reminder notification. |
@@ -295,9 +305,10 @@ Exports are plain UTF-8 JSON written wherever you choose via the system file pic
 
 ---
 
-## Known limitations (v2.1.5)
+## Known limitations (v2.1.6)
 
-- **No on-device runtime testing yet.** This release was verified by successful debug + release builds, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs (including the new full-screen Dial Pad, blue default theme, redesigned call screen, keypad sheet, pick gestures, dial pad customization and sensor-based switches) is still pending. Bug reports with device/Android version are very welcome.
+- **No on-device runtime testing yet.** This release was verified by successful debug + release builds, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs (including the new full-screen Dial Pad, blue default theme, redesigned call screen, keypad sheet, pick gestures, dial pad customization, background presets and refreshed home/settings surfaces) is still pending. Bug reports with device/Android version are very welcome.
+- **Fixed background presets override the system theme on the Dial Pad only.** Choosing White/Sky/Azure/Mint/Lavender/Warm/Accent/Midnight always uses that pad palette (with readable text) regardless of light/dark mode; all other screens follow the app theme. The in-call keypad still follows the app light/dark theme rather than the Dial Pad background preset.
 - **No country/dial-code row.** The Dial Pad deliberately omits the country picker and dial-code banner; type an international prefix manually (`+` via long-press `0`).
 - **Auto-shrink safeguard.** If a very large key size combined with wide side/column spacing would overflow the screen width, keys are drawn slightly smaller than the chosen size so all three columns stay visible; the settings preview shows the true chosen size.
 - **In-call keypad is compact by design.** It follows your shape, corner, key style, spacing and letter/digit preferences but caps key size (52–64 dp) so the keypad sheet fits comfortably on screen.

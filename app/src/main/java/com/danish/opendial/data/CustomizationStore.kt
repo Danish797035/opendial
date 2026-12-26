@@ -456,6 +456,7 @@ class CustomizationStore(context: Context) {
         val ANSWER_GESTURES = listOf("style", "buttons", "swipe_up", "swipe_right", "swipe_left", "swipe_any", "swipe_up_only")
         val DIALPAD_SHAPES = listOf("circle", "rounded", "square")
         val DIALPAD_KEY_STYLES = listOf("elevated", "tonal", "outline", "glass")
+        val DIALPAD_BACKGROUNDS = listOf("auto", "white", "sky", "azure", "mint", "lavender", "warm", "accent", "midnight")
 
         const val ICON_IDS = "default,black,blue,gradient,green,ios,kitkat,kitty,samsung,whiteblue,google,pink"
 
@@ -476,6 +477,7 @@ class CustomizationStore(context: Context) {
             val gesture = if (s.answerGesture in ANSWER_GESTURES) s.answerGesture else "style"
             val shape = if (s.dialPadShape in DIALPAD_SHAPES) s.dialPadShape else "rounded"
             val keyStyle = if (s.dialPadKeyStyle in DIALPAD_KEY_STYLES) s.dialPadKeyStyle else "elevated"
+            val dialBg = if (s.dialPadBackground in DIALPAD_BACKGROUNDS) s.dialPadBackground else "auto"
             return s.copy(
                 answerStyle = style,
                 answerGesture = gesture,
@@ -495,7 +497,8 @@ class CustomizationStore(context: Context) {
                 dialPadBottomPadding = s.dialPadBottomPadding.coerceIn(0, 40),
                 dialPadCorner = s.dialPadCorner.coerceIn(8, 50),
                 dialPadShape = shape,
-                dialPadKeyStyle = keyStyle
+                dialPadKeyStyle = keyStyle,
+                dialPadBackground = dialBg
             )
         }
 
@@ -556,6 +559,7 @@ class CustomizationStore(context: Context) {
                     .put("dialPadLetterSize", s.dialPadLetterSize)
                     .put("dialPadCorner", s.dialPadCorner)
                     .put("dialPadKeyStyle", s.dialPadKeyStyle)
+                    .put("dialPadBackground", s.dialPadBackground)
                     .put("dialPadShape", s.dialPadShape)
                     .put("dialPadShowLetters", s.dialPadShowLetters)
                     .put("dialPadHaptic", s.dialPadHaptic)
@@ -645,7 +649,8 @@ class CustomizationStore(context: Context) {
                 dialPadTopPadding = o.optInt("dialPadTopPadding", 8),
                 dialPadBottomPadding = o.optInt("dialPadBottomPadding", 8),
                 dialPadCorner = o.optInt("dialPadCorner", 30),
-                dialPadKeyStyle = o.optString("dialPadKeyStyle", "elevated").ifBlank { "elevated" }
+                dialPadKeyStyle = o.optString("dialPadKeyStyle", "elevated").ifBlank { "elevated" },
+                dialPadBackground = o.optString("dialPadBackground", "auto").ifBlank { "auto" }
             )
 
             val contacts = mutableListOf<ContactCustom>()

@@ -153,19 +153,20 @@ fun DialPadScreen(
         }
     }
 
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val systemDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val accent = MaterialTheme.colorScheme.primary
     val onAccent = MaterialTheme.colorScheme.onPrimary
-    val pageTop = if (dark) MaterialTheme.colorScheme.background else Color(0xFFFDFDFF)
-    val pageBottom = if (dark) MaterialTheme.colorScheme.surfaceContainer else Color(0xFFF1F5FE)
-    val cardBg = if (dark) Color(0xFF1C1F26) else Color.White
-    val cardBorder = if (dark) Color.White.copy(alpha = 0.07f) else Color(0xFFE7EDF9)
-    val digitColor = if (dark) Color(0xFFF3F4F6) else Color(0xFF111827)
-    val letterColor = if (dark) Color(0xFF9AA3B2) else Color(0xFF98A2B3)
-    val subtleText = if (dark) Color(0xFF9AA3B2) else Color(0xFF6B7280)
-    val topBtnBg = if (dark) Color(0xFF20242D) else Color.White
-
     val dpSettings = vm.custom.settings
+    val palette = dialPadPalette(dpSettings.dialPadBackground, systemDark, accent)
+    val dark = palette.dark
+    val pageTop = palette.top
+    val pageBottom = palette.bottom
+    val cardBg = palette.card
+    val cardBorder = palette.cardBorder
+    val digitColor = palette.digit
+    val letterColor = palette.letter
+    val subtleText = palette.subtle
+    val topBtnBg = palette.topButtonBg
     val keySize = dpSettings.dialPadKeySize.coerceIn(56, 92)
     val digitSize = dpSettings.dialPadDigitSize.coerceIn(18, 40)
     val letterSize = dpSettings.dialPadLetterSize.coerceIn(8, 18)
@@ -223,10 +224,10 @@ fun DialPadScreen(
                 Spacer(Modifier.width(14.dp))
                 Text(
                     "Dial Pad",
-                    fontSize = 20.sp,
+                    fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
                     color = digitColor,
-                    letterSpacing = (-0.2).sp
+                    letterSpacing = (-0.3).sp
                 )
                 Spacer(Modifier.weight(1f))
                 RoundIconSurface(
@@ -549,13 +550,12 @@ fun DialPadScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .width(98.dp)
-                        .height(48.dp)
-                        .shadow(if (callEnabled) 9.dp else 0.dp, RoundedCornerShape(50), clip = false)
+                        .width(108.dp)
+                        .height(50.dp)
+                        .shadow(if (callEnabled) 10.dp else 0.dp, RoundedCornerShape(50), clip = false)
                         .clip(RoundedCornerShape(50))
                         .background(
-                            if (callEnabled) accent
-                            else if (dark) Color(0xFF262A33) else Color(0xFFD9E6FC)
+                            if (callEnabled) accent else palette.callDisabled
                         )
                         .clickable(enabled = callEnabled) {
                             val number = draft.trim()
@@ -570,15 +570,15 @@ fun DialPadScreen(
                     Icon(
                         painterResource(R.drawable.ic_call),
                         contentDescription = "Call",
-                        tint = if (callEnabled) onAccent else if (dark) letterColor else Color(0xFF9DB0D0),
+                        tint = if (callEnabled) onAccent else if (dark) letterColor else Color(0xFF93A9CC),
                         modifier = Modifier.size(22.dp)
                     )
                 }
                 Spacer(Modifier.width(14.dp))
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .shadow(if (dark) 0.dp else 3.dp, RoundedCornerShape(16.dp), clip = false)
+                        .size(50.dp)
+                        .shadow(if (dark) 0.dp else 2.dp, RoundedCornerShape(16.dp), clip = false)
                         .clip(RoundedCornerShape(16.dp))
                         .background(cardBg)
                         .border(1.dp, cardBorder, RoundedCornerShape(16.dp))

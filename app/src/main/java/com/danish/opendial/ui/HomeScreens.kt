@@ -183,11 +183,16 @@ fun HomeTopBar(
                 ),
             shape = shape,
             color = if (searchActive) {
-                MaterialTheme.colorScheme.surfaceContainerHigh
+                MaterialTheme.colorScheme.surface
             } else {
-                MaterialTheme.colorScheme.surfaceContainerHighest
+                MaterialTheme.colorScheme.surface
             },
-            shadowElevation = 1.dp
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                if (searchActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                else MaterialTheme.colorScheme.outlineVariant
+            ),
+            shadowElevation = if (searchActive) 1.dp else 0.dp
         ) {
             Row(
                 modifier = Modifier
@@ -432,8 +437,8 @@ fun RecentsTab(
                         Text(
                             text = day,
                             fontSize = 13.sp,
-                            color = Color(0xFF808080),
-                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.03.sp,
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 7.dp)
                         )
@@ -448,6 +453,9 @@ fun RecentsTab(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 3.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.colorScheme.surface)
                                 .then(
                                     if (swipeEnabled) Modifier.pointerInput(item.id, selecting) {
                                         if (selecting) return@pointerInput
@@ -487,7 +495,7 @@ fun RecentsTab(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (selecting) {
@@ -716,8 +724,11 @@ fun ContactsTab(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 3.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.colorScheme.surface)
                                 .clickable { onOpenContact(contact.number) }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ContactAvatar(contact.name, contact.number, contact.contactId, 44.dp)
@@ -1038,8 +1049,11 @@ fun NotesTab(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surface)
                             .clickable { onOpenNote(note.id) }
-                            .padding(start = 23.dp, end = 12.dp, top = 13.dp, bottom = 13.dp)
+                            .padding(start = 16.dp, end = 8.dp, top = 13.dp, bottom = 13.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -1854,8 +1868,8 @@ internal fun dialPadKeyVisual(style: String, dark: Boolean): DialPadKeyVisual = 
     )
     else -> DialPadKeyVisual(
         keyColor = if (dark) Color(0xFF232733) else Color.White,
-        borderColor = if (dark) Color.White.copy(alpha = 0.07f) else null,
-        shadowElevation = if (dark) 0.dp else 3.dp
+        borderColor = if (dark) Color.White.copy(alpha = 0.07f) else Color(0xFFEAF0FA),
+        shadowElevation = if (dark) 0.dp else 2.dp
     )
 }
 

@@ -137,7 +137,9 @@ data class AppCustomSettings(
     val dialPadBottomPadding: Int = 8,
     val dialPadCorner: Int = 30,
     /** elevated | tonal | outline | glass */
-    val dialPadKeyStyle: String = "elevated"
+    val dialPadKeyStyle: String = "elevated",
+    /** auto | white | sky | azure | mint | lavender | warm | accent | midnight */
+    val dialPadBackground: String = "auto"
 )
 
 data class CustomizationData(

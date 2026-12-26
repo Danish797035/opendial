@@ -62,9 +62,11 @@ private fun keyStyleLabel(id: String): String = when (id) {
 fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
     val settings = vm.custom.settings
     val accent = MaterialTheme.colorScheme.primary
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val previewDigit = if (dark) Color(0xFFF3F4F6) else Color(0xFF111827)
-    val previewLetter = previewDigit.copy(alpha = 0.48f)
+    val systemDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val palette = dialPadPalette(settings.dialPadBackground, systemDark, accent)
+    val dark = palette.dark
+    val previewDigit = palette.digit
+    val previewLetter = palette.letter
 
     // Local slider values update the live preview immediately; settings save on release.
     var keySize by remember(settings.dialPadKeySize) { mutableStateOf(settings.dialPadKeySize.toFloat()) }
@@ -94,12 +96,13 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                 .padding(bottom = 28.dp)
         ) {
             // ---- Live preview ------------------------------------------------
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Brush.verticalGradient(listOf(palette.top, palette.bottom)))
+                    .border(1.dp, palette.cardBorder, RoundedCornerShape(24.dp))
             ) {
                 Column(
                     modifier = Modifier
@@ -110,7 +113,7 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                     Text(
                         "Live preview",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = palette.subtle
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -171,6 +174,60 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                     }
                 }
             }
+
+            // ---- Background --------------------------------------------------
+            SectionTitle("Background")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DialPadBgPresets.forEach { preset ->
+                    val selected = settings.dialPadBackground == preset.id
+                    val swatch = dialPadPalette(preset.id, systemDark, accent)
+                    Column(
+                        modifier = Modifier
+                            .width(74.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                                else MaterialTheme.colorScheme.surfaceContainerLow
+                            )
+                            .border(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outlineVariant,
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .clickable {
+                                vm.updateSettings { it.copy(dialPadBackground = preset.id) }
+                            }
+                            .padding(vertical = 9.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Brush.verticalGradient(listOf(swatch.top, swatch.bottom)))
+                                .border(1.dp, swatch.cardBorder, RoundedCornerShape(12.dp))
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            preset.label,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
 
             // ---- Keys --------------------------------------------------------
             SectionCard(title = "Keys") {
@@ -449,6 +506,7 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                                 dialPadCorner = 30,
                                 dialPadShape = "rounded",
                                 dialPadKeyStyle = "elevated",
+                                dialPadBackground = "auto",
                                 dialPadShowLetters = true,
                                 dialPadHaptic = true
                             )
@@ -467,7 +525,7 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                 }
             }
             Text(
-                "Every dimension — key size, digit & letter size, corner roundness, row/column spacing and padding on all four sides — applies to the Dial Pad immediately and is saved in backups. Keys shrink automatically only if a very large size would not fit the screen width.",
+                "Background preset, key size, digit & letter size, corner roundness, row/column spacing, padding on all four sides and key style apply to the Dial Pad immediately and are saved in backups. Keys shrink automatically only if a very large size would not fit the screen width.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
