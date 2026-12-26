@@ -1598,11 +1598,7 @@ fun DialpadSheet(
     val keySize = dpSettings.dialPadKeySize.coerceIn(56, 88)
     val digitSize = dpSettings.dialPadDigitSize.coerceIn(20, 38)
     val keyGap = dpSettings.dialPadGap.coerceIn(4, 18)
-    val keyShape: Shape = when (dpSettings.dialPadShape) {
-        "rounded" -> RoundedCornerShape(24.dp)
-        "square" -> RoundedCornerShape(10.dp)
-        else -> CircleShape
-    }
+    val keyShape: Shape = dialPadShapeFor(dpSettings.dialPadShape, keySize.toFloat())
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val sheetBg = if (dark) Color(0xFF151315) else Color(0xFFFFFFFF)
     val keyBg = if (dark) Color(0xFF262326) else Color(0xFFF3F2F6)
@@ -1826,6 +1822,13 @@ fun DialpadSheet(
     }
 }
 
+/** Shape used by every dial pad key: percentage-rounded so it scales with key size. */
+internal fun dialPadShapeFor(shape: String, sizeDp: Float): Shape = when (shape) {
+    "circle" -> CircleShape
+    "square" -> RoundedCornerShape(percent = 12)
+    else -> RoundedCornerShape(percent = 30)
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun DialpadKey(
@@ -1851,7 +1854,6 @@ internal fun DialpadKey(
         label = "dialpadKeyScale"
     )
     val view = LocalView.current
-    val isAccentDigit = badge == "accent"
     val letterSp = (digitSize * 0.38f).coerceIn(9f, 14f).sp
     val badgeIconSize = (size.value * 0.25f).coerceIn(14f, 22f).dp
     Box(
@@ -1886,7 +1888,7 @@ internal fun DialpadKey(
                 fontSize = digitSize.sp,
                 lineHeight = (digitSize + 2).sp,
                 fontWeight = FontWeight.Medium,
-                color = if (isAccentDigit) accentColor else digitColor
+                color = digitColor
             )
             when (badge) {
                 "voicemail" -> Icon(

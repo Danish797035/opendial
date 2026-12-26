@@ -668,7 +668,7 @@ fun AppearanceScreen(vm: DialerViewModel, onBack: () -> Unit) {
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                         )
                         Text(
-                            if (spec.id == "rose") "Default pink" else "${spec.label} accent",
+                            if (spec.id == "blue") "Default blue" else "${spec.label} accent",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

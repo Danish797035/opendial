@@ -473,7 +473,7 @@ class CustomizationStore(context: Context) {
             val style = if (s.answerStyle in ANSWER_STYLES) s.answerStyle else "two_button"
             val icon = if (s.appIcon in ICON_IDS.split(",")) s.appIcon else "default"
             val gesture = if (s.answerGesture in ANSWER_GESTURES) s.answerGesture else "style"
-            val shape = if (s.dialPadShape in DIALPAD_SHAPES) s.dialPadShape else "circle"
+            val shape = if (s.dialPadShape in DIALPAD_SHAPES) s.dialPadShape else "rounded"
             return s.copy(
                 answerStyle = style,
                 answerGesture = gesture,
@@ -617,10 +617,10 @@ class CustomizationStore(context: Context) {
                 vibrateOnAnswer = o.optBoolean("vibrateOnAnswer", true),
                 appRingerEnabled = o.optBoolean("appRingerEnabled", true),
                 answerGesture = o.optString("answerGesture", "style").ifBlank { "style" },
-                dialPadKeySize = o.optInt("dialPadKeySize", 72),
-                dialPadDigitSize = o.optInt("dialPadDigitSize", 29),
-                dialPadGap = o.optInt("dialPadGap", 10),
-                dialPadShape = o.optString("dialPadShape", "circle").ifBlank { "circle" },
+                dialPadKeySize = o.optInt("dialPadKeySize", 68),
+                dialPadDigitSize = o.optInt("dialPadDigitSize", 24),
+                dialPadGap = o.optInt("dialPadGap", 8),
+                dialPadShape = o.optString("dialPadShape", "rounded").ifBlank { "rounded" },
                 dialPadShowLetters = o.optBoolean("dialPadShowLetters", true),
                 dialPadHaptic = o.optBoolean("dialPadHaptic", true)
             )

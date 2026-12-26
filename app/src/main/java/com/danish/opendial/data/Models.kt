@@ -123,11 +123,11 @@ data class AppCustomSettings(
     /** style | buttons | swipe_up | swipe_right | swipe_left | swipe_any | swipe_up_only */
     val answerGesture: String = "style",
     // Dial pad appearance
-    val dialPadKeySize: Int = 72,
-    val dialPadDigitSize: Int = 29,
-    val dialPadGap: Int = 10,
+    val dialPadKeySize: Int = 68,
+    val dialPadDigitSize: Int = 24,
+    val dialPadGap: Int = 8,
     /** circle | rounded | square */
-    val dialPadShape: String = "circle",
+    val dialPadShape: String = "rounded",
     val dialPadShowLetters: Boolean = true,
     val dialPadHaptic: Boolean = true
 )

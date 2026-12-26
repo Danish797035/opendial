@@ -1,6 +1,6 @@
 # OpenDial
 
-OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.x is a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (pink accent, Recents-first bottom navigation, search-first header, bottom-sheet dial pad, customization drawer) — with every feature **free and unlocked**.
+OpenDial is a free, open-source, fully offline Android dialer built from scratch with Kotlin and Jetpack Compose. **v2.0.x was a complete rebuild** that mirrors the full layout, flow and feature set of a modern paid call-customization dialer (Recents-first bottom navigation, search-first header, customization drawer) — with every feature **free and unlocked**. **v2.1.4** refreshes the interface: blue default accent, a full-screen **Dial Pad** with an offline country selector, a blue-gradient in-call screen with concentric-ring contact photo and glass pill controls, and a white bottom-sheet in-call keypad.
 
 No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking — and **no `INTERNET` permission** at all.
 
@@ -13,6 +13,16 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 ---
 
 ## What's new
+
+### v2.1.4 (fresh dial pad, call screen & in-call keypad)
+
+- **Full-screen Dial Pad** (opened from the FAB, Recents/Contacts dial-pad action or an empty dial intent): header with back button, title and a shortcut to Dial Pad settings; an offline country row; a white number card with blinking cursor, copy and backspace; a contact suggestion / *Add to contacts* / *Offline calling · no internet needed* row; rounded-square soft keys; a pill call button with a secondary contacts/add-contact button; and the operator name when enabled.
+- **Offline country selector** — 40 countries with flags and dial codes. Picking a country saves it in preferences/backups and, when the number field is empty, prefills its dial code. The row shows `+code · Offline`; **nothing is looked up online** and the misleading per-minute rate text of commercial dialers is intentionally not copied.
+- **Blue is the new default accent** (fresh `#2F7DF6` palette); all 8 accent palettes are still selectable in Appearance. Dial pad keys now default to **Rounded** shape with 68 dp keys, 24 sp digits and 8 dp spacing (all still adjustable in Settings › Dial Pad).
+- **Redesigned in-call screen** — azure gradient background when no custom background is assigned, concentric pulsing rings around the contact photo, bold name, glass number chip with phone icon, status chip and timer; three glass pill controls (**Mute**, **Keypad**, **Speaker**), a compact glass row for Hold / Add call / Note / Swap / Merge behind the top-right more button, a red pill end-call button with an "End all calls" action for multi-call, and a top-left glass **minimize** button that sends the call screen to the background while the call keeps running. Your custom backgrounds, blur, tint, contact photo background and answering styles keep working as before.
+- **Reference-style in-call keypad sheet** — tapping **Keypad** opens a white rounded-bottom sheet with a close button, the dialled digits (your number until you type), a rounded 4×3 key grid with letters, and a bottom row with backspace, red end-call pill and speaker toggle. DTMF tones play as you tap, `*` / `#` work, backspace deletes digits, and system Back or tapping the scrim closes the sheet.
+- **Dial pad keys polish** — `*` and `#` digits now always use the neutral digit colour (accent only on the voicemail icon, `+` and accents), so keys stay clean in every palette.
+- Offline-first guarantees unchanged: no ads, no tracking, **no `INTERNET` permission**. Existing v2.1.3 features, v2.1.0–v2.1.2 fixes and v2.0.x behaviour remain included.
 
 ### v2.1.3 (call pick gestures, adjustable dial pad, more customization)
 
@@ -71,14 +81,14 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 
 | Area | What OpenDial does |
 | --- | --- |
-| **Bottom navigation** | **Notes**, **Favourites**, **Recents** (default), **Contacts** — in a pink Material 3 theme with light, dark and system modes. |
+| **Bottom navigation** | **Notes**, **Favourites**, **Recents** (default), **Contacts** — in a blue Material 3 theme (8 accent palettes) with light, dark and system modes. |
 | **Search** | Top search pill — searches contacts, notes and numbers across all tabs, with dial-any-number card. |
-| **Dial pad** | Bottom-sheet keypad with adjustable key size (56–88 dp), digit size, spacing, Circle / Rounded / Square shapes, optional letters, haptic feedback and a live preview; long-press `0` for `+`, long-press `2`–`9` for speed dial, live contact-name preview, DTMF tones. |
+| **Dial pad** | **Full-screen Dial Pad** with header + settings shortcut, offline country row & selector (40 countries, `+code · Offline`), number card with copy/backspace, contact suggestion / add-to-contacts, rounded-square soft keys (adjustable size 56–88 dp, digit size, spacing, Circle / Rounded / Square shapes, letters, haptics, live preview in settings), pill call button; long-press `0` for `+`, `1` for voicemail, `2`–`9` for speed dial, DTMF tones. |
 | **Recents** | Full device call log with type icons, duration, tap-to-call, call-back, multi-select delete to **Recently deleted**, filter (All / Missed / Incoming / Outgoing) and a "Make OpenDial your default dialer" banner when not default. |
 | **Contacts & Favourites** | Searchable contacts with avatars, tap-to-call, favourite starring, ABCD sections, contact detail with call, message, history, note, custom background / ringtone / call status / group. |
 | **Notes** | Local SQLite notes linked to a name/number, searchable, editable, callable; optional date & time reminder notification. |
 | **Recently deleted** | Deleted call log entries are kept in a local recycle bin (retention configurable in Settings, default 30 days) and can be restored to the system call log. |
-| **Default dialer** | Full `InCallService` with full-screen incoming call UI, answer styles, reject with message, hold, mute, speaker, add call, merge, swap, DTMF keypad and live timer. |
+| **Default dialer** | Full `InCallService` with full-screen incoming call UI, answer styles, reject with message, hold, mute, speaker, add call, merge, swap, live timer, glass-pill call controls, top-left minimize and a white bottom-sheet DTMF keypad. |
 | **Dual-SIM aware** | Calls go through Telecom using the system default SIM; call log shows the SIM/account label where Android provides it. |
 
 ### Call customization (all unlocked)
@@ -207,7 +217,7 @@ app/src/main/java/com/danish/opendial/
 │   ├── InCallScreen.kt        # In-call UI: styles, backgrounds, video ringtone, controls
 │   ├── AfterCallScreen.kt     # After-call summary
 │   ├── components/            # Wallpapers, avatars, CallBackgroundView, rows, dialogs
-│   └── theme/                 # Pink Material 3 theme
+│   └── theme/                 # Material 3 theme (blue default, 8 accent palettes)
 └── util/
     ├── PhoneUtils.kt          # Calling, formatting, number normalisation
     ├── SystemState.kt         # Permissions, default-dialer and call-screening helpers
@@ -264,14 +274,19 @@ Exports are plain UTF-8 JSON written wherever you choose via the system file pic
 ```
 
 - Restoring **validates the whole file first**, then replaces favourites, speed-dial keys, notes, theme, background, customization (statuses, groups, profiles, blocked numbers, app settings) and recently deleted calls. Invalid files abort without touching your data.
+- UI preferences (theme, accent palette, dial pad shape/size/letters/haptics, selected dial country, wired switches) are saved in the export as `uiPrefs`.
 - Only the default photo background up to 4 MB is embedded (`imageBase64`). Built-in gradients are restored by their `wallpaperId`. Video backgrounds, custom ringtones, video ringtones and contact/group/profile image-video files are stored on the phone only and are not embedded, so on another phone those fall back to defaults.
 - The importer accepts schema 1 (v1.0.0) and schema 2 files and rejects anything else.
 
 ---
 
-## Known limitations (v2.1.3)
+## Known limitations (v2.1.4)
 
-- **No on-device runtime testing yet.** This release was verified by a successful debug + release build, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs (including the new pick gestures, dial pad sizing, accent palettes and sensor-based switches) is still pending. Bug reports with device/Android version are very welcome.
+- **No on-device runtime testing yet.** This release was verified by successful debug + release builds, manifest/APK permission inspection and APK signature verification; real call-flow testing across Android versions and OEM ROMs (including the new full-screen Dial Pad, blue default theme, redesigned call screen, keypad sheet, pick gestures and sensor-based switches) is still pending. Bug reports with device/Android version are very welcome.
+- **Offline country list only.** The Dial Pad country selector is a bundled list of 40 countries/dial codes for display and prefilling; it does not detect your SIM region online or add international dialling prefixes automatically (type `+` with long-press `0`).
+- **Minimize uses Android task backgrounding.** The top-left button sends OpenDial's task to the back (`moveTaskToBack`); the call keeps running in the foreground service with its ongoing notification. Behaviour of the return-to-call notification depends on your OEM's battery policy.
+- **Extra in-call actions are one tap away.** Hold, Add call, Note, Swap and Merge live behind the top-right "more" glass button so the main row keeps the reference's three pill controls (Mute, Keypad, Speaker).
+- **Design is reference-inspired, not a pixel-exact clone.** It follows the reference layout (blue-white dial pad, blue gradient call screen, ringed photo, glass pills, white keypad sheet) using OpenDial's own colors, icons and offline wording; commercial rate banners and online features are intentionally not reproduced.
 - **Still preference-only / informational:** Callback SIM check is saved as a preference but does not change call behaviour yet; Call Bubble and Quick responses show an explanation instead of a toggle.
 - **Sensor-based features depend on hardware and OEM battery policies:** Flip to silence uses the accelerometer while ringing (silences the ringtone and vibration, it does not reject the call); Disable proximity sensor uses a proximity wake lock during earpiece calls; Flash alerts pulses a white screen overlay (not the camera LED flash); Contact image as background only applies when no custom background is assigned and the contact has a photo.
 - Default SIM Card opens the system SIM settings; in-app per-call SIM selection is not implemented.

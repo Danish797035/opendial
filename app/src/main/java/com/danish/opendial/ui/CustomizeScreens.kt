@@ -153,9 +153,9 @@ val AnswerGestures = listOf(
 fun answerGestureLabel(id: String): String = AnswerGestures.firstOrNull { it.id == id }?.label ?: "Match answering style"
 
 fun dialPadShapeLabel(id: String): String = when (id) {
-    "rounded" -> "Rounded"
+    "circle" -> "Circle"
     "square" -> "Square"
-    else -> "Circle"
+    else -> "Rounded"
 }
 
 fun profileActionLabel(action: String): String = when (action) {

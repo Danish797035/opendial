@@ -48,11 +48,7 @@ import kotlin.math.roundToInt
 
 private val ShapeIds = listOf("circle", "rounded", "square")
 
-private fun shapeFor(id: String): Shape = when (id) {
-    "rounded" -> RoundedCornerShape(24.dp)
-    "square" -> RoundedCornerShape(10.dp)
-    else -> CircleShape
-}
+private fun shapeFor(id: String): Shape = dialPadShapeFor(id, 72f)
 
 @Composable
 fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
@@ -68,7 +64,7 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
     var digitSize by remember(settings.dialPadDigitSize) { mutableStateOf(settings.dialPadDigitSize.toFloat()) }
     var gap by remember(settings.dialPadGap) { mutableStateOf(settings.dialPadGap.toFloat()) }
 
-    val previewKeyShape = shapeFor(settings.dialPadShape)
+    val previewKeyShape = dialPadShapeFor(settings.dialPadShape, keySize)
 
     Column(
         modifier = Modifier
@@ -247,7 +243,7 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
-                                .clip(shapeFor(id))
+                                .clip(dialPadShapeFor(id, 40f))
                                 .background(
                                     if (selected) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.surfaceContainerHighest
@@ -321,10 +317,10 @@ fun DialPadSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                     onClick = {
                         vm.updateSettings {
                             it.copy(
-                                dialPadKeySize = 72,
-                                dialPadDigitSize = 29,
-                                dialPadGap = 10,
-                                dialPadShape = "circle",
+                                dialPadKeySize = 68,
+                                dialPadDigitSize = 24,
+                                dialPadGap = 8,
+                                dialPadShape = "rounded",
                                 dialPadShowLetters = true,
                                 dialPadHaptic = true
                             )

@@ -16,7 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import com.danish.opendial.R
 
 /** Accent colour currently selected in Appearance; section headings use it. */
-val LocalAccentColor = staticCompositionLocalOf { AccentPink }
+val LocalAccentColor = staticCompositionLocalOf { Color(0xFF2979FF) }
 
 /** Selectable accent palettes (Appearance › Accent colour). Rose is the default pink theme. */
 data class AccentSpec(
@@ -42,9 +42,9 @@ val AccentPalettes: List<AccentSpec> = listOf(
     ),
     AccentSpec(
         "blue", "Blue",
-        Color(0xFF2979FF),
-        Color(0xFF1565C0), Color(0xFFFFFFFF), Color(0xFFD6E3FF), Color(0xFF001B3E),
-        Color(0xFF90CAF9), Color(0xFF003258), Color(0xFF00497D), Color(0xFFD1E4FF)
+        Color(0xFF2F7DF6),
+        Color(0xFF2F7DF6), Color(0xFFFFFFFF), Color(0xFFDCE9FF), Color(0xFF001B3E),
+        Color(0xFF9FC4FF), Color(0xFF00315F), Color(0xFF0D4EA6), Color(0xFFD7E6FF)
     ),
     AccentSpec(
         "green", "Green",
@@ -84,9 +84,9 @@ val AccentPalettes: List<AccentSpec> = listOf(
     )
 )
 
-fun normalizeAccent(id: String?): String = AccentPalettes.firstOrNull { it.id == id }?.id ?: "rose"
+fun normalizeAccent(id: String?): String = AccentPalettes.firstOrNull { it.id == id }?.id ?: "blue"
 
-fun accentLabel(id: String?): String = AccentPalettes.firstOrNull { it.id == id }?.label ?: "Rose"
+fun accentLabel(id: String?): String = AccentPalettes.firstOrNull { it.id == id }?.label ?: "Blue"
 
 // Legacy accent colours used by the call screen controls.
 val CallGreen = Color(0xFF439546)
@@ -235,7 +235,7 @@ private val JoltTypography = Typography(
 fun OpenDialTheme(
     themeMode: String,
     blackTheme: Boolean = false,
-    accentColor: String = "rose",
+    accentColor: String = "blue",
     content: @Composable () -> Unit
 ) {
     val darkTheme = when (themeMode) {
@@ -243,7 +243,9 @@ fun OpenDialTheme(
         "light" -> false
         else -> isSystemInDarkTheme()
     }
-    val accent = AccentPalettes.firstOrNull { it.id == accentColor } ?: AccentPalettes.first()
+    val accent = AccentPalettes.firstOrNull { it.id == accentColor }
+        ?: AccentPalettes.firstOrNull { it.id == "blue" }
+        ?: AccentPalettes.first()
     val light = LightColors.copy(
         primary = accent.lightPrimary,
         onPrimary = accent.lightOnPrimary,

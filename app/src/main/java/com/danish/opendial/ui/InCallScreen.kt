@@ -17,7 +17,10 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.widget.Toast
 import android.widget.VideoView
+import androidx.annotation.DrawableRes
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloat
@@ -26,9 +29,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,10 +75,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -86,6 +94,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import com.danish.opendial.AfterCallActivity
@@ -319,39 +328,82 @@ fun InCallScreen() {
 
     var showNoteDialog by remember { mutableStateOf(false) }
     var showDtmf by remember { mutableStateOf(false) }
+    var dtmfDigits by remember { mutableStateOf("") }
+    var showMoreControls by remember { mutableStateOf(false) }
     var showAddCall by remember { mutableStateOf(false) }
     var addCallNumber by remember { mutableStateOf("") }
     var showRejectMessages by remember { mutableStateOf(false) }
 
+    BackHandler(enabled = showDtmf) { showDtmf = false }
+
     Box(Modifier.fillMaxSize()) {
-        CallBackgroundView(
-            path = resolved.backgroundPath,
-            type = resolved.backgroundType,
-            modifier = Modifier.fillMaxSize(),
-            allowVideo = true,
-            blurRadius = resolved.blurRadius,
-            tintPercent = resolved.tintPercent,
-            wallpaperId = if (resolved.backgroundType == BackgroundType.GRADIENT) resolved.backgroundPath else null
-        )
         val bgImage = contactImage
-        if (bgImage != null) {
-            Image(
-                bitmap = bgImage,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-        if (resolved.backgroundType == BackgroundType.NONE || resolved.backgroundType == BackgroundType.GRADIENT) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            listOf(Color(0x33000000), Color(0x00000000), Color(0x88000000))
+        if (resolved.backgroundType == BackgroundType.NONE) {
+            if (bgImage != null) {
+                Image(
+                    bitmap = bgImage,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0x4D0A2A66), Color(0x00000000), Color(0x800A2A66))
+                            )
                         )
-                    )
+                )
+            } else {
+                // Reference-style azure gradient used when no custom background is assigned.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color(0xFF1C76FF),
+                                    Color(0xFF3B8BFF),
+                                    Color(0xFF6DA7FF),
+                                    Color(0xFF8FBCFF)
+                                )
+                            )
+                        )
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color(0x00000000),
+                                0.55f to Color(0x00000000),
+                                1f to Color(0x33103060)
+                            )
+                        )
+                )
+            }
+        } else {
+            CallBackgroundView(
+                path = resolved.backgroundPath,
+                type = resolved.backgroundType,
+                modifier = Modifier.fillMaxSize(),
+                allowVideo = true,
+                blurRadius = resolved.blurRadius,
+                tintPercent = resolved.tintPercent,
+                wallpaperId = if (resolved.backgroundType == BackgroundType.GRADIENT) resolved.backgroundPath else null
             )
+            if (resolved.backgroundType == BackgroundType.GRADIENT) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0x33000000), Color(0x00000000), Color(0x88000000))
+                            )
+                        )
+                )
+            }
         }
 
         val videoRingtone = resolved.videoRingtonePath
@@ -384,44 +436,62 @@ fun InCallScreen() {
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(20.dp))
-            ContactAvatar(
+            Spacer(Modifier.height(if (current.isRinging) 10.dp else 4.dp))
+            CallPhotoRing(
                 name = current.displayName ?: contact?.name,
                 number = current.number,
                 contactId = contact?.contactId ?: -1L,
-                size = if (current.isRinging) 96.dp else 84.dp
+                size = if (current.isRinging) 92.dp else 112.dp,
+                pulse = current.isRinging
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(if (current.isRinging) 6.dp else 10.dp))
             Text(
                 text = current.displayName ?: current.number,
                 color = Color.White,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 25.sp,
+                lineHeight = 30.sp,
+                fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             val hasName = current.displayName != null
-            if (hasName) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = current.number,
-                    color = Color.White.copy(alpha = 0.82f),
-                    style = MaterialTheme.typography.bodyLarge,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            if (hasName || !current.isRinging) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_call),
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(11.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = current.number,
+                        color = Color.White.copy(alpha = 0.95f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             if (resolved.statusEmoji.isNotBlank() || resolved.statusText.isNotBlank()) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 StatusChip(emoji = resolved.statusEmoji, text = resolved.statusText)
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(if (current.isRinging) 6.dp else 8.dp))
             Text(
                 text = callStatusText(current, elapsedSeconds),
                 color = if (current.isRinging) Color(0xFFFFE082) else Color.White.copy(alpha = 0.92f),
-                style = MaterialTheme.typography.titleMedium,
+                fontSize = if (current.isRinging) 14.sp else 13.sp,
+                fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center
             )
             if (!current.isRinging && current.callCount > 1) {
@@ -464,6 +534,7 @@ fun InCallScreen() {
                 ActiveCallControls(
                     current = current,
                     resolved = resolved,
+                    showMore = showMoreControls,
                     onMute = { InCallManager.toggleMute() },
                     onSpeaker = { InCallManager.toggleSpeaker() },
                     onHold = { InCallManager.toggleHold() },
@@ -471,15 +542,86 @@ fun InCallScreen() {
                         addCallNumber = ""
                         showAddCall = true
                     },
-                    onDtmf = { showDtmf = true },
+                    onDtmf = {
+                        dtmfDigits = ""
+                        showDtmf = true
+                    },
                     onNote = { showNoteDialog = true },
                     onMerge = { InCallManager.mergeCalls() },
                     onSwap = { InCallManager.swapCalls() },
                     onEnd = { InCallManager.hangup() },
                     onEndAll = { InCallManager.hangupAll() }
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(10.dp))
             }
+        }
+
+        // Top-left glass button: minimize the call screen (call keeps running).
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(start = 16.dp, top = 10.dp)
+        ) {
+            GlassCircleButton(
+                iconRes = R.drawable.ic_expand_more_22px,
+                label = "Minimize call",
+                onClick = {
+                    try {
+                        activity?.moveTaskToBack(true)
+                    } catch (_: Exception) {
+                    }
+                }
+            )
+        }
+
+        // Top-right glass button: reveal extra in-call controls (hold, add call, note, swap, merge).
+        if (!current.isRinging && !showDtmf) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(end = 16.dp, top = 10.dp)
+            ) {
+                GlassCircleButton(
+                    iconRes = if (showMoreControls) R.drawable.ic_expand_less_22px else R.drawable.ic_more_vert,
+                    label = if (showMoreControls) "Hide extra controls" else "More call controls",
+                    onClick = { showMoreControls = !showMoreControls }
+                )
+            }
+        }
+
+        // In-call dial pad sheet (reference-style white bottom sheet).
+        if (showDtmf) {
+            val scrimInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clickable(interactionSource = scrimInteraction, indication = null) { showDtmf = false }
+            )
+            InCallKeypadSheet(
+                displayNumber = dtmfDigits.ifBlank { current.number },
+                onDigit = { key ->
+                    dtmfDigits = (dtmfDigits + key).takeLast(24)
+                    val ch = key[0]
+                    InCallManager.playDtmf(ch)
+                    scope.launch {
+                        delay(150)
+                        InCallManager.stopDtmf()
+                    }
+                },
+                onBackspace = { dtmfDigits = dtmfDigits.dropLast(1) },
+                onClose = { showDtmf = false },
+                onEnd = {
+                    InCallManager.hangup()
+                    showDtmf = false
+                },
+                onSpeaker = { InCallManager.toggleSpeaker() },
+                speakerOn = current.isSpeaker,
+                haptic = settings.dialPadHaptic,
+                showLetters = settings.dialPadShowLetters,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 
@@ -500,12 +642,6 @@ fun InCallScreen() {
                 showNoteDialog = false
             },
             onDismiss = { showNoteDialog = false }
-        )
-    }
-
-    if (showDtmf) {
-        DtmfDialog(
-            onDismiss = { showDtmf = false }
         )
     }
 
@@ -1071,9 +1207,191 @@ private fun CallCircleButton(
 // ---- Active call controls ------------------------------------------------
 
 @Composable
+private fun CallPhotoRing(
+    name: String?,
+    number: String,
+    contactId: Long,
+    size: Dp,
+    pulse: Boolean
+) {
+    val transition = rememberInfiniteTransition(label = "photoRing")
+    val ringScale by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = if (pulse) 1.06f else 1.015f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (pulse) 900 else 2600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ringScale"
+    )
+    val ringAlpha by transition.animateFloat(
+        initialValue = 0.9f,
+        targetValue = 0.55f,
+        animationSpec = infiniteRepeatable(animation = tween(2200), repeatMode = RepeatMode.Reverse),
+        label = "ringAlpha"
+    )
+    Box(
+        modifier = Modifier.size(size * 1.78f),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(size * 1.70f)
+                .graphicsLayer {
+                    scaleX = ringScale
+                    scaleY = ringScale
+                    this.alpha = ringAlpha
+                }
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.07f))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+        )
+        Box(
+            modifier = Modifier
+                .size(size * 1.38f)
+                .graphicsLayer {
+                    scaleX = ringScale
+                    scaleY = ringScale
+                }
+                .clip(CircleShape)
+                .background(Color(0xFF8DBBFF).copy(alpha = 0.30f))
+                .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+        )
+        Box(
+            modifier = Modifier
+                .size(size * 1.12f)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.16f))
+        )
+        Box(
+            modifier = Modifier
+                .size(size)
+                .shadow(12.dp, CircleShape, clip = false)
+                .clip(CircleShape)
+                .border(2.5.dp, Color.White.copy(alpha = 0.92f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            ContactAvatar(
+                name = name,
+                number = number,
+                contactId = contactId,
+                size = size
+            )
+        }
+    }
+}
+
+@Composable
+private fun GlassCircleButton(
+    @DrawableRes iconRes: Int,
+    label: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.18f))
+            .border(1.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painterResource(iconRes),
+            contentDescription = label,
+            tint = Color.White,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun GlassPillButton(
+    @DrawableRes iconRes: Int,
+    label: String,
+    active: Boolean = false,
+    onClick: () -> Unit
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier
+                .size(width = 70.dp, height = 52.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(if (active) Color.White else Color.White.copy(alpha = 0.22f))
+                .border(
+                    1.dp,
+                    Color.White.copy(alpha = if (active) 0f else 0.32f),
+                    RoundedCornerShape(22.dp)
+                )
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painterResource(iconRes),
+                contentDescription = label,
+                tint = if (active) Color(0xFF1C5FD6) else Color.White,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            label,
+            color = Color.White.copy(alpha = 0.95f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun CompactGlassButton(
+    @DrawableRes iconRes: Int,
+    label: String,
+    active: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.width(58.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(if (active) Color.White else Color.White.copy(alpha = 0.18f))
+                .border(1.dp, Color.White.copy(alpha = if (active) 0f else 0.28f), CircleShape)
+                .clickable(enabled = enabled, onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painterResource(iconRes),
+                contentDescription = label,
+                tint = when {
+                    !enabled -> Color.White.copy(alpha = 0.35f)
+                    active -> Color(0xFF1C5FD6)
+                    else -> Color.White
+                },
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            label,
+            color = if (enabled) Color.White.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.4f),
+            fontSize = 10.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
 private fun ActiveCallControls(
     current: InCallManager.CallUiState,
     resolved: ResolvedCall,
+    showMore: Boolean,
     onMute: () -> Unit,
     onSpeaker: () -> Unit,
     onHold: () -> Unit,
@@ -1090,79 +1408,94 @@ private fun ActiveCallControls(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        if (showMore) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.Top
+            ) {
+                CompactGlassButton(
+                    iconRes = R.drawable.ic_pause,
+                    label = if (current.isHeld) "Resume" else "Hold",
+                    active = current.isHeld,
+                    enabled = canHold,
+                    onClick = onHold
+                )
+                CompactGlassButton(
+                    iconRes = R.drawable.ic_add_call,
+                    label = "Add call",
+                    enabled = current.canAddCall,
+                    onClick = onAddCall
+                )
+                if (resolved.showAddNotes) {
+                    CompactGlassButton(
+                        iconRes = R.drawable.ic_notes,
+                        label = "Note",
+                        onClick = onNote
+                    )
+                }
+                if (current.callCount > 1) {
+                    CompactGlassButton(
+                        iconRes = R.drawable.ic_swap_calls,
+                        label = "Swap",
+                        enabled = !current.isConference,
+                        onClick = onSwap
+                    )
+                }
+                if (current.canMerge) {
+                    CompactGlassButton(
+                        iconRes = R.drawable.ic_call_merge,
+                        label = "Merge",
+                        onClick = onMerge
+                    )
+                }
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            CallControlButton(
+            GlassPillButton(
                 iconRes = if (current.isMuted) R.drawable.ic_mic_off else R.drawable.ic_mic,
                 label = if (current.isMuted) "Unmute" else "Mute",
                 active = current.isMuted,
                 onClick = onMute
             )
-            CallControlButton(
+            GlassPillButton(
+                iconRes = R.drawable.ic_dialpad,
+                label = "Keypad",
+                onClick = onDtmf
+            )
+            GlassPillButton(
                 iconRes = R.drawable.ic_volume_up,
                 label = "Speaker",
                 active = current.isSpeaker,
                 onClick = onSpeaker
             )
-            CallControlButton(
-                iconRes = R.drawable.ic_pause,
-                label = if (current.isHeld) "Resume" else "Hold",
-                active = current.isHeld,
-                enabled = canHold,
-                onClick = onHold
-            )
-            CallControlButton(
-                iconRes = R.drawable.ic_add_call,
-                label = "Add call",
-                enabled = current.canAddCall,
-                onClick = onAddCall
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            CallControlButton(
-                iconRes = R.drawable.ic_dialpad,
-                label = "Keypad",
-                onClick = onDtmf
-            )
-            if (resolved.showAddNotes) {
-                CallControlButton(
-                    iconRes = R.drawable.ic_notes,
-                    label = "Note",
-                    onClick = onNote
-                )
-            }
-            if (current.callCount > 1) {
-                CallControlButton(
-                    iconRes = R.drawable.ic_swap_calls,
-                    label = "Swap",
-                    enabled = !current.isConference,
-                    onClick = onSwap
-                )
-            }
-            if (current.canMerge) {
-                CallControlButton(
-                    iconRes = R.drawable.ic_call_merge,
-                    label = "Merge",
-                    onClick = onMerge
-                )
-            }
         }
         Spacer(Modifier.height(18.dp))
-        CallCircleButton(
-            iconRes = R.drawable.ic_call_end,
-            label = "End call",
-            background = CallRed,
-            size = 68.dp,
-            onClick = onEnd
-        )
+        Box(
+            modifier = Modifier
+                .width(104.dp)
+                .height(50.dp)
+                .shadow(10.dp, RoundedCornerShape(50), clip = false)
+                .clip(RoundedCornerShape(50))
+                .background(CallRed)
+                .clickable(onClick = onEnd),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_call_end),
+                contentDescription = "End call",
+                tint = Color.White,
+                modifier = Modifier.size(25.dp)
+            )
+        }
         if (current.callCount > 1) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(2.dp))
             TextButton(onClick = onEndAll) {
                 Text("End all calls", color = Color.White, fontWeight = FontWeight.SemiBold)
             }
@@ -1171,118 +1504,192 @@ private fun ActiveCallControls(
 }
 
 @Composable
-private fun CallControlButton(
-    iconRes: Int,
-    label: String,
-    active: Boolean = false,
-    enabled: Boolean = true,
-    onClick: () -> Unit
+private fun InCallKeypadSheet(
+    displayNumber: String,
+    onDigit: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onClose: () -> Unit,
+    onEnd: () -> Unit,
+    onSpeaker: () -> Unit,
+    speakerOn: Boolean,
+    haptic: Boolean,
+    showLetters: Boolean,
+    modifier: Modifier = Modifier
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(78.dp)
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val sheetBg = if (dark) Color(0xFF17191F) else Color.White
+    val keyBg = if (dark) Color(0xFF262932) else Color(0xFFF2F5FA)
+    val digitColor = if (dark) Color(0xFFF3F4F6) else Color(0xFF111827)
+    val letterColor = digitColor.copy(alpha = 0.42f)
+    val subtle = if (dark) Color(0xFF9AA3B2) else Color(0xFF6B7280)
+    val accent = MaterialTheme.colorScheme.primary
+    val keys = listOf(
+        Triple("1", "", ""),
+        Triple("2", "ABC", ""),
+        Triple("3", "DEF", ""),
+        Triple("4", "GHI", ""),
+        Triple("5", "JKL", ""),
+        Triple("6", "MNO", ""),
+        Triple("7", "PQRS", ""),
+        Triple("8", "TUV", ""),
+        Triple("9", "WXYZ", ""),
+        Triple("*", "", ""),
+        Triple("0", "", ""),
+        Triple("#", "", "")
+    )
+    val keySize = 60
+    val keyShape = dialPadShapeFor("rounded", keySize.toFloat())
+    val sheetInteraction = remember { MutableInteractionSource() }
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+        color = sheetBg,
+        shadowElevation = 18.dp
     ) {
-        IconButton(
-            onClick = onClick,
-            enabled = enabled,
+        Column(
             modifier = Modifier
-                .size(60.dp)
-                .clip(CircleShape)
-                .background(
-                    when {
-                        active -> Color.White
-                        else -> Color.White.copy(alpha = 0.18f)
-                    }
-                )
+                .fillMaxWidth()
+                .clickable(interactionSource = sheetInteraction, indication = null) {}
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(top = 10.dp, bottom = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = label,
-                tint = when {
-                    !enabled -> Color.White.copy(alpha = 0.35f)
-                    active -> Color(0xFF111111)
-                    else -> Color.White
-                },
-                modifier = Modifier.size(26.dp)
-            )
-        }
-        Spacer(Modifier.height(5.dp))
-        Text(
-            text = label,
-            color = if (enabled) Color.White else Color.White.copy(alpha = 0.4f),
-            style = MaterialTheme.typography.labelSmall,
-            textAlign = TextAlign.Center,
-            maxLines = 1
-        )
-    }
-}
-
-// ---- In-call dialogs -----------------------------------------------------
-
-@Composable
-private fun DtmfDialog(onDismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var digits by remember { mutableStateOf("") }
-    val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#")
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF1E1E1E),
-            tonalElevation = 6.dp
-        ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(if (dark) Color(0xFF262932) else Color(0xFFF2F5FA))
+                        .clickable(onClick = onClose),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_close),
+                        contentDescription = "Close keypad",
+                        tint = subtle,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = digits.ifEmpty { "Keypad" },
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        displayNumber,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = digitColor,
+                        letterSpacing = 0.4.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        overflow = TextOverflow.Ellipsis
                     )
-                    IconButton(onClick = onDismiss) {
-                        Icon(painterResource(R.drawable.ic_close), contentDescription = "Close keypad", tint = Color.White)
-                    }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.size(34.dp))
+            }
+            Spacer(Modifier.height(6.dp))
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 keys.chunked(3).forEach { rowKeys ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        rowKeys.forEach { key ->
-                            val ch = key[0]
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        rowKeys.forEach { (digit, letters, badge) ->
                             Box(
-                                modifier = Modifier
-                                    .size(66.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.12f))
-                                    .clickable {
-                                        digits = (digits + key).takeLast(24)
-                                        InCallManager.playDtmf(ch)
-                                        scope.launch {
-                                            delay(150)
-                                            InCallManager.stopDtmf()
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
+                                modifier = Modifier.shadow(
+                                    elevation = if (dark) 0.dp else 1.5.dp,
+                                    shape = keyShape,
+                                    clip = false
+                                )
                             ) {
-                                Text(key, color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                                DialpadKey(
+                                    digit = digit,
+                                    letters = letters,
+                                    badge = badge,
+                                    digitColor = digitColor,
+                                    letterColor = letterColor,
+                                    accentColor = accent,
+                                    keyColor = keyBg,
+                                    size = keySize.dp,
+                                    digitSize = 22,
+                                    shape = keyShape,
+                                    showLetters = showLetters,
+                                    haptic = haptic,
+                                    onClick = { onDigit(digit) },
+                                    onLongClick = { onDigit(digit) }
+                                )
                             }
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(26.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(keyBg)
+                        .clickable(onClick = onBackspace),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_round_backspace_24),
+                        contentDescription = "Delete digit",
+                        tint = subtle,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(96.dp)
+                        .height(46.dp)
+                        .shadow(8.dp, RoundedCornerShape(50), clip = false)
+                        .clip(RoundedCornerShape(50))
+                        .background(CallRed)
+                        .clickable(onClick = onEnd),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_call_end),
+                        contentDescription = "End call",
+                        tint = Color.White,
+                        modifier = Modifier.size(23.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(if (speakerOn) accent else keyBg)
+                        .clickable(onClick = onSpeaker),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_volume_up),
+                        contentDescription = if (speakerOn) "Speaker on" else "Speaker",
+                        tint = if (speakerOn) MaterialTheme.colorScheme.onPrimary else subtle,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
         }
     }
 }
+
+// ---- In-call dialogs -----------------------------------------------------
 
 @Composable
 private fun RejectMessageDialog(onPick: (String) -> Unit, onDismiss: () -> Unit) {

@@ -73,7 +73,7 @@ import com.danish.opendial.ui.ContactsTab
 import com.danish.opendial.ui.ContactDetailScreen
 import com.danish.opendial.ui.ContactHistoryScreen
 import com.danish.opendial.ui.CustomizeCallScreenScreen
-import com.danish.opendial.ui.DialpadSheet
+import com.danish.opendial.ui.DialPadScreen
 import com.danish.opendial.ui.FavouritesTab
 import com.danish.opendial.ui.FilterDialog
 import com.danish.opendial.ui.GroupEditorScreen
@@ -179,7 +179,6 @@ private fun DialerRoot(
     var searchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var filterName by rememberSaveable { mutableStateOf(RecentFilter.ALL.name) }
-    var showDialpad by rememberSaveable { mutableStateOf(false) }
     var showFilterDialog by remember { mutableStateOf(false) }
 
     val selectedTab = BottomTab.entries.firstOrNull { it.name == selectedTabName } ?: BottomTab.RECENTS
@@ -227,9 +226,8 @@ private fun DialerRoot(
     LaunchedEffect(dialRequest) {
         if (dialRequest != null) {
             vm.dialDraft = dialRequest
-            stack = listOf("home")
+            stack = listOf("home", "keypad")
             searchActive = false
-            showDialpad = true
             onDialRequestHandled()
         }
     }
@@ -358,7 +356,7 @@ private fun DialerRoot(
                             BottomTab.RECENTS -> RecentsTab(
                                 vm = vm,
                                 filter = currentFilter,
-                                onOpenDialpad = { showDialpad = true },
+                                onOpenDialpad = { push("keypad") },
                                 onOpenHistory = { number -> push("history:" + Uri.encode(number)) },
                                 onOpenContact = { number -> push("contact:" + Uri.encode(number)) },
                                 onRequestPermissions = requestPermissions,
@@ -366,7 +364,7 @@ private fun DialerRoot(
                             )
                             BottomTab.CONTACTS -> ContactsTab(
                                 vm = vm,
-                                onOpenDialpad = { showDialpad = true },
+                                onOpenDialpad = { push("keypad") },
                                 onOpenContact = { number -> push("contact:" + Uri.encode(number)) },
                                 onRequestPermissions = requestPermissions
                             )
@@ -440,6 +438,16 @@ private fun DialerRoot(
                 route == "styles" -> AnsweringStylesScreen(vm = vm, onBack = { pop() }, onOpenGesture = { push("gesture") })
                 route == "gesture" -> AnswerGestureScreen(vm = vm, onBack = { pop() })
                 route == "dialpad" -> DialPadSettingsScreen(vm = vm, onBack = { pop() })
+                route == "keypad" -> DialPadScreen(
+                    vm = vm,
+                    onBack = { pop() },
+                    onOpenSettings = { push("dialpad") },
+                    onOpenContacts = {
+                        stack = listOf("home")
+                        selectedTabName = BottomTab.CONTACTS.name
+                        searchActive = false
+                    }
+                )
                 route == "icons" -> AppIconScreen(vm = vm, onBack = { pop() })
                 route == "status" -> CallStatusScreen(vm = vm, onBack = { pop() })
                 route == "manage" -> ManageCallsScreen(
@@ -497,9 +505,6 @@ private fun DialerRoot(
         }
     }
 
-    if (showDialpad) {
-        DialpadSheet(vm = vm, onDismiss = { showDialpad = false })
-    }
     if (showFilterDialog) {
         FilterDialog(
             current = currentFilter,
