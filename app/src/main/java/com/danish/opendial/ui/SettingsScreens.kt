@@ -235,9 +235,9 @@ fun SettingsScreen(
     }
     val dialPadSummary = "${dialPadLookLabel(dp.dialPadLook)} · ${dialPadFontLabel(dp.dialPadFont)} font · " +
         "${dp.dialPadKeySize} dp keys · ${dp.dialPadVerticalPosition}% position"
-    val dialPadKeywords = "dialpad dial pad keypad keys numbers tones sound vibration haptic letters digit font " +
+    val dialPadKeywords = "dialpad dial pad popup keypad keys numbers tones sound vibration haptic letters digit font " +
         "size spacing padding background colour color shape style corner roundness dock classic classic look " +
-        "vertical position top bottom drag number card suggestion operator sim pixel"
+        "vertical position top bottom drag resize number card suggestion operator sim pixel"
 
     // Every setting is one searchable entry; extra search-only rows deep-link into the
     // Dial pad screen so individual dial pad controls are findable from Settings search.
@@ -473,14 +473,14 @@ fun SettingsScreen(
     ))
     entries.add(SettingsEntry(
         title = "Dial pad vertical position",
-        subtitle = "${dp.dialPadVerticalPosition}% · Top to bottom · drag on the dial pad to move",
+        subtitle = "${dp.dialPadVerticalPosition}% · Top to bottom · fixed popup position",
         section = "Dial pad",
-        keywords = "dial pad vertical position move up down top upper center lower bottom drag place screen",
+        keywords = "dial pad popup vertical position move up down top upper center lower bottom place screen",
         searchOnly = true,
         content = {
             SettingRow(
                 title = "Dial pad vertical position",
-                subtitle = "${dp.dialPadVerticalPosition}% · Top to bottom · drag on the dial pad to move",
+                subtitle = "${dp.dialPadVerticalPosition}% · Top to bottom · fixed popup position",
                 iconRes = R.drawable.swipe_fill,
                 onClick = { onOpenDialPadSettings("position") }
             )

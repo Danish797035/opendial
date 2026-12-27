@@ -633,7 +633,7 @@ fun DialPadSettingsScreen(
                         onFinished = { vm.updateSettings { it.copy(dialPadVerticalPosition = verticalPos.roundToInt()) } }
                     )
                     Text(
-                        "Tip: drag the top handle of the dial pad up or down directly on the Dial pad screen to resize the keys (drag up to grow, drag down to shrink) — the size is saved automatically when you let go. Drag the rest of the pad to move it vertically; the position is saved on release. 0% keeps the pad at the top, 100% moves it to the bottom; if the pad is taller than the screen it scrolls instead.",
+                        "Tip: the dial pad opens as a popup over Home — tap anywhere outside it to close it, and the pad never moves when dragged. Drag the top handle of the popup up or down to resize the keys (drag up to grow, drag down to shrink); the size is saved automatically when you let go. Use this slider or the presets above to place the popup vertically: 0% keeps it near the top, 100% keeps it at the bottom. If the pad is taller than the available space it scrolls inside the popup.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)

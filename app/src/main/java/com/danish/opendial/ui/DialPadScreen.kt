@@ -16,8 +16,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,10 +56,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,8 +72,9 @@ import com.danish.opendial.util.PhoneUtils
 import kotlin.math.roundToInt
 
 /**
- * Full-screen Dial Pad. Shows the reference-style Dock panel by default, or the
- * fully customisable Classic layout when chosen in Dial pad settings.
+ * Popup Dial Pad shown over Home. Shows the reference-style Dock panel by default, or
+ * the fully customisable Classic layout when chosen in Dial pad settings. Tap outside
+ * the popup to close it; the pad itself never moves when dragged.
  */
 @Composable
 fun DialPadScreen(
@@ -218,7 +219,7 @@ private fun ClassicDialPadScreen(
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     // Keep three columns on screen even with very large custom keys or paddings.
     val effectiveKeySize = keySize.coerceAtMost(
-        ((screenWidthDp - sidePad * 2 - columnGap * 2) / 3).coerceAtLeast(40)
+        ((screenWidthDp - 28 - sidePad * 2 - columnGap * 2) / 3).coerceAtLeast(40)
     )
     val callEnabled = draft.isNotBlank()
     var showCustomize by remember { mutableStateOf(false) }
@@ -233,185 +234,130 @@ private fun ClassicDialPadScreen(
         }
     }
 
-    // Transparent backdrop: Home (Recents / Contacts) stays visible behind the pad.
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-    ) {
-        Column(
+    // Popup: the Classic dial pad also floats as a rounded card over Home. Tapping outside
+    // the card closes it, and dragging never moves the pad — only the top handle resizes it.
+    val blockTaps = remember { MutableInteractionSource() }
+    val verticalPosition = dpSettings.dialPadVerticalPosition.coerceIn(0, 100)
+    val padScrollState = rememberScrollState()
+
+    // Drag the handle at the top of the popup up to grow the keys, down to shrink them.
+    val currentKeySize by rememberUpdatedState(baseKeySize)
+    val currentDigitSize by rememberUpdatedState(baseDigitSize)
+    val currentLetterSize by rememberUpdatedState(baseLetterSize)
+    fun commitResize() {
+        resizing = false
+        val k = (resizeKey ?: currentKeySize.toFloat()).roundToInt().coerceIn(44, 92)
+        val d = (resizeDigit ?: currentDigitSize.toFloat()).roundToInt().coerceIn(16, 40)
+        val l = (resizeLetter ?: currentLetterSize.toFloat()).roundToInt().coerceIn(8, 18)
+        vm.updateSettings { it.copy(dialPadKeySize = k, dialPadDigitSize = d, dialPadLetterSize = l) }
+        resizeKey = null
+        resizeDigit = null
+        resizeLetter = null
+    }
+    val resizeModifier = Modifier.pointerInput(Unit) {
+        var startKey = 68
+        var startDigit = 24
+        var startLetter = 10
+        var accumulatedPx = 0f
+        detectVerticalDragGestures(
+            onDragStart = {
+                startKey = currentKeySize
+                startDigit = currentDigitSize
+                startLetter = currentLetterSize
+                accumulatedPx = 0f
+                resizing = true
+                resizeKey = startKey.toFloat()
+                resizeDigit = startDigit.toFloat()
+                resizeLetter = startLetter.toFloat()
+            },
+            onDragCancel = { commitResize() },
+            onDragEnd = { commitResize() },
+            onVerticalDrag = { change, dragAmount ->
+                change.consume()
+                accumulatedPx += dragAmount
+                val sizes = DialPadResize.resize(startKey, startDigit, startLetter, accumulatedPx / density)
+                resizeKey = sizes.keySize.toFloat()
+                resizeDigit = sizes.digitSize.toFloat()
+                resizeLetter = sizes.letterSize.toFloat()
+            }
+        )
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            // ---- Header ------------------------------------------------------
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(cardBg.copy(alpha = 0.95f))
-                    .border(1.dp, cardBorder, RoundedCornerShape(28.dp))
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RoundIconSurface(
-                    icon = R.drawable.ic_arrow_back,
-                    desc = "Back",
-                    bg = Color.Transparent,
-                    tint = subtleText,
-                    border = Color.Transparent,
-                    shadowDp = 0.dp,
-                    onClick = onBack
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Dial Pad",
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = digitColor,
-                    letterSpacing = (-0.3).sp
-                )
-                Spacer(Modifier.weight(1f))
-                RoundIconSurface(
-                    icon = R.drawable.ic_settings,
-                    desc = "Dial pad settings",
-                    bg = Color.Transparent,
-                    tint = subtleText,
-                    border = Color.Transparent,
-                    shadowDp = 0.dp,
-                    onClick = onOpenSettings
-                )
-            }
-
-            // ---- Draggable middle: number card + suggestion + keys -----------
-            // Vertical position (0 % top - 100 % bottom) shifts the whole pad block inside
-            // the free space between the header and the bottom action bar. Dragging the pad
-            // up/down updates the position directly; when the pad overflows it scrolls.
-            var viewportHeightPx by remember { mutableStateOf(0) }
-            var contentHeightPx by remember { mutableStateOf(0) }
-            val localDensity = LocalDensity.current
-            var dragPosition by remember(dpSettings.dialPadVerticalPosition) {
-                mutableStateOf(dpSettings.dialPadVerticalPosition.coerceIn(0, 100).toFloat())
-            }
-            val currentPosition by rememberUpdatedState(dragPosition)
-            var dragging by remember { mutableStateOf(false) }
-            val freePx = (viewportHeightPx - contentHeightPx).coerceAtLeast(0)
-            val canDrag = freePx > 0
-            val verticalPosition = dragPosition.coerceIn(0f, 100f)
-            val extraTop = if (canDrag) {
-                with(localDensity) { freePx.toDp() } * (verticalPosition / 100f)
-            } else {
-                0.dp
-            }
-            val dragModifier = if (canDrag) {
-                Modifier.pointerInput(canDrag, freePx) {
-                    var startPercent = 0f
-                    var accumulated = 0f
-                    var lastPercent = 0f
-                    fun commit() {
-                        dragging = false
-                        val snapped = lastPercent.roundToInt().coerceIn(0, 100)
-                        dragPosition = snapped.toFloat()
-                        vm.updateSettings { it.copy(dialPadVerticalPosition = snapped) }
-                    }
-                    detectVerticalDragGestures(
-                        onDragStart = {
-                            startPercent = currentPosition
-                            accumulated = 0f
-                            lastPercent = startPercent
-                            dragging = true
-                        },
-                        onDragCancel = { commit() },
-                        onDragEnd = { commit() },
-                        onVerticalDrag = { change, dragAmount ->
-                            change.consume()
-                            accumulated += dragAmount
-                            lastPercent = (startPercent + accumulated / freePx * 100f).coerceIn(0f, 100f)
-                            dragPosition = lastPercent
-                        }
-                    )
+            val maxPopupHeight = maxHeight
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (verticalPosition > 0) {
+                    Spacer(Modifier.weight(verticalPosition.toFloat()))
                 }
-            } else {
-                Modifier
-            }
-            // Drag the handle at the top of the pad block up to grow the keys, down to shrink them.
-            val currentKeySize by rememberUpdatedState(baseKeySize)
-            val currentDigitSize by rememberUpdatedState(baseDigitSize)
-            val currentLetterSize by rememberUpdatedState(baseLetterSize)
-            fun commitResize() {
-                resizing = false
-                val k = (resizeKey ?: currentKeySize.toFloat()).roundToInt().coerceIn(44, 92)
-                val d = (resizeDigit ?: currentDigitSize.toFloat()).roundToInt().coerceIn(16, 40)
-                val l = (resizeLetter ?: currentLetterSize.toFloat()).roundToInt().coerceIn(8, 18)
-                vm.updateSettings { it.copy(dialPadKeySize = k, dialPadDigitSize = d, dialPadLetterSize = l) }
-                resizeKey = null
-                resizeDigit = null
-                resizeLetter = null
-            }
-            val resizeModifier = Modifier.pointerInput(Unit) {
-                var startKey = 68
-                var startDigit = 24
-                var startLetter = 10
-                var accumulatedPx = 0f
-                detectVerticalDragGestures(
-                    onDragStart = {
-                        startKey = currentKeySize
-                        startDigit = currentDigitSize
-                        startLetter = currentLetterSize
-                        accumulatedPx = 0f
-                        resizing = true
-                        resizeKey = startKey.toFloat()
-                        resizeDigit = startDigit.toFloat()
-                        resizeLetter = startLetter.toFloat()
-                    },
-                    onDragCancel = { commitResize() },
-                    onDragEnd = { commitResize() },
-                    onVerticalDrag = { change, dragAmount ->
-                        change.consume()
-                        accumulatedPx += dragAmount
-                        val sizes = DialPadResize.resize(startKey, startDigit, startLetter, accumulatedPx / density)
-                        resizeKey = sizes.keySize.toFloat()
-                        resizeDigit = sizes.digitSize.toFloat()
-                        resizeLetter = sizes.letterSize.toFloat()
-                    }
-                )
-            }
-            val padScrollState = rememberScrollState()
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .onSizeChanged { viewportHeightPx = it.height }
-            ) {
+                val popupShape = remember { RoundedCornerShape(28.dp) }
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(padScrollState, enabled = !canDrag)
-                        .then(dragModifier)
+                        .fillMaxWidth()
+                        .heightIn(max = maxPopupHeight)
+                        .shadow(if (dark) 0.dp else 8.dp, popupShape, clip = false)
+                        .clip(popupShape)
+                        .background(cardBg)
+                        .border(1.dp, cardBorder, popupShape)
+                        .clickable(
+                            interactionSource = blockTaps,
+                            indication = null,
+                            onClick = {}
+                        )
+                        .padding(top = 2.dp, bottom = 6.dp)
                 ) {
-                    Spacer(Modifier.height(4.dp + extraTop))
-                    Column(
+                    // Compact top row: centred resize handle + settings shortcut (no header bar).
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .onSizeChanged { contentHeightPx = it.height }
+                            .padding(top = 2.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        // Top handle: drag up / down to resize the dial pad.
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(26.dp)
+                                .width(88.dp)
+                                .height(30.dp)
                                 .then(resizeModifier),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(44.dp)
+                                    .width(40.dp)
                                     .height(4.dp)
                                     .clip(RoundedCornerShape(50))
                                     .background(subtleText.copy(alpha = 0.40f))
                             )
                         }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = 6.dp)
+                        ) {
+                            RoundIconSurface(
+                                icon = R.drawable.ic_settings,
+                                desc = "Dial pad settings",
+                                bg = Color.Transparent,
+                                tint = subtleText,
+                                border = Color.Transparent,
+                                shadowDp = 0.dp,
+                                size = 34.dp,
+                                iconSize = 17.dp,
+                                onClick = onOpenSettings
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(padScrollState)
+                    ) {
                         if (dpSettings.dialPadShowNumberCard) {
                             // Number card
                             Surface(
@@ -733,14 +679,6 @@ private fun ClassicDialPadScreen(
                             }
                         }
                     }
-                }
-                if (dragging || resizing) {
-                    SurfaceBadge(
-                        text = if (resizing) "Size $keySize dp" else "Position ${dragPosition.roundToInt()}%",
-                        modifier = Modifier.align(Alignment.TopCenter)
-                    )
-                }
-            }
 
             // ---- Bottom actions: customize · call pill · contacts / add -----
             Row(
@@ -826,8 +764,18 @@ private fun ClassicDialPadScreen(
             } else {
                 Spacer(Modifier.height(8.dp))
             }
+                }
+                if (verticalPosition < 100) {
+                    Spacer(Modifier.weight((100 - verticalPosition).toFloat()))
+                }
+            }
+            if (resizing) {
+                SurfaceBadge(
+                    text = "Size $keySize dp",
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            }
         }
-
         if (showCustomize) {
             DialPadCustomizeSheet(
                 vm = vm,

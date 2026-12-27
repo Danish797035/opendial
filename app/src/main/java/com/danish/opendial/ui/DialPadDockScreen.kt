@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,10 +50,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -69,9 +68,10 @@ import com.danish.opendial.util.PhoneUtils
 import kotlin.math.roundToInt
 
 /**
- * Dock look: a single rounded panel with the typed number, a red backspace, borderless
- * digits and a green circular call button sitting in a curved notch at the bottom.
- * The panel can be dragged up / down to change its saved vertical position.
+ * Dock look: a single rounded popup panel with the typed number, a red backspace,
+ * borderless digits and a green circular call button sitting in a curved notch at the
+ * bottom. Tapping outside closes it; the top handle resizes the keys and the pad never
+ * moves when dragged.
  */
 @Composable
 fun DialPadDockScreen(
@@ -208,62 +208,6 @@ fun DialPadDockScreen(
         }
     }
 
-    // Drag-to-position state. While dragging, only local state changes; the final
-    // percentage is persisted once on release so every drag pixel stays cheap.
-    var dragPosition by remember(settings.dialPadVerticalPosition) {
-        mutableStateOf(settings.dialPadVerticalPosition.coerceIn(0, 100).toFloat())
-    }
-    val currentPosition by rememberUpdatedState(dragPosition)
-    var dragging by remember { mutableStateOf(false) }
-    var viewportHeightPx by remember { mutableStateOf(0) }
-    var contentHeightPx by remember { mutableStateOf(0) }
-    val localDensity = LocalDensity.current
-    val freePx = (viewportHeightPx - contentHeightPx).coerceAtLeast(0)
-    val canDrag = freePx > 0
-    val extraTop = if (canDrag) {
-        with(localDensity) { freePx.toDp() } * (dragPosition.coerceIn(0f, 100f) / 100f)
-    } else {
-        0.dp
-    }
-    val savePosition: (Int) -> Unit = { percent ->
-        vm.updateSettings { it.copy(dialPadVerticalPosition = percent.coerceIn(0, 100)) }
-    }
-    val dragModifier = if (canDrag) {
-        Modifier.pointerInput(canDrag, freePx) {
-            var startPercent = 0f
-            var accumulated = 0f
-            var lastPercent = 0f
-            detectVerticalDragGestures(
-                onDragStart = {
-                    startPercent = currentPosition
-                    accumulated = 0f
-                    lastPercent = startPercent
-                    dragging = true
-                },
-                onDragCancel = {
-                    dragging = false
-                    val snapped = lastPercent.roundToInt().coerceIn(0, 100)
-                    dragPosition = snapped.toFloat()
-                    savePosition(snapped)
-                },
-                onDragEnd = {
-                    dragging = false
-                    val snapped = lastPercent.roundToInt().coerceIn(0, 100)
-                    dragPosition = snapped.toFloat()
-                    savePosition(snapped)
-                },
-                onVerticalDrag = { change, dragAmount ->
-                    change.consume()
-                    accumulated += dragAmount
-                    lastPercent = (startPercent + accumulated / freePx * 100f).coerceIn(0f, 100f)
-                    dragPosition = lastPercent
-                }
-            )
-        }
-    } else {
-        Modifier
-    }
-
     // Drag the top handle of the Dock panel up to grow the dial pad, down to shrink it.
     // Key, digit and letter sizes scale together and are saved once on release.
     val currentKeySize by rememberUpdatedState(baseKeySize)
@@ -308,138 +252,133 @@ fun DialPadDockScreen(
         )
     }
 
-    // Transparent backdrop: Home (Recents / Contacts) stays visible behind the dial pad.
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-    ) {
-        Column(
+    // Popup: the dial pad floats as a rounded card over Home. Tapping outside the card
+    // closes it, and dragging never moves the pad — only the top handle resizes it.
+    val blockTaps = remember { MutableInteractionSource() }
+    val verticalPosition = settings.dialPadVerticalPosition.coerceIn(0, 100)
+    val scrollState = rememberScrollState()
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            // ---- Header ------------------------------------------------------
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(palette.panel.copy(alpha = 0.95f))
-                    .border(1.dp, palette.panelBorder, RoundedCornerShape(28.dp))
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RoundIconSurface(
-                    icon = R.drawable.ic_arrow_back,
-                    desc = "Back",
-                    bg = Color.Transparent,
-                    tint = palette.subtle,
-                    border = Color.Transparent,
-                    shadowDp = 0.dp,
-                    onClick = onBack
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Dial Pad",
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.digit,
-                    letterSpacing = (-0.3).sp
-                )
-                Spacer(Modifier.weight(1f))
-                RoundIconSurface(
-                    icon = R.drawable.ic_style,
-                    desc = "Customize dial pad",
-                    bg = Color.Transparent,
-                    tint = palette.subtle,
-                    border = Color.Transparent,
-                    shadowDp = 0.dp,
-                    onClick = { showCustomize = true }
-                )
-                Spacer(Modifier.width(4.dp))
-                RoundIconSurface(
-                    icon = if (callEnabled) R.drawable.ic_person_add else R.drawable.ic_contacts,
-                    desc = if (callEnabled) "Add to contacts" else "Contacts",
-                    bg = Color.Transparent,
-                    tint = palette.subtle,
-                    border = Color.Transparent,
-                    shadowDp = 0.dp,
-                    onClick = {
-                        if (callEnabled) PhoneUtils.addToContacts(context, draft) else onOpenContacts()
-                    }
-                )
-                Spacer(Modifier.width(4.dp))
-                RoundIconSurface(
-                    icon = R.drawable.ic_settings,
-                    desc = "Dial pad settings",
-                    bg = Color.Transparent,
-                    tint = palette.subtle,
-                    border = Color.Transparent,
-                    shadowDp = 0.dp,
-                    onClick = onOpenSettings
-                )
-            }
-
-            // ---- Draggable middle: dock panel ---------------------------------
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .onSizeChanged { viewportHeightPx = it.height }
-            ) {
-                val scrollState = rememberScrollState()
-                Column(
+            val maxPopupHeight = maxHeight
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (verticalPosition > 0) {
+                    Spacer(Modifier.weight(verticalPosition.toFloat()))
+                }
+                // Wrapper: the panel plus room for the green call button in its bottom notch.
+                Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(scrollState, enabled = !canDrag)
-                        .then(dragModifier)
+                        .fillMaxWidth()
+                        .heightIn(max = maxPopupHeight)
+                        .padding(bottom = 42.dp)
                 ) {
-                    Spacer(Modifier.height(6.dp + extraTop))
-                    Box(
+                    val panelShape = remember { DockPadShape(cornerDp = 32f, notchRadiusDp = 54f) }
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .padding(bottom = 42.dp)
-                            .onSizeChanged { contentHeightPx = it.height }
+                            .shadow(if (systemDark) 0.dp else 10.dp, panelShape, clip = false)
+                            .clip(panelShape)
+                            .background(palette.panel)
+                            .border(1.dp, palette.panelBorder, panelShape)
+                            .clickable(
+                                interactionSource = blockTaps,
+                                indication = null,
+                                onClick = {}
+                            )
+                            .padding(top = 2.dp)
                     ) {
-                        val panelShape = remember { DockPadShape(cornerDp = 32f, notchRadiusDp = 54f) }
-                        Column(
+                        // Compact top row inside the popup: shortcuts + centred resize handle.
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(panelShape)
-                                .background(palette.panel)
-                                .border(1.dp, palette.panelBorder, panelShape)
-                                .padding(top = 4.dp)
+                                .padding(top = 2.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            // Top handle: drag up to grow the pad, drag down to shrink it.
-                            Box(
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .padding(horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RoundIconSurface(
+                                    icon = if (callEnabled) R.drawable.ic_person_add else R.drawable.ic_contacts,
+                                    desc = if (callEnabled) "Add to contacts" else "Contacts",
+                                    bg = Color.Transparent,
+                                    tint = palette.subtle,
+                                    border = Color.Transparent,
+                                    shadowDp = 0.dp,
+                                    size = 34.dp,
+                                    iconSize = 17.dp,
+                                    onClick = {
+                                        if (callEnabled) PhoneUtils.addToContacts(context, draft) else onOpenContacts()
+                                    }
+                                )
+                                Spacer(Modifier.weight(1f))
+                                RoundIconSurface(
+                                    icon = R.drawable.ic_style,
+                                    desc = "Customize dial pad",
+                                    bg = Color.Transparent,
+                                    tint = palette.subtle,
+                                    border = Color.Transparent,
+                                    shadowDp = 0.dp,
+                                    size = 34.dp,
+                                    iconSize = 17.dp,
+                                    onClick = { showCustomize = true }
+                                )
+                                Spacer(Modifier.width(2.dp))
+                                RoundIconSurface(
+                                    icon = R.drawable.ic_settings,
+                                    desc = "Dial pad settings",
+                                    bg = Color.Transparent,
+                                    tint = palette.subtle,
+                                    border = Color.Transparent,
+                                    shadowDp = 0.dp,
+                                    size = 34.dp,
+                                    iconSize = 17.dp,
+                                    onClick = onOpenSettings
+                                )
+                            }
+                            // Top handle: drag up to grow, drag down to shrink. The pad stays fixed.
+                            Box(
+                                modifier = Modifier
+                                    .width(88.dp)
                                     .height(30.dp)
                                     .then(resizeModifier),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .width(44.dp)
+                                        .width(40.dp)
                                         .height(4.dp)
                                         .clip(RoundedCornerShape(50))
                                         .background(palette.subtle.copy(alpha = 0.45f))
                                 )
                             }
-                            if (operatorName.isNotBlank()) {
-                                Text(
-                                    operatorName,
-                                    fontSize = 11.sp,
-                                    color = palette.subtle,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 6.dp)
-                                )
-                            }
-                            Spacer(Modifier.height(8.dp))
+                        }
+                        if (operatorName.isNotBlank()) {
+                            Text(
+                                operatorName,
+                                fontSize = 11.sp,
+                                color = palette.subtle,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .verticalScroll(scrollState)
+                        ) {
+                            Spacer(Modifier.height(6.dp))
 
                             if (settings.dialPadShowNumberCard) {
                                 Row(
@@ -645,8 +584,10 @@ fun DialPadDockScreen(
                                 }
                             }
                         }
+                        // end of the scrollable panel content
+                        }
 
-                        // Green circular call button sitting in the bottom notch.
+                    // Green circular call button sitting in the bottom notch.
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
@@ -665,18 +606,18 @@ fun DialPadDockScreen(
                                 modifier = Modifier.size(30.dp)
                             )
                         }
-                    }
                 }
-
-                if (dragging || resizing) {
-                    SurfaceBadge(
-                        text = if (resizing) "Size $keySize dp" else "Position ${dragPosition.roundToInt()}%",
-                        modifier = Modifier.align(Alignment.TopCenter)
-                    )
+                if (verticalPosition < 100) {
+                    Spacer(Modifier.weight((100 - verticalPosition).toFloat()))
                 }
             }
+            if (resizing) {
+                SurfaceBadge(
+                    text = "Size $keySize dp",
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            }
         }
-
         if (showCustomize) {
             DialPadCustomizeSheet(
                 vm = vm,
