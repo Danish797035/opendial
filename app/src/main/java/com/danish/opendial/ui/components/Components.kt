@@ -67,6 +67,7 @@ import com.danish.opendial.data.BackgroundType
 import com.danish.opendial.data.ContactItem
 import com.danish.opendial.data.ContactsRepository
 import com.danish.opendial.util.PhoneUtils
+import com.danish.opendial.util.RecentsStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -112,13 +113,17 @@ fun GradientWallpaper(wallpaper: Wallpaper, modifier: Modifier = Modifier) {
 
 // ---- avatar --------------------------------------------------------------
 
+private val BlueAvatarGradient = listOf(Color(0xFF00C8FC), Color(0xFF00A0F7), Color(0xFF5848F1))
+private val PinkAvatarGradient = listOf(Color(0xFFF86290), Color(0xFFF34082), Color(0xFFE51F76))
+
 @Composable
 fun ContactAvatar(
     name: String?,
     number: String,
     contactId: Long,
     size: Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    gradient: Boolean = false
 ) {
     val context = LocalContext.current
     val image by produceState<ImageBitmap?>(
@@ -133,11 +138,16 @@ fun ContactAvatar(
     }
     val displayName = name?.takeIf { it.isNotBlank() } ?: number
     val color = AvatarPalette[(displayName.hashCode() and 0x7fffffff) % AvatarPalette.size]
+    val initial = PhoneUtils.initials(name, number)
+    val gradientColors = if (RecentsStyle.avatarGradient(initial) == "blue") BlueAvatarGradient else PinkAvatarGradient
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(color),
+            .then(
+                if (gradient) Modifier.background(Brush.linearGradient(gradientColors))
+                else Modifier.background(color)
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (image != null) {
@@ -149,10 +159,10 @@ fun ContactAvatar(
             )
         } else {
             Text(
-                text = PhoneUtils.initials(name, number),
+                text = initial,
                 color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = (size.value * 0.4f).sp
+                fontWeight = if (gradient) FontWeight.Bold else FontWeight.SemiBold,
+                fontSize = (size.value * if (gradient) 0.42f else 0.4f).sp
             )
         }
     }

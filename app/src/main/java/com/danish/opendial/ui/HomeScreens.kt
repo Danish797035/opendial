@@ -78,6 +78,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -121,6 +122,7 @@ import com.danish.opendial.ui.theme.InterFamily
 import com.danish.opendial.ui.theme.MissedRed
 import com.danish.opendial.ui.theme.OutgoingGreen
 import com.danish.opendial.util.PhoneUtils
+import com.danish.opendial.util.RecentsStyle
 import com.danish.opendial.util.RecentsSwipe
 import com.danish.opendial.util.RecentsSwipeAction
 import java.util.Calendar
@@ -364,6 +366,15 @@ fun RecentsTab(
         filtered.groupBy { PhoneUtils.formatDay(it.date) }
     }
 
+    val darkCards = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val cardColor = if (darkCards) Color(0xFF0A0D16) else MaterialTheme.colorScheme.surface
+    val cardBorder = if (darkCards) Color(0xFF232838) else MaterialTheme.colorScheme.outlineVariant
+    val titleColor = if (darkCards) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.onSurface
+    val subtitleColor = if (darkCards) Color(0xFFC8CAD9) else MaterialTheme.colorScheme.onSurfaceVariant
+    val timeColor = if (darkCards) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.onSurface
+    val callCircleColor = Color(0xFF151A24)
+    val callCircleBorder = if (darkCards) Color(0xFF3E4457) else Color(0xFF2A3447)
+
     var selection by remember { mutableStateOf(setOf<Long>()) }
     var expanded by remember { mutableStateOf<Long?>(null) }
     var pendingDelete by remember { mutableStateOf<List<CallLogItem>?>(null) }
@@ -439,14 +450,31 @@ fun RecentsTab(
                 }
                 grouped.forEach { (day, calls) ->
                     item(key = "day_$day") {
-                        Text(
-                            text = day,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.03.sp,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 7.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp)
+                                .padding(top = 6.dp, bottom = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(Color(0xFF0B2F66), Color(0xFF031D45))
+                                        )
+                                    )
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = day,
+                                    fontSize = 18.sp,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.01.sp
+                                )
+                            }
+                        }
                     }
                     items(calls, key = { it.id }) { item ->
                         val contact = vm.findContact(item.number)
@@ -455,12 +483,14 @@ fun RecentsTab(
                         val selecting = selection.isNotEmpty()
                         val checked = item.id in selection
                         val swipeEnabled = vm.uiPrefs.swipeToCall
+                        val cardShape = RoundedCornerShape(18.dp)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 3.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .clip(cardShape)
+                                .background(cardColor)
+                                .border(1.dp, cardBorder, cardShape)
                                 .then(
                                     if (swipeEnabled) Modifier.pointerInput(item.id, selecting) {
                                         if (selecting) return@pointerInput
@@ -500,7 +530,7 @@ fun RecentsTab(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (selecting) {
@@ -510,13 +540,14 @@ fun RecentsTab(
                                             selection = if (value) selection + item.id else selection - item.id
                                         }
                                     )
-                                    Spacer(Modifier.width(5.dp))
+                                    Spacer(Modifier.width(4.dp))
                                 }
                                 ContactAvatar(
                                     name = contact?.name ?: item.cachedName,
                                     number = item.number,
                                     contactId = contact?.contactId ?: -1L,
-                                    size = 30.dp,
+                                    size = 44.dp,
+                                    gradient = true,
                                     modifier = Modifier
                                         .clip(CircleShape)
                                         .clickable {
@@ -527,29 +558,73 @@ fun RecentsTab(
                                             }
                                         }
                                 )
+                                Spacer(Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = displayName,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = titleColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(3.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            painterResource(callTypeIcon(item.type)),
+                                            contentDescription = null,
+                                            tint = callTypeColor(item.type),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = RecentsStyle.callTypeLabel(item.type),
+                                            fontSize = 13.sp,
+                                            color = subtitleColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                                 Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = displayName,
-                                    fontSize = 17.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Spacer(Modifier.width(2.dp))
-                                Text(
-                                    text = PhoneUtils.formatCallTimeOnly(item.date),
-                                    fontSize = 14.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Icon(
-                                    painterResource(callTypeIcon(item.type)),
-                                    contentDescription = callTypeLabel(item.type),
-                                    tint = callTypeColor(item.type),
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = PhoneUtils.formatTime(item.date),
+                                        fontSize = 14.sp,
+                                        color = timeColor,
+                                        maxLines = 1
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Icon(
+                                        painterResource(R.drawable.ic_call_made),
+                                        contentDescription = null,
+                                        tint = Color(0xFF32D836),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(9.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(CircleShape)
+                                        .background(callCircleColor)
+                                        .border(1.dp, callCircleBorder, CircleShape)
+                                        .clickable {
+                                            if (selecting) {
+                                                selection = if (checked) selection - item.id else selection + item.id
+                                            } else {
+                                                PhoneUtils.call(context, item.number)
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_call),
+                                        contentDescription = "Call $displayName",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
                             if (isExpanded && !selecting) {
                                 Surface(
@@ -663,21 +738,11 @@ private fun callTypeIcon(type: Int): Int = when (type) {
     else -> R.drawable.ic_call
 }
 
-private fun callTypeLabel(type: Int): String = when (type) {
-    CallLog.Calls.INCOMING_TYPE -> "Incoming"
-    CallLog.Calls.OUTGOING_TYPE -> "Outgoing"
-    CallLog.Calls.MISSED_TYPE -> "Missed"
-    CallLog.Calls.REJECTED_TYPE -> "Rejected"
-    CallLog.Calls.VOICEMAIL_TYPE -> "Voicemail"
-    CallLog.Calls.BLOCKED_TYPE -> "Blocked"
-    else -> "Call"
-}
-
 @Composable
 private fun callTypeColor(type: Int): Color = when (type) {
-    CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE -> com.danish.opendial.ui.theme.ArrowMissed
-    CallLog.Calls.OUTGOING_TYPE -> com.danish.opendial.ui.theme.ArrowOutgoing
-    CallLog.Calls.INCOMING_TYPE -> com.danish.opendial.ui.theme.ArrowIncoming
+    CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE -> MissedRed
+    CallLog.Calls.OUTGOING_TYPE -> Color(0xFF1C90E7)
+    CallLog.Calls.INCOMING_TYPE -> Color(0xFFEB2B64)
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
