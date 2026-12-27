@@ -125,25 +125,25 @@ data class AppCustomSettings(
     // Dial pad appearance
     /** dock | classic */
     val dialPadLook: String = "dock",
-    val dialPadKeySize: Int = 68,
-    val dialPadDigitSize: Int = 24,
-    val dialPadGap: Int = 8,
-    /** circle | rounded | square (Classic look) */
+    val dialPadKeySize: Int = 56,
+    val dialPadDigitSize: Int = 22,
+    val dialPadGap: Int = 6,
+    /** circle | rounded | square (both looks) */
     val dialPadShape: String = "rounded",
     val dialPadShowLetters: Boolean = false,
     val dialPadHaptic: Boolean = true,
-    val dialPadLetterSize: Int = 10,
-    val dialPadColumnGap: Int = 8,
-    val dialPadSidePadding: Int = 20,
-    val dialPadTopPadding: Int = 8,
-    val dialPadBottomPadding: Int = 8,
-    val dialPadCorner: Int = 30,
-    /** elevated | tonal | outline | glass (Classic look) */
-    val dialPadKeyStyle: String = "elevated",
+    val dialPadLetterSize: Int = 9,
+    val dialPadColumnGap: Int = 6,
+    val dialPadSidePadding: Int = 16,
+    val dialPadTopPadding: Int = 4,
+    val dialPadBottomPadding: Int = 4,
+    val dialPadCorner: Int = 34,
+    /** borderless | tonal | elevated | outline | glass (both looks) */
+    val dialPadKeyStyle: String = "tonal",
     /** auto | white | sky | azure | mint | lavender | warm | accent | midnight */
     val dialPadBackground: String = "auto",
     /** inter | regular | bold | mono | serif | sans | pixel */
-    val dialPadFont: String = "pixel",
+    val dialPadFont: String = "inter",
     val dialPadShowNumberCard: Boolean = true,
     val dialPadShowSuggestion: Boolean = false,
     /** 0 = top … 100 = bottom (default), shares free space above / below the pad block. */

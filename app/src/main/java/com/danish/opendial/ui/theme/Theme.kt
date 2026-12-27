@@ -199,7 +199,7 @@ private val BlackColors = DarkColors.copy(
     surfaceContainerHighest = Color(0xFF1E1E1E)
 )
 
-private val InterFamily = FontFamily(
+internal val InterFamily = FontFamily(
     Font(R.font.inter, weight = FontWeight.Normal),
     Font(R.font.inter, weight = FontWeight.Light),
     Font(R.font.inter_medium, weight = FontWeight.Medium),

@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import com.danish.opendial.DialerViewModel
 import com.danish.opendial.R
 import com.danish.opendial.ui.components.ContactAvatar
+import com.danish.opendial.util.DialPadLayout
 import com.danish.opendial.util.DialPadResize
 import com.danish.opendial.util.PhoneUtils
 import kotlin.math.roundToInt
@@ -91,8 +93,9 @@ fun DialPadScreen(
 }
 
 /**
- * Classic full-screen Dial Pad with a soft blue-white surface, rounded key grid and
- * every key/layout dimension driven by the Dial Pad customization settings.
+ * Classic popup Dial Pad: a compact rounded card over Home with a soft surface, number
+ * card, suggestion row, fully customisable key grid and Material bottom actions.
+ * Tapping outside closes it; dragging never moves it, the top handle resizes keys.
  */
 @Composable
 private fun ClassicDialPadScreen(
@@ -188,39 +191,47 @@ private fun ClassicDialPadScreen(
     val dpSettings = vm.custom.settings
     val palette = dialPadPalette(dpSettings.dialPadBackground, systemDark, accent)
     val dark = palette.dark
-    val pageTop = palette.top
-    val pageBottom = palette.bottom
     val cardBg = palette.card
     val cardBorder = palette.cardBorder
     val digitColor = palette.digit
     val letterColor = palette.letter
     val subtleText = palette.subtle
-    val topBtnBg = palette.topButtonBg
-    val baseKeySize = dpSettings.dialPadKeySize.coerceIn(44, 92)
-    val baseDigitSize = dpSettings.dialPadDigitSize.coerceIn(16, 40)
-    val baseLetterSize = dpSettings.dialPadLetterSize.coerceIn(8, 18)
+    val baseKeySize = dpSettings.dialPadKeySize.coerceIn(DialPadResize.MIN_KEY, DialPadResize.MAX_KEY)
+    val baseDigitSize = dpSettings.dialPadDigitSize.coerceIn(DialPadResize.MIN_DIGIT, DialPadResize.MAX_DIGIT)
+    val baseLetterSize = dpSettings.dialPadLetterSize.coerceIn(DialPadResize.MIN_LETTER, DialPadResize.MAX_LETTER)
     // Local resize overrides update every drag frame; settings are saved once on release.
     var resizeKey by remember { mutableStateOf<Float?>(null) }
     var resizeDigit by remember { mutableStateOf<Float?>(null) }
     var resizeLetter by remember { mutableStateOf<Float?>(null) }
     var resizing by remember { mutableStateOf(false) }
-    val keySize = (resizeKey ?: baseKeySize.toFloat()).roundToInt().coerceIn(44, 92)
-    val digitSize = (resizeDigit ?: baseDigitSize.toFloat()).roundToInt().coerceIn(16, 40)
-    val letterSize = (resizeLetter ?: baseLetterSize.toFloat()).roundToInt().coerceIn(8, 18)
-    val rowGap = dpSettings.dialPadGap.coerceIn(2, 24)
-    val columnGap = dpSettings.dialPadColumnGap.coerceIn(2, 24)
+    val keySize = (resizeKey ?: baseKeySize.toFloat()).roundToInt()
+        .coerceIn(DialPadResize.MIN_KEY, DialPadResize.MAX_KEY)
+    val digitSize = (resizeDigit ?: baseDigitSize.toFloat()).roundToInt()
+        .coerceIn(DialPadResize.MIN_DIGIT, DialPadResize.MAX_DIGIT)
+    val letterSize = (resizeLetter ?: baseLetterSize.toFloat()).roundToInt()
+        .coerceIn(DialPadResize.MIN_LETTER, DialPadResize.MAX_LETTER)
+    val rowGap = dpSettings.dialPadGap.coerceIn(0, 24)
+    val columnGap = dpSettings.dialPadColumnGap.coerceIn(0, 24)
     val sidePad = dpSettings.dialPadSidePadding.coerceIn(0, 40)
     val topPad = dpSettings.dialPadTopPadding.coerceIn(0, 40)
     val bottomPad = dpSettings.dialPadBottomPadding.coerceIn(0, 40)
     val corner = dpSettings.dialPadCorner.coerceIn(8, 50)
     val keyShape = dialPadShapeFor(dpSettings.dialPadShape, keySize.toFloat(), corner)
-    val keyVisual = dialPadKeyVisual(dpSettings.dialPadKeyStyle, dark)
+    val keyVisual = dialPadKeyVisual(dpSettings.dialPadKeyStyle, dark, palette)
     val (digitFontFamily, digitFontWeight) = dialPadDigitFont(dpSettings.dialPadFont)
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    // Keep three columns on screen even with very large custom keys or paddings.
-    val effectiveKeySize = keySize.coerceAtMost(
-        ((screenWidthDp - 28 - sidePad * 2 - columnGap * 2) / 3).coerceAtLeast(40)
-    )
+    // Compact phone popup: grid-driven width with a slightly wider minimum for the action bar.
+    val metrics = remember(keySize, screenWidthDp, sidePad, columnGap) {
+        DialPadLayout.metrics(keySize, screenWidthDp, sidePad, columnGap, minCardWidthDp = 292f)
+    }
+    val effectiveKeySize = metrics.keySize
+    val popupWidth = metrics.widthDp.dp
+    val draftNumberSize = (digitSize + 4).coerceIn(20, 30).sp
+    val numberSize = when {
+        draft.length > 16 -> 18.sp
+        draft.length > 12 -> 22.sp
+        else -> draftNumberSize
+    }
     val callEnabled = draft.isNotBlank()
     var showCustomize by remember { mutableStateOf(false) }
     BackHandler(enabled = showCustomize) { showCustomize = false }
@@ -234,8 +245,8 @@ private fun ClassicDialPadScreen(
         }
     }
 
-    // Popup: the Classic dial pad also floats as a rounded card over Home. Tapping outside
-    // the card closes it, and dragging never moves the pad — only the top handle resizes it.
+    // Popup: Classic also floats as a compact rounded card over Home. Tapping outside the
+    // card closes it, dragging never moves it, and the top handle resizes its keys.
     val blockTaps = remember { MutableInteractionSource() }
     val verticalPosition = dpSettings.dialPadVerticalPosition.coerceIn(0, 100)
     val padScrollState = rememberScrollState()
@@ -246,18 +257,21 @@ private fun ClassicDialPadScreen(
     val currentLetterSize by rememberUpdatedState(baseLetterSize)
     fun commitResize() {
         resizing = false
-        val k = (resizeKey ?: currentKeySize.toFloat()).roundToInt().coerceIn(44, 92)
-        val d = (resizeDigit ?: currentDigitSize.toFloat()).roundToInt().coerceIn(16, 40)
-        val l = (resizeLetter ?: currentLetterSize.toFloat()).roundToInt().coerceIn(8, 18)
+        val k = (resizeKey ?: currentKeySize.toFloat()).roundToInt()
+            .coerceIn(DialPadResize.MIN_KEY, DialPadResize.MAX_KEY)
+        val d = (resizeDigit ?: currentDigitSize.toFloat()).roundToInt()
+            .coerceIn(DialPadResize.MIN_DIGIT, DialPadResize.MAX_DIGIT)
+        val l = (resizeLetter ?: currentLetterSize.toFloat()).roundToInt()
+            .coerceIn(DialPadResize.MIN_LETTER, DialPadResize.MAX_LETTER)
         vm.updateSettings { it.copy(dialPadKeySize = k, dialPadDigitSize = d, dialPadLetterSize = l) }
         resizeKey = null
         resizeDigit = null
         resizeLetter = null
     }
     val resizeModifier = Modifier.pointerInput(Unit) {
-        var startKey = 68
-        var startDigit = 24
-        var startLetter = 10
+        var startKey = 56
+        var startDigit = 22
+        var startLetter = 9
         var accumulatedPx = 0f
         detectVerticalDragGestures(
             onDragStart = {
@@ -282,6 +296,10 @@ private fun ClassicDialPadScreen(
             }
         )
     }
+    val placeholderStyle = MaterialTheme.typography.titleMedium.copy(
+        fontSize = 17.sp,
+        fontWeight = FontWeight.Medium
+    )
 
     Box(modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(
@@ -289,17 +307,20 @@ private fun ClassicDialPadScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
             val maxPopupHeight = maxHeight
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 if (verticalPosition > 0) {
                     Spacer(Modifier.weight(verticalPosition.toFloat()))
                 }
                 val popupShape = remember { RoundedCornerShape(28.dp) }
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .width(popupWidth)
                         .heightIn(max = maxPopupHeight)
                         .shadow(if (dark) 0.dp else 8.dp, popupShape, clip = false)
                         .clip(popupShape)
@@ -310,44 +331,36 @@ private fun ClassicDialPadScreen(
                             indication = null,
                             onClick = {}
                         )
-                        .padding(top = 2.dp, bottom = 6.dp)
+                        .padding(top = 2.dp, bottom = 4.dp)
                 ) {
-                    // Compact top row: centred resize handle + settings shortcut (no header bar).
+                    // Compact top row: centred resize handle + settings shortcut.
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 2.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .width(88.dp)
-                                .height(30.dp)
-                                .then(resizeModifier),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(40.dp)
-                                    .height(4.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(subtleText.copy(alpha = 0.40f))
-                            )
-                        }
+                        DialPadResizeHandle(
+                            resizing = resizing,
+                            keySize = keySize,
+                            handleColor = subtleText,
+                            textColor = digitColor,
+                            modifier = Modifier.then(resizeModifier)
+                        )
                         Box(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
-                                .padding(end = 6.dp)
+                                .padding(end = 4.dp)
                         ) {
                             RoundIconSurface(
                                 icon = R.drawable.ic_settings,
                                 desc = "Dial pad settings",
-                                bg = Color.Transparent,
+                                bg = subtleText.copy(alpha = 0.08f),
                                 tint = subtleText,
                                 border = Color.Transparent,
                                 shadowDp = 0.dp,
-                                size = 34.dp,
-                                iconSize = 17.dp,
+                                size = 32.dp,
+                                iconSize = 16.dp,
                                 onClick = onOpenSettings
                             )
                         }
@@ -359,40 +372,58 @@ private fun ClassicDialPadScreen(
                             .verticalScroll(padScrollState)
                     ) {
                         if (dpSettings.dialPadShowNumberCard) {
-                            // Number card
+                            // Compact Material number card: copy · number · backspace.
                             Surface(
-                                shape = RoundedCornerShape(24.dp),
+                                shape = RoundedCornerShape(20.dp),
                                 color = cardBg,
                                 border = BorderStroke(1.dp, cardBorder),
-                                shadowElevation = if (dark) 0.dp else 3.dp,
+                                shadowElevation = if (dark) 0.dp else 2.dp,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 6.dp)
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
                             ) {
-                                Column(
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 6.dp)
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(44.dp),
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .clickable(enabled = draft.isNotBlank()) { copyNumber() },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            painterResource(R.drawable.ic_content_copy_fill),
+                                            contentDescription = "Copy number",
+                                            tint = if (draft.isNotBlank()) accent.copy(alpha = 0.85f)
+                                            else subtleText.copy(alpha = 0.35f),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(42.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (draft.isEmpty()) {
                                             Text(
                                                 "Enter a number",
-                                                fontSize = 19.sp,
-                                                color = subtleText.copy(alpha = 0.65f)
+                                                style = placeholderStyle,
+                                                color = subtleText.copy(alpha = 0.72f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         } else {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Text(
                                                     text = draft,
-                                                    fontSize = 28.sp,
-                                                    lineHeight = 34.sp,
-                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = numberSize,
+                                                    lineHeight = (numberSize.value + 4).sp,
+                                                    fontWeight = digitFontWeight,
                                                     fontFamily = digitFontFamily,
                                                     letterSpacing = 0.4.sp,
                                                     color = digitColor,
@@ -400,207 +431,84 @@ private fun ClassicDialPadScreen(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Spacer(Modifier.width(2.dp))
-                                                BlinkingCursor(color = digitColor)
+                                                BlinkingCursor(color = digitColor, height = 22.dp)
                                             }
                                         }
                                     }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically
+                                    IconButton(
+                                        onClick = { if (vm.dialDraft.isNotEmpty()) vm.dialDraft = vm.dialDraft.dropLast(1) },
+                                        enabled = draft.isNotEmpty(),
+                                        modifier = Modifier.size(36.dp)
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(32.dp)
-                                                .clip(RoundedCornerShape(9.dp))
-                                                .clickable(enabled = draft.isNotBlank()) { copyNumber() },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                painterResource(R.drawable.ic_content_copy_fill),
-                                                contentDescription = "Copy number",
-                                                tint = if (draft.isNotBlank()) accent else subtleText.copy(alpha = 0.4f),
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = draft.ifEmpty { "Number preview" },
-                                            fontSize = 12.sp,
-                                            color = subtleText,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
+                                        Icon(
+                                            painterResource(R.drawable.ic_round_backspace_24),
+                                            contentDescription = "Delete digit",
+                                            tint = if (draft.isNotEmpty()) subtleText
+                                            else subtleText.copy(alpha = 0.32f),
+                                            modifier = Modifier.size(19.dp)
                                         )
-                                        IconButton(
-                                            onClick = { if (vm.dialDraft.isNotEmpty()) vm.dialDraft = vm.dialDraft.dropLast(1) },
-                                            enabled = draft.isNotEmpty(),
-                                            modifier = Modifier.size(36.dp)
-                                        ) {
-                                            Icon(
-                                                painterResource(R.drawable.ic_round_backspace_24),
-                                                contentDescription = "Delete digit",
-                                                tint = if (draft.isNotEmpty()) subtleText else subtleText.copy(alpha = 0.32f),
-                                                modifier = Modifier.size(19.dp)
-                                            )
-                                        }
                                     }
                                 }
                             }
-
                         } else if (draft.isNotEmpty()) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 24.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.Center,
+                                    .padding(start = 18.dp, end = 8.dp, top = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = draft,
-                                    fontSize = 30.sp,
-                                    lineHeight = 36.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = digitFontFamily,
-                                    letterSpacing = 0.6.sp,
-                                    color = digitColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(Modifier.width(3.dp))
-                                BlinkingCursor(color = digitColor)
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = draft,
+                                        fontSize = numberSize,
+                                        lineHeight = (numberSize.value + 4).sp,
+                                        fontWeight = digitFontWeight,
+                                        fontFamily = digitFontFamily,
+                                        letterSpacing = 0.4.sp,
+                                        color = digitColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.width(2.dp))
+                                    BlinkingCursor(color = digitColor, height = 22.dp)
+                                }
+                                IconButton(
+                                    onClick = { if (vm.dialDraft.isNotEmpty()) vm.dialDraft = vm.dialDraft.dropLast(1) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_round_backspace_24),
+                                        contentDescription = "Delete digit",
+                                        tint = subtleText,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
                             }
                         }
 
                         if (dpSettings.dialPadShowSuggestion) {
-                            // Suggestion / contact row
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 26.dp, vertical = 2.dp)
-                                    .heightIn(min = 40.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                when {
-                                    matched != null -> {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clip(RoundedCornerShape(50))
-                                                    .clickable {
-                                                        PhoneUtils.call(context, matched.number)
-                                                        vm.dialDraft = ""
-                                                        onBack()
-                                                    }
-                                                    .padding(vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                ContactAvatar(matched.name, matched.number, matched.contactId, 26.dp)
-                                                Spacer(Modifier.width(9.dp))
-                                                Text(
-                                                    matched.name,
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = digitColor,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Spacer(Modifier.width(8.dp))
-                                                Text(
-                                                    matched.number,
-                                                    fontSize = 12.sp,
-                                                    color = subtleText,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f)
-                                                )
-                                            }
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(32.dp)
-                                                    .clip(CircleShape)
-                                                    .background(accent.copy(alpha = 0.13f))
-                                                    .clickable {
-                                                        PhoneUtils.call(context, matched.number)
-                                                        vm.dialDraft = ""
-                                                        onBack()
-                                                    },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    painterResource(R.drawable.ic_call),
-                                                    contentDescription = "Call ${matched.name}",
-                                                    tint = accent,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                    draft.isNotBlank() && draft.count { it.isDigit() } >= 3 -> {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(50))
-                                                .clickable { PhoneUtils.addToContacts(context, draft) }
-                                                .padding(vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(26.dp)
-                                                    .clip(CircleShape)
-                                                    .background(accent.copy(alpha = 0.13f)),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    painterResource(R.drawable.ic_person_add),
-                                                    contentDescription = null,
-                                                    tint = accent,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                            }
-                                            Spacer(Modifier.width(9.dp))
-                                            Text(
-                                                "Add to contacts",
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = digitColor
-                                            )
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                draft,
-                                                fontSize = 12.sp,
-                                                color = subtleText,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                    else -> {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                painterResource(R.drawable.ic_shield),
-                                                contentDescription = null,
-                                                tint = subtleText,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                "Offline calling · no internet needed",
-                                                fontSize = 12.sp,
-                                                color = subtleText
-                                            )
-                                        }
-                                    }
-                                }
+                            DialPadSuggestionRow(
+                                matched = matched,
+                                draft = draft,
+                                digitColor = digitColor,
+                                subtleText = subtleText,
+                                accent = accent,
+                                onCallMatched = {
+                                    val number = matched?.number ?: return@DialPadSuggestionRow
+                                    PhoneUtils.call(context, number)
+                                    vm.dialDraft = ""
+                                    onBack()
+                                },
+                                onAddContact = { PhoneUtils.addToContacts(context, draft) },
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 1.dp)
+                            )
                         }
 
-                        }
-
-                        // Soft dial keys — every side is driven by Dial Pad settings.
+                        Spacer(Modifier.height(2.dp))
+                        // Soft dial keys — every side is driven by Dial pad settings.
                         val keys = listOf(
                             Triple("1", "", "voicemail"),
                             Triple("2", "ABC", ""),
@@ -680,100 +588,89 @@ private fun ClassicDialPadScreen(
                         }
                     }
 
-            // ---- Bottom actions: customize · call pill · contacts / add -----
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Quick customization panel (bottom sheet with all size / style controls).
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .shadow(if (dark) 0.dp else 2.dp, CircleShape, clip = false)
-                        .clip(CircleShape)
-                        .background(cardBg)
-                        .border(1.dp, cardBorder, CircleShape)
-                        .clickable { showCustomize = true },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_style),
-                        contentDescription = "Customize dial pad",
-                        tint = accent,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .width(116.dp)
-                        .height(52.dp)
-                        .shadow(if (callEnabled) 10.dp else 0.dp, RoundedCornerShape(50), clip = false)
-                        .clip(RoundedCornerShape(50))
-                        .background(
-                            if (callEnabled) accent else palette.callDisabled
-                        )
-                        .clickable(enabled = callEnabled) {
-                            val number = draft.trim()
-                            if (number.isNotEmpty()) {
-                                PhoneUtils.call(context, number)
-                                vm.dialDraft = ""
-                                onBack()
+                    // Material bottom actions: customize · call pill · contacts / add.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .shadow(if (dark) 0.dp else 2.dp, CircleShape, clip = false)
+                                .clip(CircleShape)
+                                .background(lerp(cardBg, digitColor, 0.06f))
+                                .border(1.dp, cardBorder, CircleShape)
+                                .clickable { showCustomize = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_style),
+                                contentDescription = "Customize dial pad",
+                                tint = accent,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        DialPadCallButton(
+                            size = 46.dp,
+                            width = 108.dp,
+                            shape = RoundedCornerShape(50),
+                            enabled = callEnabled,
+                            background = accent,
+                            disabledBackground = palette.callDisabled,
+                            iconTint = onAccent,
+                            disabledIconTint = if (dark) letterColor else Color(0xFF93A9CC),
+                            elevation = 8.dp,
+                            iconSize = 22.dp,
+                            onClick = {
+                                val number = draft.trim()
+                                if (number.isNotEmpty()) {
+                                    PhoneUtils.call(context, number)
+                                    vm.dialDraft = ""
+                                    onBack()
+                                }
                             }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_call),
-                        contentDescription = "Call",
-                        tint = if (callEnabled) onAccent else if (dark) letterColor else Color(0xFF93A9CC),
-                        modifier = Modifier.size(23.dp)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(50.dp)
-                        .shadow(if (dark) 0.dp else 2.dp, RoundedCornerShape(16.dp), clip = false)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(cardBg)
-                        .border(1.dp, cardBorder, RoundedCornerShape(16.dp))
-                        .clickable {
-                            if (callEnabled) PhoneUtils.addToContacts(context, draft) else onOpenContacts()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painterResource(if (callEnabled) R.drawable.ic_person_add else R.drawable.ic_contacts),
-                        contentDescription = if (callEnabled) "Add to contacts" else "Contacts",
-                        tint = if (callEnabled) accent else subtleText,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            if (operatorName.isNotBlank()) {
-                Text(
-                    operatorName,
-                    fontSize = 12.sp,
-                    color = subtleText,
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(bottom = 6.dp)
-                )
-            } else {
-                Spacer(Modifier.height(8.dp))
-            }
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .shadow(if (dark) 0.dp else 2.dp, RoundedCornerShape(14.dp), clip = false)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(lerp(cardBg, digitColor, 0.06f))
+                                .border(1.dp, cardBorder, RoundedCornerShape(14.dp))
+                                .clickable {
+                                    if (callEnabled) PhoneUtils.addToContacts(context, draft) else onOpenContacts()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painterResource(if (callEnabled) R.drawable.ic_person_add else R.drawable.ic_contacts),
+                                contentDescription = if (callEnabled) "Add to contacts" else "Contacts",
+                                tint = if (callEnabled) accent else subtleText,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                    if (operatorName.isNotBlank()) {
+                        Text(
+                            operatorName,
+                            fontSize = 11.sp,
+                            color = subtleText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .padding(start = 12.dp, end = 12.dp, bottom = 2.dp)
+                        )
+                    } else {
+                        Spacer(Modifier.height(4.dp))
+                    }
                 }
                 if (verticalPosition < 100) {
                     Spacer(Modifier.weight((100 - verticalPosition).toFloat()))
                 }
-            }
-            if (resizing) {
-                SurfaceBadge(
-                    text = "Size $keySize dp",
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
             }
         }
         if (showCustomize) {

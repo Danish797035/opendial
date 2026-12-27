@@ -15,11 +15,11 @@ data class DialPadSizes(
  * sizes scale proportionally and stay inside their supported ranges.
  */
 object DialPadResize {
-    const val MIN_KEY = 44
+    const val MIN_KEY = 28
     const val MAX_KEY = 92
-    const val MIN_DIGIT = 16
+    const val MIN_DIGIT = 12
     const val MAX_DIGIT = 40
-    const val MIN_LETTER = 8
+    const val MIN_LETTER = 6
     const val MAX_LETTER = 18
 
     /** How many key dp are added per dp of vertical drag. */

@@ -237,7 +237,8 @@ fun SettingsScreen(
         "${dp.dialPadKeySize} dp keys · ${dp.dialPadVerticalPosition}% position"
     val dialPadKeywords = "dialpad dial pad popup keypad keys numbers tones sound vibration haptic letters digit font " +
         "size spacing padding background colour color shape style corner roundness dock classic classic look " +
-        "vertical position top bottom drag resize number card suggestion operator sim pixel"
+        "vertical position top bottom drag resize number card suggestion operator sim pixel material " +
+        "tonal borderless glass outline mini compact normal large xl preset inter"
 
     // Every setting is one searchable entry; extra search-only rows deep-link into the
     // Dial pad screen so individual dial pad controls are findable from Settings search.
@@ -368,14 +369,14 @@ fun SettingsScreen(
     // Search-only deep links into Dial pad sections (visible while typing a query).
     entries.add(SettingsEntry(
         title = "Dial pad look",
-        subtitle = "Dock (reference panel) or Classic",
+        subtitle = "Dock (compact Material popup) or Classic",
         section = "Dial pad",
         keywords = "dial pad look design format template style layout dock classic key shape key style corner roundness panel",
         searchOnly = true,
         content = {
             SettingRow(
                 title = "Dial pad look",
-                subtitle = "Dock (reference panel) or Classic",
+                subtitle = "Dock (compact Material popup) or Classic",
                 iconRes = R.drawable.dialpad_fill_pref,
                 onClick = { onOpenDialPadSettings("look") }
             )
@@ -398,14 +399,14 @@ fun SettingsScreen(
     ))
     entries.add(SettingsEntry(
         title = "Dial pad key size",
-        subtitle = "${dp.dialPadKeySize} dp · Compact, Normal, Large, Extra large presets",
+        subtitle = "${dp.dialPadKeySize} dp · Mini, Compact, Normal, Large, XL presets",
         section = "Dial pad",
-        keywords = "dial pad key size keys big small compact normal large extra xl presets size",
+        keywords = "dial pad key size keys big small mini compact normal large xl presets size",
         searchOnly = true,
         content = {
             SettingRow(
                 title = "Dial pad key size",
-                subtitle = "${dp.dialPadKeySize} dp · Compact, Normal, Large, Extra large presets",
+                subtitle = "${dp.dialPadKeySize} dp · Mini, Compact, Normal, Large, XL presets",
                 iconRes = R.drawable.dialpad_fill_pref,
                 onClick = { onOpenDialPadSettings("size") }
             )
@@ -488,14 +489,14 @@ fun SettingsScreen(
     ))
     entries.add(SettingsEntry(
         title = "Dial pad digit font",
-        subtitle = "${dialPadFontLabel(dp.dialPadFont)} · Default, Regular, Bold, Mono, Serif, Sans, Pixel",
+        subtitle = "${dialPadFontLabel(dp.dialPadFont)} · Inter, Regular, Bold, Mono, Serif, Sans, Pixel",
         section = "Dial pad",
         keywords = "dial pad digit font typeface text numbers pixel retro mono serif sans bold regular",
         searchOnly = true,
         content = {
             SettingRow(
                 title = "Dial pad digit font",
-                subtitle = "${dialPadFontLabel(dp.dialPadFont)} · Default, Regular, Bold, Mono, Serif, Sans, Pixel",
+                subtitle = "${dialPadFontLabel(dp.dialPadFont)} · Inter, Regular, Bold, Mono, Serif, Sans, Pixel",
                 iconRes = R.drawable.language_fill,
                 onClick = { onOpenDialPadSettings("font") }
             )
@@ -503,14 +504,14 @@ fun SettingsScreen(
     ))
         entries.add(SettingsEntry(
             title = "Dial pad key shape",
-            subtitle = "${dialPadShapeLabel(dp.dialPadShape)} · Classic look",
+            subtitle = "${dialPadShapeLabel(dp.dialPadShape)} · Dock & Classic",
             section = "Dial pad",
-            keywords = "dial pad key shape circle rounded square corners classic",
+            keywords = "dial pad key shape circle rounded square corners classic dock material",
             searchOnly = true,
             content = {
                 SettingRow(
                     title = "Dial pad key shape",
-                    subtitle = "${dialPadShapeLabel(dp.dialPadShape)} · Classic look",
+                    subtitle = "${dialPadShapeLabel(dp.dialPadShape)} · Dock & Classic",
                     iconRes = R.drawable.dialpad_fill_pref,
                     onClick = { onOpenDialPadSettings("shape") }
                 )
@@ -518,14 +519,14 @@ fun SettingsScreen(
         ))
         entries.add(SettingsEntry(
             title = "Dial pad key style",
-            subtitle = "Elevated, Tonal, Outline, Glass · Classic look",
+            subtitle = "Borderless, Tonal, Elevated, Outline, Glass · Dock & Classic",
             section = "Dial pad",
-            keywords = "dial pad key style elevated tonal outline glass classic",
+            keywords = "dial pad key style borderless tonal elevated outline glass classic dock material flat",
             searchOnly = true,
             content = {
                 SettingRow(
                     title = "Dial pad key style",
-                    subtitle = "Elevated, Tonal, Outline, Glass · Classic look",
+                    subtitle = "Borderless, Tonal, Elevated, Outline, Glass · Dock & Classic",
                     iconRes = R.drawable.ic_style,
                     onClick = { onOpenDialPadSettings("style") }
                 )
@@ -533,14 +534,14 @@ fun SettingsScreen(
         ))
         entries.add(SettingsEntry(
             title = "Dial pad corner roundness",
-            subtitle = "${dp.dialPadCorner}% · Classic look",
+            subtitle = "${dp.dialPadCorner}% · Dock & Classic",
             section = "Dial pad",
-            keywords = "dial pad corner roundness rounded corners classic",
+            keywords = "dial pad corner roundness rounded corners classic dock material",
             searchOnly = true,
             content = {
                 SettingRow(
                     title = "Dial pad corner roundness",
-                    subtitle = "${dp.dialPadCorner}% · Classic look",
+                    subtitle = "${dp.dialPadCorner}% · Dock & Classic",
                     iconRes = R.drawable.ic_style,
                     onClick = { onOpenDialPadSettings("shape") }
                 )

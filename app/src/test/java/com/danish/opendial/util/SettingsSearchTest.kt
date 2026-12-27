@@ -33,12 +33,15 @@ class SettingsSearchTest {
         val title = "Dial pad"
         val keywords = "dialpad dial pad keypad keys numbers tones sound vibration haptic letters digit font " +
             "size spacing padding background colour color shape style corner roundness dock classic look " +
-            "vertical position top bottom drag number card suggestion operator sim pixel"
+            "vertical position top bottom drag number card suggestion operator sim pixel material " +
+            "tonal borderless glass outline mini compact normal large xl preset inter"
         assertTrue(SettingsSearch.matches("dialpad", title, null, "Dial pad", keywords))
         assertTrue(SettingsSearch.matches("keypad", title, null, "Dial pad", keywords))
         assertTrue(SettingsSearch.matches("colour", title, null, "Dial pad", keywords))
         assertTrue(SettingsSearch.matches("pixel", title, null, "Dial pad", keywords))
         assertTrue(SettingsSearch.matches("drag", title, null, "Dial pad", keywords))
+        assertTrue(SettingsSearch.matches("material", title, null, "Dial pad", keywords))
+        assertTrue(SettingsSearch.matches("borderless mini", title, null, "Dial pad", keywords))
         assertFalse(SettingsSearch.matches("bluetooth", title, null, "Dial pad", keywords))
     }
 

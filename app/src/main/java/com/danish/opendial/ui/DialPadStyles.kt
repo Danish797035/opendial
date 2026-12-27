@@ -27,14 +27,25 @@ fun dialPadLookLabel(id: String?): String = when (id) {
 
 /** Human-readable names for the seven dial pad digit fonts. */
 fun dialPadFontLabel(id: String?): String = when (id) {
-    "inter" -> "Default"
+    "inter" -> "Inter"
     "regular" -> "Regular"
     "bold" -> "Bold"
     "mono" -> "Mono"
     "serif" -> "Serif"
     "sans" -> "Sans"
     "pixel" -> "Pixel"
-    else -> "Pixel"
+    else -> "Inter"
+}
+
+/** Key styles shared by the Dock and Classic looks, from flat to raised. */
+val DialPadKeyStyles: List<String> = listOf("borderless", "tonal", "elevated", "outline", "glass")
+
+fun dialPadKeyStyleLabel(id: String?): String = when (id) {
+    "borderless" -> "Borderless"
+    "elevated" -> "Elevated"
+    "outline" -> "Outline"
+    "glass" -> "Glass"
+    else -> "Tonal"
 }
 
 /** Dial pad background presets (Settings › Dial pad › Background). */
@@ -176,36 +187,48 @@ data class DockPalette(
 
 fun dockPalette(preset: String?, systemDark: Boolean, accent: Color): DockPalette {
     val base = dialPadPalette(preset, systemDark, accent)
+    val neutral = preset.isNullOrBlank() || preset == "auto" || preset == "white"
+    val neutralPage = preset.isNullOrBlank() || preset == "auto"
+    // Background presets tint the Dock panel too, so every preset is clearly visible.
+    val panel = when {
+        !neutral -> lerp(base.card, base.bottom, if (base.dark) 0.55f else 0.62f)
+        base.dark -> Color(0xFF1C1C1E)
+        else -> Color.White
+    }
+    val panelBorder = when {
+        base.dark -> Color.White.copy(alpha = if (neutral) 0.06f else 0.10f)
+        neutral -> Color(0xFFE3E7EE)
+        else -> lerp(panel, base.digit, 0.10f)
+    }
     return if (base.dark) {
-        val neutralPage = preset.isNullOrBlank() || preset == "auto"
         DockPalette(
             pageTop = if (neutralPage) Color(0xFF000000) else base.top,
             pageBottom = if (neutralPage) Color(0xFF090A0C) else base.bottom,
-            panel = Color(0xFF1C1C1E),
-            panelBorder = Color.White.copy(alpha = 0.06f),
-            digit = Color(0xFFF5F5F7),
-            letter = Color(0xFF9A9AA1),
-            subtle = Color(0xFF8E8E93),
+            panel = panel,
+            panelBorder = panelBorder,
+            digit = base.digit,
+            letter = base.letter,
+            subtle = base.subtle,
             backspace = Color(0xFFFF453A),
             callEnabled = Color(0xFF22B24C),
-            callDisabled = Color(0xFF2C2C2E),
+            callDisabled = if (neutral) Color(0xFF2C2C2E) else lerp(panel, base.digit, 0.12f),
             callIcon = Color.White,
-            callDisabledIcon = Color(0xFF6E6E73)
+            callDisabledIcon = base.letter
         )
     } else {
         DockPalette(
             pageTop = base.top,
             pageBottom = base.bottom,
-            panel = Color.White,
-            panelBorder = Color(0xFFE3E7EE),
-            digit = Color(0xFF111318),
-            letter = Color(0xFF7A8494),
-            subtle = Color(0xFF6B7280),
+            panel = panel,
+            panelBorder = panelBorder,
+            digit = base.digit,
+            letter = base.letter,
+            subtle = base.subtle,
             backspace = Color(0xFFD92D20),
             callEnabled = Color(0xFF1FA64A),
-            callDisabled = Color(0xFFDCE1E8),
+            callDisabled = lerp(panel, base.digit, 0.10f),
             callIcon = Color.White,
-            callDisabledIcon = Color(0xFF98A2B3)
+            callDisabledIcon = base.letter
         )
     }
 }

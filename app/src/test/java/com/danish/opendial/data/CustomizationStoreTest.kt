@@ -46,10 +46,10 @@ class CustomizationStoreTest {
         assertEquals(25, normalized.blurRadius)
         assertEquals(0, normalized.tintPercent)
         assertEquals(1, normalized.recentlyDeletedDays)
-        assertEquals(44, normalized.dialPadKeySize)
+        assertEquals(28, normalized.dialPadKeySize)
         assertEquals(40, normalized.dialPadDigitSize)
-        assertEquals(8, normalized.dialPadLetterSize)
-        assertEquals(2, normalized.dialPadGap)
+        assertEquals(6, normalized.dialPadLetterSize)
+        assertEquals(0, normalized.dialPadGap)
         assertEquals(24, normalized.dialPadColumnGap)
         assertEquals(0, normalized.dialPadSidePadding)
         assertEquals(40, normalized.dialPadTopPadding)
@@ -81,10 +81,10 @@ class CustomizationStoreTest {
         assertEquals(80, low.tintPercent)
         assertEquals(3650, low.recentlyDeletedDays)
         assertEquals(92, low.dialPadKeySize)
-        assertEquals(16, low.dialPadDigitSize)
+        assertEquals(12, low.dialPadDigitSize)
         assertEquals(18, low.dialPadLetterSize)
         assertEquals(24, low.dialPadGap)
-        assertEquals(2, low.dialPadColumnGap)
+        assertEquals(1, low.dialPadColumnGap)
         assertEquals(40, low.dialPadSidePadding)
         assertEquals(0, low.dialPadBottomPadding)
         assertEquals(50, low.dialPadCorner)
@@ -110,9 +110,9 @@ class CustomizationStoreTest {
         assertEquals("default", normalized.appIcon)
         assertEquals("dock", normalized.dialPadLook)
         assertEquals("rounded", normalized.dialPadShape)
-        assertEquals("elevated", normalized.dialPadKeyStyle)
+        assertEquals("tonal", normalized.dialPadKeyStyle)
         assertEquals("auto", normalized.dialPadBackground)
-        assertEquals("pixel", normalized.dialPadFont)
+        assertEquals("inter", normalized.dialPadFont)
     }
 
     @Test
@@ -200,7 +200,7 @@ class CustomizationStoreTest {
         }
         assertEquals(40, settings.getInt("dialPadVerticalPosition"))
         assertEquals("dock", settings.getString("dialPadLook"))
-        assertEquals("pixel", settings.getString("dialPadFont"))
+        assertEquals("inter", settings.getString("dialPadFont"))
         assertTrue(settings.getBoolean("dialPadShowNumberCard"))
         assertFalse(settings.getBoolean("dialPadShowSuggestion"))
     }
@@ -211,11 +211,11 @@ class CustomizationStoreTest {
         val parsed = CustomizationStore.parseData(root)
         assertEquals(72, parsed.settings.dialPadKeySize)
         assertEquals("dock", parsed.settings.dialPadLook)
-        assertEquals("pixel", parsed.settings.dialPadFont)
+        assertEquals("inter", parsed.settings.dialPadFont)
         assertTrue(parsed.settings.dialPadShowNumberCard)
         assertFalse(parsed.settings.dialPadShowSuggestion)
         assertEquals(100, parsed.settings.dialPadVerticalPosition)
-        assertEquals(30, parsed.settings.dialPadCorner)
+        assertEquals(34, parsed.settings.dialPadCorner)
     }
 
     @Test
@@ -248,7 +248,7 @@ class CustomizationStoreTest {
         val badFont = CustomizationStore.parseData(
             JSONObject().put("settings", JSONObject().put("dialPadFont", "comic"))
         )
-        assertEquals("pixel", badFont.settings.dialPadFont)
+        assertEquals("inter", badFont.settings.dialPadFont)
 
         val badLook = CustomizationStore.parseData(
             JSONObject().put("settings", JSONObject().put("dialPadLook", "floating"))

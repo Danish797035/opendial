@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -116,6 +117,7 @@ import com.danish.opendial.ui.theme.CallButtonGreen
 import com.danish.opendial.ui.theme.CallGreen
 import com.danish.opendial.ui.theme.DialpadDark
 import com.danish.opendial.ui.theme.DialpadLight
+import com.danish.opendial.ui.theme.InterFamily
 import com.danish.opendial.ui.theme.MissedRed
 import com.danish.opendial.ui.theme.OutgoingGreen
 import com.danish.opendial.util.PhoneUtils
@@ -1849,7 +1851,7 @@ internal fun dialPadDigitFont(id: String?): Pair<FontFamily?, FontWeight> = when
     "serif" -> FontFamily.Serif to FontWeight.Medium
     "sans" -> FontFamily.SansSerif to FontWeight.Medium
     "pixel" -> PixelDigitFontFamily to FontWeight.Normal
-    else -> null to FontWeight.Medium
+    else -> InterFamily to FontWeight.Medium
 }
 
 internal fun dialPadShapeFor(shape: String, sizeDp: Float, cornerPercent: Int = 30): Shape = when (shape) {
@@ -1864,28 +1866,64 @@ internal data class DialPadKeyVisual(
     val shadowElevation: Dp
 )
 
-/** Resolves key fill, border and elevation for the four dial pad key styles. */
-internal fun dialPadKeyVisual(style: String, dark: Boolean): DialPadKeyVisual = when (style) {
-    "tonal" -> DialPadKeyVisual(
-        keyColor = if (dark) Color(0xFF242B39) else Color(0xFFE7EFFC),
-        borderColor = null,
-        shadowElevation = 0.dp
-    )
-    "outline" -> DialPadKeyVisual(
-        keyColor = Color.Transparent,
-        borderColor = if (dark) Color(0xFF465066) else Color(0xFFD2DDF2),
-        shadowElevation = 0.dp
-    )
-    "glass" -> DialPadKeyVisual(
-        keyColor = if (dark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.66f),
-        borderColor = if (dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.95f),
-        shadowElevation = if (dark) 0.dp else 2.dp
-    )
-    else -> DialPadKeyVisual(
-        keyColor = if (dark) Color(0xFF232733) else Color.White,
-        borderColor = if (dark) Color.White.copy(alpha = 0.07f) else Color(0xFFEAF0FA),
-        shadowElevation = if (dark) 0.dp else 2.dp
-    )
+/**
+ * Resolves key fill, border and elevation for the five dial pad key styles. When a
+ * [DialPadPalette] is supplied the tonal / elevated / outline tones are derived from the
+ * active background preset so keys match the card in every colour scheme.
+ */
+internal fun dialPadKeyVisual(
+    style: String,
+    dark: Boolean,
+    palette: DialPadPalette? = null
+): DialPadKeyVisual {
+    fun tone(alpha: Float): Color = if (palette != null) {
+        lerp(palette.card, palette.digit, alpha)
+    } else if (dark) {
+        lerp(Color(0xFF1B2230), Color(0xFFF3F5F9), alpha)
+    } else {
+        lerp(Color.White, Color(0xFF111827), alpha)
+    }
+    return when (style) {
+        "borderless" -> DialPadKeyVisual(
+            keyColor = Color.Transparent,
+            borderColor = null,
+            shadowElevation = 0.dp
+        )
+        "tonal" -> DialPadKeyVisual(
+            keyColor = tone(0.065f),
+            borderColor = null,
+            shadowElevation = 0.dp
+        )
+        "outline" -> DialPadKeyVisual(
+            keyColor = Color.Transparent,
+            borderColor = if (palette != null) lerp(palette.card, palette.digit, 0.22f)
+            else if (dark) Color(0xFF465066) else Color(0xFFD2DDF2),
+            shadowElevation = 0.dp
+        )
+        "glass" -> DialPadKeyVisual(
+            keyColor = if (dark) Color.White.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.66f),
+            borderColor = if (dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.95f),
+            shadowElevation = if (dark) 0.dp else 2.dp
+        )
+        else -> DialPadKeyVisual(
+            keyColor = tone(0.025f),
+            borderColor = palette?.cardBorder ?: if (dark) Color.White.copy(alpha = 0.07f) else Color(0xFFEAF0FA),
+            shadowElevation = if (dark) 0.dp else 2.dp
+        )
+    }
+}
+
+/** Key fill / border / elevation for the Dock popup, derived from its Dock palette. */
+internal fun dockKeyVisual(style: String, palette: DockPalette): DialPadKeyVisual {
+    val dark = palette.digit.luminance() > 0.5f
+    fun tone(alpha: Float) = lerp(palette.panel, palette.digit, alpha)
+    return when (style) {
+        "borderless" -> DialPadKeyVisual(Color.Transparent, null, 0.dp)
+        "outline" -> DialPadKeyVisual(Color.Transparent, tone(0.20f), 0.dp)
+        "glass" -> DialPadKeyVisual(tone(0.05f), tone(0.13f), if (dark) 0.dp else 1.dp)
+        "elevated" -> DialPadKeyVisual(tone(0.035f), palette.panelBorder, if (dark) 0.dp else 2.dp)
+        else -> DialPadKeyVisual(tone(0.07f), null, 0.dp)
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1917,8 +1955,9 @@ internal fun DialpadKey(
         label = "dialpadKeyScale"
     )
     val view = LocalView.current
-    val letterSp = (if (letterSize > 0) letterSize.toFloat() else digitSize * 0.38f).coerceIn(8f, 20f).sp
-    val badgeIconSize = (size.value * 0.25f).coerceIn(14f, 22f).dp
+    val letterSp = (if (letterSize > 0) letterSize.toFloat() else digitSize * 0.38f).coerceIn(6f, 20f).sp
+    val letterTracking = (letterSp.value * 0.08f).coerceIn(0.3f, 1f).sp
+    val badgeIconSize = (size.value * 0.25f).coerceIn(6f, 22f).dp
     Box(
         modifier = Modifier
             .size(size)
@@ -1928,6 +1967,7 @@ internal fun DialpadKey(
             }
             .clip(shape)
             .background(keyColor)
+            .background(if (pressed) digitColor.copy(alpha = 0.07f) else Color.Transparent)
             .then(if (borderColor != null) Modifier.border(1.dp, borderColor, shape) else Modifier)
             .combinedClickable(
                 interactionSource = interactionSource,
@@ -1964,8 +2004,8 @@ internal fun DialpadKey(
                 )
                 "plus" -> Text(
                     text = "+",
-                    fontSize = (digitSize * 0.48f).coerceIn(12f, 18f).sp,
-                    lineHeight = (digitSize * 0.52f).coerceIn(13f, 20f).sp,
+                    fontSize = (digitSize * 0.48f).coerceIn(8f, 18f).sp,
+                    lineHeight = (digitSize * 0.52f).coerceIn(9f, 20f).sp,
                     fontWeight = FontWeight.Bold,
                     color = accentColor
                 )
@@ -1975,7 +2015,7 @@ internal fun DialpadKey(
                         text = letters,
                         fontSize = letterSp,
                         lineHeight = (letterSp.value + 2f).sp,
-                        letterSpacing = 1.sp,
+                        letterSpacing = letterTracking,
                         color = letterColor
                     )
                 }

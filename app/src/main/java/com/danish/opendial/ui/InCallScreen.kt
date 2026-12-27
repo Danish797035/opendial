@@ -1521,7 +1521,7 @@ private fun InCallKeypadSheet(
     val digitColor = palette.digit
     val letterColor = palette.letter
     val subtle = palette.subtle
-    val visual = dialPadKeyVisual(pad.dialPadKeyStyle, dark)
+    val visual = dialPadKeyVisual(pad.dialPadKeyStyle, dark, palette)
     val (digitFontFamily, digitFontWeight) = dialPadDigitFont(pad.dialPadFont)
     val keySize = pad.dialPadKeySize.coerceIn(52, 64)
     val digitSize = pad.dialPadDigitSize.coerceIn(18, 30)
