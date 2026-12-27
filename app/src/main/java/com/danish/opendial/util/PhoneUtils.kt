@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
+import com.danish.opendial.InCallActivity
+import com.danish.opendial.call.InCallManager
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -28,7 +30,12 @@ object PhoneUtils {
 
     /**
      * Places a call when CALL_PHONE is granted, otherwise opens the system dialer
-     * with the number prefilled. Never throws to the UI.
+     * with the number prefilled. When OpenDial is the default dialer, the call page is
+     * opened right here from the foreground UI while the Telecom call is being set up
+     * (Android blocks background activities launched from InCallService, which used to
+     * leave outgoing calls on the notification only). Calls dialled from OpenDial always
+     * open the call page; the "Show full-screen call screen" switch still controls
+     * automatic full-screen opening for incoming calls. Never throws to the UI.
      */
     fun call(context: Context, rawNumber: String) {
         val number = rawNumber.trim()
@@ -41,6 +48,9 @@ object PhoneUtils {
         primary.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             context.startActivity(primary)
+            if (canCall && shouldPreOpenCallScreen(context)) {
+                preOpenCallScreen(context, number)
+            }
         } catch (_: Exception) {
             try {
                 val fallback = Intent(Intent.ACTION_DIAL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -48,6 +58,21 @@ object PhoneUtils {
             } catch (_: Exception) {
                 // No dialer available on this device.
             }
+        }
+    }
+
+    private fun shouldPreOpenCallScreen(context: Context): Boolean =
+        SystemState.isDefaultDialer(context)
+
+    private fun preOpenCallScreen(context: Context, number: String) {
+        InCallManager.setPendingOutgoing(number)
+        try {
+            val intent = Intent(context, InCallActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            InCallManager.clearPending()
         }
     }
 

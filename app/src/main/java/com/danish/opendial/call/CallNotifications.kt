@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import com.danish.opendial.InCallActivity
 import com.danish.opendial.R
@@ -51,6 +52,10 @@ class CallNotifications(private val context: Context) {
 
         val caller = state.displayName?.takeIf { it.isNotBlank() }
             ?: state.number.ifBlank { "Unknown number" }
+        val person = Person.Builder()
+            .setName(caller)
+            .setImportant(true)
+            .build()
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_call)
@@ -61,38 +66,51 @@ class CallNotifications(private val context: Context) {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setAutoCancel(false)
+            .setShowWhen(false)
             .setContentIntent(contentIntent)
 
         if (state.isRinging) {
             builder.setContentTitle("Incoming call")
             builder.setContentText(caller)
             builder.setFullScreenIntent(contentIntent, true)
-            builder.addAction(
-                R.drawable.ic_call_end,
-                "Decline",
-                broadcastAction(CallActionReceiver.ACTION_DECLINE, 2)
-            )
-            builder.addAction(
-                R.drawable.ic_call,
-                "Answer",
-                broadcastAction(CallActionReceiver.ACTION_ANSWER, 1)
-            )
+            val declineIntent = broadcastAction(CallActionReceiver.ACTION_DECLINE, 2)
+            val answerIntent = broadcastAction(CallActionReceiver.ACTION_ANSWER, 1)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                builder.setStyle(
+                    NotificationCompat.CallStyle.forIncomingCall(person, declineIntent, answerIntent)
+                )
+            } else {
+                builder.addAction(R.drawable.ic_call_end, "Decline", declineIntent)
+                builder.addAction(R.drawable.ic_call, "Answer", answerIntent)
+            }
         } else {
             builder.setContentTitle(caller)
             builder.setContentText(
-                when {
-                    state.isConference -> "Conference call"
-                    state.isActive -> if (state.callCount > 1) "Ongoing call · ${state.callCount} calls" else "Ongoing call"
-                    state.isHeld -> "Call on hold"
-                    state.isDialing -> "Calling…"
-                    else -> "Call"
-                }
+                CallNotificationCopy.statusText(
+                    isConference = state.isConference,
+                    isActive = state.isActive,
+                    isHeld = state.isHeld,
+                    isDialing = state.isDialing,
+                    callCount = state.callCount
+                )
             )
-            builder.addAction(
-                R.drawable.ic_call_end,
-                "Hang up",
-                broadcastAction(CallActionReceiver.ACTION_HANGUP, 3)
-            )
+            val mute = CallNotificationCopy.muteAction(state.isMuted)
+            val speaker = CallNotificationCopy.speakerAction(state.isSpeaker)
+            val muteIntent = broadcastAction(CallActionReceiver.ACTION_TOGGLE_MUTE, 4)
+            val speakerIntent = broadcastAction(CallActionReceiver.ACTION_TOGGLE_SPEAKER, 5)
+            val hangUpIntent = broadcastAction(CallActionReceiver.ACTION_HANGUP, 3)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // Native call-style notification: system End call button + Mute + Speaker shortcuts.
+                builder.setStyle(
+                    NotificationCompat.CallStyle.forOngoingCall(person, hangUpIntent)
+                )
+                builder.addAction(iconRes(mute.icon), mute.label, muteIntent)
+                builder.addAction(iconRes(speaker.icon), speaker.label, speakerIntent)
+            } else {
+                builder.addAction(iconRes(mute.icon), mute.label, muteIntent)
+                builder.addAction(iconRes(speaker.icon), speaker.label, speakerIntent)
+                builder.addAction(R.drawable.ic_call_end, "End call", hangUpIntent)
+            }
         }
 
         try {
@@ -100,6 +118,13 @@ class CallNotifications(private val context: Context) {
         } catch (_: SecurityException) {
             // Notification permission not granted; the in-call activity is still shown.
         }
+    }
+
+    private fun iconRes(icon: CallNotificationIcon): Int = when (icon) {
+        CallNotificationIcon.MIC -> R.drawable.ic_mic
+        CallNotificationIcon.MIC_OFF -> R.drawable.ic_mic_off
+        CallNotificationIcon.VOLUME_UP -> R.drawable.ic_volume_up
+        CallNotificationIcon.VOLUME_OFF -> R.drawable.ic_volume_off
     }
 
     fun cancel() {

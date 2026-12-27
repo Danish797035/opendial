@@ -19,6 +19,7 @@ import android.widget.Toast
 import android.widget.VideoView
 import androidx.annotation.DrawableRes
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -27,6 +28,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -127,9 +132,25 @@ import java.io.File
 fun InCallScreen() {
     val context = LocalContext.current
     val state by InCallManager.state.collectAsState()
+    val pending by InCallManager.pending.collectAsState()
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
-    val current = state
+    val isPending = state == null && pending != null
+    // While Telecom is still setting up an outgoing call placed from OpenDial, show a
+    // lightweight "Calling…" version of the call page so the user never lands on just a
+    // notification. Once InCallService reports the call, the real state takes over.
+    val pendingState = pending?.takeIf { state == null }?.let { p ->
+        InCallManager.CallUiState(
+            number = p.number,
+            displayName = null,
+            state = android.telecom.Call.STATE_DIALING,
+            direction = android.telecom.Call.Details.DIRECTION_OUTGOING,
+            isMuted = false,
+            isSpeaker = false,
+            activeSinceMillis = null
+        )
+    }
+    val current = state ?: pendingState
 
     val sawCall = remember { booleanArrayOf(false) }
     if (current != null) sawCall[0] = true
@@ -158,6 +179,20 @@ fun InCallScreen() {
             activity?.finish()
         }
         return
+    }
+
+    // Safety net: if Telecom never reports the pending outgoing call (no SIM, rejected by
+    // the network, etc.) close the placeholder call page instead of leaving it stuck.
+    val pendingStartedAt = pending?.startedAt
+    LaunchedEffect(isPending, pendingStartedAt) {
+        if (!isPending) return@LaunchedEffect
+        delay(8_000L)
+        if (InCallManager.state.value == null &&
+            InCallManager.pending.value?.startedAt == pendingStartedAt
+        ) {
+            InCallManager.clearPending()
+            activity?.finish()
+        }
     }
 
     val settings = remember(current.number) {
@@ -336,6 +371,11 @@ fun InCallScreen() {
     var showRejectMessages by remember { mutableStateOf(false) }
 
     BackHandler(enabled = showDtmf) { showDtmf = false }
+    // Back on the Calling… placeholder cancels the pending outgoing call and closes the page.
+    BackHandler(enabled = isPending && !showDtmf) {
+        InCallManager.cancelPendingOutgoing(context)
+        activity?.finish()
+    }
 
     Box(Modifier.fillMaxSize()) {
         val bgImage = contactImage
@@ -447,7 +487,7 @@ fun InCallScreen() {
             )
             Spacer(Modifier.height(if (current.isRinging) 6.dp else 10.dp))
             Text(
-                text = current.displayName ?: current.number,
+                text = current.displayName ?: contact?.name ?: current.number,
                 color = Color.White,
                 fontSize = 25.sp,
                 lineHeight = 30.sp,
@@ -531,11 +571,20 @@ fun InCallScreen() {
                     onRejectMessage = { showRejectMessages = true }
                 )
                 Spacer(Modifier.height(14.dp))
+            } else if (isPending) {
+                PendingCallControls(
+                    onEnd = {
+                        InCallManager.cancelPendingOutgoing(context)
+                        activity?.finish()
+                    }
+                )
+                Spacer(Modifier.height(10.dp))
             } else {
                 ActiveCallControls(
                     current = current,
                     resolved = resolved,
                     showMore = showMoreControls,
+                    onToggleMore = { showMoreControls = !showMoreControls },
                     onMute = { InCallManager.toggleMute() },
                     onSpeaker = { InCallManager.toggleSpeaker() },
                     onHold = { InCallManager.toggleHold() },
@@ -574,22 +623,6 @@ fun InCallScreen() {
                     }
                 }
             )
-        }
-
-        // Top-right glass button: reveal extra in-call controls (hold, add call, note, swap, merge).
-        if (!current.isRinging && !showDtmf) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(end = 16.dp, top = 10.dp)
-            ) {
-                GlassCircleButton(
-                    iconRes = if (showMoreControls) R.drawable.ic_expand_less_22px else R.drawable.ic_more_vert,
-                    label = if (showMoreControls) "Hide extra controls" else "More call controls",
-                    onClick = { showMoreControls = !showMoreControls }
-                )
-            }
         }
 
         // In-call dial pad sheet (reference-style white bottom sheet).
@@ -1307,12 +1340,17 @@ private fun GlassPillButton(
     @DrawableRes iconRes: Int,
     label: String,
     active: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+    ) {
         Box(
             modifier = Modifier
-                .size(width = 70.dp, height = 52.dp)
+                .fillMaxWidth()
+                .height(52.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .background(if (active) Color.White else Color.White.copy(alpha = 0.22f))
                 .border(
@@ -1385,10 +1423,42 @@ private fun CompactGlassButton(
 }
 
 @Composable
+private fun EndCallPill(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .width(104.dp)
+            .height(50.dp)
+            .shadow(10.dp, RoundedCornerShape(50), clip = false)
+            .clip(RoundedCornerShape(50))
+            .background(CallRed)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_call_end),
+            contentDescription = "End call",
+            tint = Color.White,
+            modifier = Modifier.size(25.dp)
+        )
+    }
+}
+
+@Composable
+private fun PendingCallControls(onEnd: () -> Unit) {
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        EndCallPill(onClick = onEnd)
+    }
+}
+
+@Composable
 private fun ActiveCallControls(
     current: InCallManager.CallUiState,
     resolved: ResolvedCall,
     showMore: Boolean,
+    onToggleMore: () -> Unit,
     onMute: () -> Unit,
     onSpeaker: () -> Unit,
     onHold: () -> Unit,
@@ -1405,7 +1475,11 @@ private fun ActiveCallControls(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (showMore) {
+        AnimatedVisibility(
+            visible = showMore,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1452,45 +1526,39 @@ private fun ActiveCallControls(
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top
         ) {
             GlassPillButton(
                 iconRes = if (current.isMuted) R.drawable.ic_mic_off else R.drawable.ic_mic,
                 label = if (current.isMuted) "Unmute" else "Mute",
                 active = current.isMuted,
+                modifier = Modifier.weight(1f),
                 onClick = onMute
             )
             GlassPillButton(
                 iconRes = R.drawable.ic_dialpad,
                 label = "Keypad",
+                modifier = Modifier.weight(1f),
                 onClick = onDtmf
             )
             GlassPillButton(
                 iconRes = R.drawable.ic_volume_up,
                 label = "Speaker",
                 active = current.isSpeaker,
+                modifier = Modifier.weight(1f),
                 onClick = onSpeaker
+            )
+            GlassPillButton(
+                iconRes = if (showMore) R.drawable.ic_expand_more_22px else R.drawable.ic_more_horiz,
+                label = if (showMore) "Less" else "More",
+                active = showMore,
+                modifier = Modifier.weight(1f),
+                onClick = onToggleMore
             )
         }
         Spacer(Modifier.height(18.dp))
-        Box(
-            modifier = Modifier
-                .width(104.dp)
-                .height(50.dp)
-                .shadow(10.dp, RoundedCornerShape(50), clip = false)
-                .clip(RoundedCornerShape(50))
-                .background(CallRed)
-                .clickable(onClick = onEnd),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_call_end),
-                contentDescription = "End call",
-                tint = Color.White,
-                modifier = Modifier.size(25.dp)
-            )
-        }
+        EndCallPill(onClick = onEnd)
         if (current.callCount > 1) {
             Spacer(Modifier.height(2.dp))
             TextButton(onClick = onEndAll) {

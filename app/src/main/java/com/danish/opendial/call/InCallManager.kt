@@ -54,6 +54,12 @@ object InCallManager {
     private val _state = MutableStateFlow<CallUiState?>(null)
     val state: StateFlow<CallUiState?> = _state.asStateFlow()
 
+    /** A call requested from inside OpenDial while Telecom has not bound/reported it yet. */
+    data class PendingCall(val number: String, val startedAt: Long)
+
+    private val _pending = MutableStateFlow<PendingCall?>(null)
+    val pending: StateFlow<PendingCall?> = _pending.asStateFlow()
+
     private val calls = mutableListOf<Call>()
     private val callbacks = mutableMapOf<Call, Call.Callback>()
     private val resolvedNames = mutableMapOf<String, String>()
@@ -84,6 +90,7 @@ object InCallManager {
         bluetoothOn = false
         lastNumber = null
         if (this.service === service) this.service = null
+        _pending.value = null
         _state.value = null
     }
 
@@ -143,6 +150,7 @@ object InCallManager {
             isMuted = false
             speakerOn = false
             bluetoothOn = false
+            _pending.value = null
             _state.value = null
             service?.onCallStateChanged(null)
         } else {
@@ -184,6 +192,8 @@ object InCallManager {
             service?.onCallStateChanged(null)
             return
         }
+        // Telecom has reported the real call; the placeholder is no longer needed.
+        _pending.value = null
         val details = primary.details
         val state = details.state
         val rawNumber = details.handle?.schemeSpecificPart
@@ -357,6 +367,32 @@ object InCallManager {
         val held = calls.firstOrNull { it.details.state == Call.STATE_HOLDING }
         if (held != null) held.unhold()
         if (active != null && held != null) active.hold()
+    }
+
+    /**
+     * Marks an outgoing call placed from OpenDial's UI as pending so the full-screen call
+     * page can be opened immediately from the foreground activity (background activity
+     * launch limits otherwise keep the in-call page behind the notification).
+     */
+    fun setPendingOutgoing(rawNumber: String) {
+        val number = rawNumber.trim()
+        if (number.isNotEmpty()) _pending.value = PendingCall(number, System.currentTimeMillis())
+    }
+
+    fun clearPending() {
+        _pending.value = null
+    }
+
+    /** Cancels a pending outgoing call before Telecom has reported it (best effort). */
+    fun cancelPendingOutgoing(context: Context) {
+        _pending.value = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                @Suppress("DEPRECATION")
+                context.applicationContext.getSystemService(android.telecom.TelecomManager::class.java)?.endCall()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     /** Places a second outgoing call (Add call) through the system Telecom service. */
