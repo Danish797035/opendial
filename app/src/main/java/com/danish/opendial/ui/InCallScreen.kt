@@ -3,7 +3,6 @@ package com.danish.opendial.ui
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -102,7 +101,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
-import com.danish.opendial.AfterCallActivity
 import com.danish.opendial.R
 import com.danish.opendial.call.InCallManager
 import com.danish.opendial.data.AppCustomSettings
@@ -117,7 +115,6 @@ import com.danish.opendial.ui.components.ContactAvatar
 import com.danish.opendial.ui.components.TextEntryDialog
 import com.danish.opendial.ui.theme.CallGreen
 import com.danish.opendial.ui.theme.CallRed
-import com.danish.opendial.util.AfterCallState
 import com.danish.opendial.util.NoteReminders
 import com.danish.opendial.util.PhoneUtils
 import kotlin.math.abs
@@ -152,30 +149,10 @@ fun InCallScreen() {
     }
     val current = state ?: pendingState
 
-    val sawCall = remember { booleanArrayOf(false) }
-    if (current != null) sawCall[0] = true
-
     if (current == null) {
+        // The call is over: close the call page immediately and return to the dialer/home
+        // instead of leaving a "Call ended" summary screen open.
         LaunchedEffect(Unit) {
-            if (sawCall[0]) {
-                val pending = AfterCallState.pending
-                if (pending != null) {
-                    val settings = try {
-                        CustomizationStore(context).load().settings
-                    } catch (_: Exception) {
-                        null
-                    }
-                    if (settings?.afterCallSummary == true) {
-                        try {
-                            context.startActivity(
-                                Intent(context, AfterCallActivity::class.java)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                            )
-                        } catch (_: Exception) {
-                        }
-                    }
-                }
-            }
             activity?.finish()
         }
         return

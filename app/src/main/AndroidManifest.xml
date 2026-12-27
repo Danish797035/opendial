@@ -111,13 +111,6 @@
             android:theme="@style/Theme.OpenDial.Call"
             android:turnScreenOn="true" />
 
-        <activity
-            android:name=".AfterCallActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleTop"
-            android:theme="@style/Theme.OpenDial" />
-
         <service
             android:name=".call.OpenDialInCallService"
             android:exported="true"

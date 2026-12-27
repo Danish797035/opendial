@@ -126,8 +126,7 @@ class CallNotifications(private val context: Context) {
                     callCount = state.callCount
                 )
             )
-            val mute = CallNotificationCopy.muteAction(state.isMuted)
-            val speaker = CallNotificationCopy.speakerAction(state.isSpeaker)
+            val (mute, speaker, hangup) = CallNotificationCopy.ongoingActions(state.isMuted, state.isSpeaker)
             val muteIntent = broadcastAction(CallActionReceiver.ACTION_TOGGLE_MUTE, 4)
             val speakerIntent = broadcastAction(CallActionReceiver.ACTION_TOGGLE_SPEAKER, 5)
             val hangUpIntent = broadcastAction(CallActionReceiver.ACTION_HANGUP, 3)
@@ -137,7 +136,7 @@ class CallNotifications(private val context: Context) {
             // shortcuts (Mute / Unmute, Speaker on / off, End call) on every Android version.
             builder.addAction(iconRes(mute.icon), mute.label, muteIntent)
             builder.addAction(iconRes(speaker.icon), speaker.label, speakerIntent)
-            builder.addAction(R.drawable.ic_call_end, "End call", hangUpIntent)
+            builder.addAction(iconRes(hangup.icon), hangup.label, hangUpIntent)
         }
         return builder.build()
     }
@@ -147,6 +146,7 @@ class CallNotifications(private val context: Context) {
         CallNotificationIcon.MIC_OFF -> R.drawable.ic_mic_off
         CallNotificationIcon.VOLUME_UP -> R.drawable.ic_volume_up
         CallNotificationIcon.VOLUME_OFF -> R.drawable.ic_volume_off
+        CallNotificationIcon.HANGUP -> R.drawable.ic_call_end
     }
 
     fun cancel() {

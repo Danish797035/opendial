@@ -1,7 +1,7 @@
 package com.danish.opendial.call
 
 /** Icon chosen for a notification call shortcut; mapped to a drawable in CallNotifications. */
-internal enum class CallNotificationIcon { MIC, MIC_OFF, VOLUME_UP, VOLUME_OFF }
+internal enum class CallNotificationIcon { MIC, MIC_OFF, VOLUME_UP, VOLUME_OFF, HANGUP }
 
 /** Label + icon describing what tapping a call notification shortcut will do. */
 internal data class CallActionCopy(val label: String, val icon: CallNotificationIcon)
@@ -30,6 +30,15 @@ internal object CallNotificationCopy {
     fun speakerAction(isSpeakerOn: Boolean): CallActionCopy =
         if (isSpeakerOn) CallActionCopy(label = "Speaker off", icon = CallNotificationIcon.VOLUME_OFF)
         else CallActionCopy(label = "Speaker on", icon = CallNotificationIcon.VOLUME_UP)
+
+    fun hangupAction(): CallActionCopy = CallActionCopy(label = "End call", icon = CallNotificationIcon.HANGUP)
+
+    /** Ordered buttons shown on the ongoing-call notification: Mute · Speaker · End call. */
+    fun ongoingActions(isMuted: Boolean, isSpeakerOn: Boolean): List<CallActionCopy> = listOf(
+        muteAction(isMuted),
+        speakerAction(isSpeakerOn),
+        hangupAction()
+    )
 
     /**
      * Whether the call notification should use NotificationCompat.CallStyle.

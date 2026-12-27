@@ -818,7 +818,6 @@ fun AutoRedialLivePreview(
 
 @Composable
 fun AfterCallLivePreview(
-    summaryEnabled: Boolean,
     voicemail: String,
     modifier: Modifier = Modifier
 ) {
@@ -854,15 +853,14 @@ fun AfterCallLivePreview(
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (summaryEnabled) "After-call summary" else "After-call summary is off",
+                    "Call screen closes after a call",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    if (summaryEnabled) "Mom · 0:42 · Call again / Add note"
-                    else "You go straight back to Home after a call",
+                    "You go straight back to Home when the call ends",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

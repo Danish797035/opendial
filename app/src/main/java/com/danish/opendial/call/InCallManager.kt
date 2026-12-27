@@ -10,7 +10,6 @@ import android.telecom.CallAudioState
 import android.telecom.DisconnectCause
 import com.danish.opendial.data.ContactsRepository
 import com.danish.opendial.data.CustomizationStore
-import com.danish.opendial.util.AfterCallState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -124,22 +123,11 @@ object InCallManager {
         val ended = _state.value
         calls.remove(call)
         if (calls.isEmpty()) {
-            val endedAt = System.currentTimeMillis()
-            val durationSec = activeSince?.let { ((endedAt - it) / 1000L).coerceAtLeast(0L) } ?: 0L
             val wasConnected = activeSince != null
             val number = ended?.number?.takeIf { it.isNotBlank() && it != "Unknown" }
             val ctx = appContext
             if (ctx != null && ended != null && number != null) {
                 val settings = CustomizationStore(ctx).load().settings
-                if (settings.afterCallSummary && (wasConnected || ended.isOutgoing)) {
-                    AfterCallState.pending = AfterCallState.Summary(
-                        number = number,
-                        name = ended.displayName,
-                        durationSec = durationSec,
-                        endedAt = endedAt,
-                        wasOutgoing = ended.isOutgoing
-                    )
-                }
                 val shouldRedial = settings.autoRedial && ended.isOutgoing && !wasConnected &&
                     causeCode != null && causeCode in REDIAL_CAUSES
                 if (shouldRedial) {

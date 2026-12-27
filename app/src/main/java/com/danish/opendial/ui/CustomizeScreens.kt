@@ -2035,11 +2035,11 @@ fun AfterCallSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
         TopBar(title = "After Call Options", onBack = onBack)
         val effectiveVoicemail = settings.voicemailNumber.ifBlank { systemVoicemail.orEmpty() }
         LivePreviewCard(
-            label = "Live preview · after-call summary & voicemail",
+            label = "Live preview · after-call behaviour & voicemail",
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             height = 132.dp
         ) {
-            AfterCallLivePreview(summaryEnabled = settings.afterCallSummary, voicemail = effectiveVoicemail)
+            AfterCallLivePreview(voicemail = effectiveVoicemail)
         }
         Column(
             modifier = Modifier
@@ -2048,13 +2048,7 @@ fun AfterCallSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                 .padding(bottom = 32.dp)
         ) {
             SectionTitle("After a call")
-            SwitchRow(
-                title = "After-call summary",
-                subtitle = "Show a summary screen after a call ends with Call again and Add note",
-                iconRes = R.drawable.ic_check_circle,
-                checked = settings.afterCallSummary,
-                onCheckedChange = { checked -> vm.updateSettings { it.copy(afterCallSummary = checked) } }
-            )
+            InfoCard("The call screen closes automatically as soon as a call ends — you go straight back to Home. No after-call summary screen is left open.")
             SectionTitle("Voicemail")
             SettingRow(
                 title = "Voicemail number",

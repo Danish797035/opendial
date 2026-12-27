@@ -30,6 +30,26 @@ class CallNotificationCopyTest {
     }
 
     @Test
+    fun ongoingNotificationOffersMuteSpeakerAndEndCall() {
+        assertEquals(
+            listOf(
+                CallActionCopy("Mute", CallNotificationIcon.MIC_OFF),
+                CallActionCopy("Speaker on", CallNotificationIcon.VOLUME_UP),
+                CallActionCopy("End call", CallNotificationIcon.HANGUP)
+            ),
+            CallNotificationCopy.ongoingActions(isMuted = false, isSpeakerOn = false)
+        )
+    }
+
+    @Test
+    fun ongoingNotificationShortcutsReflectMuteAndSpeakerState() {
+        val actions = CallNotificationCopy.ongoingActions(isMuted = true, isSpeakerOn = true)
+        assertEquals(CallActionCopy("Unmute", CallNotificationIcon.MIC), actions[0])
+        assertEquals(CallActionCopy("Speaker off", CallNotificationIcon.VOLUME_OFF), actions[1])
+        assertEquals(CallActionCopy("End call", CallNotificationIcon.HANGUP), actions[2])
+    }
+
+    @Test
     fun ongoingCallNotificationNeverUsesCallStyle() {
         // Android 12+ rejects CallStyle notifications that are not backed by a foreground
         // service or a full-screen intent, so ongoing calls use plain action buttons everywhere.

@@ -113,6 +113,7 @@ data class AppCustomSettings(
     val showAddNotes: Boolean = true,
     val showRemindMe: Boolean = true,
     val showFullScreenAfterAnswer: Boolean = true,
+    /** Legacy backup field (after-call summary screen removed in v2.1.18); kept for import/export compatibility. */
     val afterCallSummary: Boolean = true,
     val voicemailNumber: String = "",
     val defaultRingtoneUri: String = "",

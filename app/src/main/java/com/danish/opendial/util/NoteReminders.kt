@@ -131,17 +131,3 @@ class ReminderBootReceiver : BroadcastReceiver() {
         }
     }
 }
-
-/** Small holder used to hand the last call to the after-call summary screen. */
-object AfterCallState {
-    data class Summary(
-        val number: String,
-        val name: String?,
-        val durationSec: Long,
-        val endedAt: Long,
-        val wasOutgoing: Boolean
-    )
-
-    @Volatile
-    var pending: Summary? = null
-}
