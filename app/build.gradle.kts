@@ -11,8 +11,8 @@ android {
         applicationId = "com.danish.opendial"
         minSdk = 24
         targetSdk = 37
-        versionCode = 23
-        versionName = "2.1.19"
+        versionCode = 24
+        versionName = "2.1.20"
     }
 
     buildTypes {

@@ -18,7 +18,9 @@
             android:layout_width="20dp"
             android:layout_height="20dp"
             android:layout_marginEnd="8dp"
-            android:contentDescription="@null" />
+            android:contentDescription="@null"
+            android:src="@drawable/ic_call"
+            android:tint="@color/call_green" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -47,13 +49,10 @@
         </LinearLayout>
     </LinearLayout>
 
-    <Space
-        android:layout_width="1dp"
-        android:layout_height="9dp" />
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="9dp"
         android:orientation="horizontal">
 
         <LinearLayout
@@ -73,7 +72,8 @@
                 android:id="@+id/notif_mute_icon"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
-                android:contentDescription="@null" />
+                android:contentDescription="@null"
+                android:tint="#FFFFFFFF" />
 
             <TextView
                 android:id="@+id/notif_mute_label"
@@ -103,7 +103,8 @@
                 android:id="@+id/notif_speaker_icon"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
-                android:contentDescription="@null" />
+                android:contentDescription="@null"
+                android:tint="#FFFFFFFF" />
 
             <TextView
                 android:id="@+id/notif_speaker_label"
@@ -132,7 +133,8 @@
                 android:id="@+id/notif_end_icon"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
-                android:contentDescription="@null" />
+                android:contentDescription="@null"
+                android:tint="#FFFFFFFF" />
 
             <TextView
                 android:id="@+id/notif_end_label"

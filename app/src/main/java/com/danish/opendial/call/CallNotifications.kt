@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.os.Build
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
@@ -152,14 +151,6 @@ class CallNotifications(private val context: Context) {
         val views = RemoteViews(context.packageName, layout)
         views.setTextViewText(R.id.notif_call_title, caller)
         views.setTextViewText(R.id.notif_call_status, status)
-        if (expanded) {
-            views.setImageViewResource(R.id.notif_call_header_icon, R.drawable.ic_call)
-            views.setInt(
-                R.id.notif_call_header_icon,
-                "setColorFilter",
-                ContextCompat.getColor(context, R.color.call_green)
-            )
-        }
         val (mute, speaker, hangup) = CallNotificationCopy.ongoingActions(state.isMuted, state.isSpeaker)
         bindOngoingButton(
             views,
@@ -201,7 +192,6 @@ class CallNotifications(private val context: Context) {
         description: String
     ) {
         views.setImageViewResource(iconId, iconRes(action.icon))
-        views.setInt(iconId, "setColorFilter", Color.WHITE)
         views.setTextViewText(labelId, action.label)
         views.setContentDescription(buttonId, description)
         views.setOnClickPendingIntent(buttonId, intent)

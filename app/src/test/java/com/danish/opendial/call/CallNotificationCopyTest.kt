@@ -1,5 +1,6 @@
 package com.danish.opendial.call
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -65,5 +66,37 @@ class CallNotificationCopyTest {
         assertTrue(CallNotificationCopy.usesCallStyle(isRinging = true, sdkInt = 31))
         assertTrue(CallNotificationCopy.usesCallStyle(isRinging = true, sdkInt = 33))
         assertTrue(CallNotificationCopy.usesCallStyle(isRinging = true, sdkInt = 36))
+    }
+
+    @Test
+    fun ongoingNotificationLayoutsOnlyUseRemoteViewsAllowedViews() {
+        // SystemUI inflates custom notification layouts with a filter that only allows
+        // @RemoteView widgets. A <Space> spacer (used in v2.1.19) is not allowed, so the
+        // ongoing-call notification failed to inflate and disappeared from the panel.
+        val allowed = setOf(
+            "LinearLayout", "FrameLayout", "RelativeLayout", "GridLayout",
+            "TextView", "ImageView", "Button", "ImageButton", "ProgressBar",
+            "ViewStub", "ViewFlipper", "AdapterViewFlipper", "ListView", "GridView",
+            "StackView", "ScrollView", "HorizontalScrollView", "ViewAnimator",
+            "Chronometer", "CheckBox", "RadioButton", "Switch", "ToggleButton"
+        )
+        val tagPattern = Regex("<([A-Za-z][A-Za-z0-9_.]*)")
+        for (name in listOf("notification_call_ongoing_small.xml", "notification_call_ongoing_big.xml")) {
+            val xml = readOngoingLayout(name)
+            val tags = tagPattern.findAll(xml).map { it.groupValues[1] }.toSet()
+            assertFalse("$name must contain widgets", tags.isEmpty())
+            val unsupported = tags - allowed
+            assertTrue("$name uses non-RemoteViews widget(s): $unsupported", unsupported.isEmpty())
+        }
+    }
+
+    private fun readOngoingLayout(name: String): String {
+        val candidates = listOf(
+            File("src/main/res/layout", name),
+            File("app/src/main/res/layout", name)
+        )
+        val file = candidates.firstOrNull { it.isFile }
+            ?: error("Cannot find layout $name from ${File(".").absolutePath}")
+        return file.readText()
     }
 }
