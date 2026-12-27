@@ -1,5 +1,6 @@
 package com.danish.opendial.call
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -32,7 +33,7 @@ class CallNotifications(private val context: Context) {
                 description = context.getString(R.string.notification_channel_calls_desc)
                 setSound(null, null)
                 enableVibration(false)
-                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 setShowBadge(false)
             }
             systemManager?.createNotificationChannel(channel)
@@ -57,6 +58,37 @@ class CallNotifications(private val context: Context) {
             .setImportant(true)
             .build()
 
+        val useCallStyle = CallNotificationCopy.usesCallStyle(state.isRinging, Build.VERSION.SDK_INT)
+        try {
+            manager.notify(
+                NOTIFICATION_ID,
+                buildNotification(state, caller, person, contentIntent, useCallStyle)
+            )
+        } catch (_: SecurityException) {
+            // Notification permission not granted; the in-call activity is still shown.
+        } catch (_: RuntimeException) {
+            // A notification must never crash a live call. If the platform rejected the
+            // CallStyle notification (for example a full-screen intent that was stripped
+            // because the permission is missing), retry once as a plain notification.
+            if (useCallStyle) {
+                try {
+                    manager.notify(
+                        NOTIFICATION_ID,
+                        buildNotification(state, caller, person, contentIntent, useCallStyle = false)
+                    )
+                } catch (_: RuntimeException) {
+                }
+            }
+        }
+    }
+
+    private fun buildNotification(
+        state: InCallManager.CallUiState,
+        caller: String,
+        person: Person,
+        contentIntent: PendingIntent,
+        useCallStyle: Boolean
+    ): Notification {
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_call)
             .setColor(ContextCompat.getColor(context, R.color.call_green))
@@ -75,7 +107,7 @@ class CallNotifications(private val context: Context) {
             builder.setFullScreenIntent(contentIntent, true)
             val declineIntent = broadcastAction(CallActionReceiver.ACTION_DECLINE, 2)
             val answerIntent = broadcastAction(CallActionReceiver.ACTION_ANSWER, 1)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (useCallStyle) {
                 builder.setStyle(
                     NotificationCompat.CallStyle.forIncomingCall(person, declineIntent, answerIntent)
                 )
@@ -99,25 +131,15 @@ class CallNotifications(private val context: Context) {
             val muteIntent = broadcastAction(CallActionReceiver.ACTION_TOGGLE_MUTE, 4)
             val speakerIntent = broadcastAction(CallActionReceiver.ACTION_TOGGLE_SPEAKER, 5)
             val hangUpIntent = broadcastAction(CallActionReceiver.ACTION_HANGUP, 3)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                // Native call-style notification: system End call button + Mute + Speaker shortcuts.
-                builder.setStyle(
-                    NotificationCompat.CallStyle.forOngoingCall(person, hangUpIntent)
-                )
-                builder.addAction(iconRes(mute.icon), mute.label, muteIntent)
-                builder.addAction(iconRes(speaker.icon), speaker.label, speakerIntent)
-            } else {
-                builder.addAction(iconRes(mute.icon), mute.label, muteIntent)
-                builder.addAction(iconRes(speaker.icon), speaker.label, speakerIntent)
-                builder.addAction(R.drawable.ic_call_end, "End call", hangUpIntent)
-            }
+            // Deliberately NOT CallStyle: Android 12+ rejects a CallStyle notification that
+            // is not tied to a foreground service or a full-screen intent by throwing
+            // IllegalArgumentException from notify(). Plain actions keep all three live
+            // shortcuts (Mute / Unmute, Speaker on / off, End call) on every Android version.
+            builder.addAction(iconRes(mute.icon), mute.label, muteIntent)
+            builder.addAction(iconRes(speaker.icon), speaker.label, speakerIntent)
+            builder.addAction(R.drawable.ic_call_end, "End call", hangUpIntent)
         }
-
-        try {
-            manager.notify(NOTIFICATION_ID, builder.build())
-        } catch (_: SecurityException) {
-            // Notification permission not granted; the in-call activity is still shown.
-        }
+        return builder.build()
     }
 
     private fun iconRes(icon: CallNotificationIcon): Int = when (icon) {

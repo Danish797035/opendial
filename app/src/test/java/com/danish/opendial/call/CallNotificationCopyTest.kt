@@ -1,6 +1,8 @@
 package com.danish.opendial.call
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CallNotificationCopyTest {
@@ -25,5 +27,23 @@ class CallNotificationCopyTest {
     fun speakerShortcutDescribesTheActionItWillPerform() {
         assertEquals(CallActionCopy("Speaker on", CallNotificationIcon.VOLUME_UP), CallNotificationCopy.speakerAction(false))
         assertEquals(CallActionCopy("Speaker off", CallNotificationIcon.VOLUME_OFF), CallNotificationCopy.speakerAction(true))
+    }
+
+    @Test
+    fun ongoingCallNotificationNeverUsesCallStyle() {
+        // Android 12+ rejects CallStyle notifications that are not backed by a foreground
+        // service or a full-screen intent, so ongoing calls use plain action buttons everywhere.
+        for (sdk in 24..36) {
+            assertFalse(CallNotificationCopy.usesCallStyle(isRinging = false, sdkInt = sdk))
+        }
+    }
+
+    @Test
+    fun ringingNotificationUsesCallStyleOnAndroid12AndNewer() {
+        assertFalse(CallNotificationCopy.usesCallStyle(isRinging = true, sdkInt = 24))
+        assertFalse(CallNotificationCopy.usesCallStyle(isRinging = true, sdkInt = 30))
+        assertTrue(CallNotificationCopy.usesCallStyle(isRinging = true, sdkInt = 31))
+        assertTrue(CallNotificationCopy.usesCallStyle(isRinging = true, sdkInt = 33))
+        assertTrue(CallNotificationCopy.usesCallStyle(isRinging = true, sdkInt = 36))
     }
 }

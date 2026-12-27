@@ -30,4 +30,21 @@ internal object CallNotificationCopy {
     fun speakerAction(isSpeakerOn: Boolean): CallActionCopy =
         if (isSpeakerOn) CallActionCopy(label = "Speaker off", icon = CallNotificationIcon.VOLUME_OFF)
         else CallActionCopy(label = "Speaker on", icon = CallNotificationIcon.VOLUME_UP)
+
+    /**
+     * Whether the call notification should use NotificationCompat.CallStyle.
+     *
+     * Android 12+ rejects a CallStyle notification that is neither tied to a foreground
+     * service nor carries a full-screen intent; NotificationManagerService throws
+     * IllegalArgumentException straight out of notify(). OpenDial posts its call
+     * notifications from the bound InCallService, so only the ringing notification (which
+     * sets a full-screen intent) may use CallStyle. The ongoing-call notification must
+     * always use the plain notification with explicit End call / Mute / Speaker actions —
+     * using CallStyle there crashed the dialer process mid-call and let Telecom hand the
+     * live call to the preloaded dialer.
+     */
+    fun usesCallStyle(isRinging: Boolean, sdkInt: Int): Boolean =
+        isRinging && sdkInt >= ANDROID_12_API
+
+    private const val ANDROID_12_API = 31
 }
