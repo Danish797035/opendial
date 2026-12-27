@@ -6,7 +6,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Build
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
@@ -116,29 +118,93 @@ class CallNotifications(private val context: Context) {
                 builder.addAction(R.drawable.ic_call, "Answer", answerIntent)
             }
         } else {
-            builder.setContentTitle(caller)
-            builder.setContentText(
-                CallNotificationCopy.statusText(
-                    isConference = state.isConference,
-                    isActive = state.isActive,
-                    isHeld = state.isHeld,
-                    isDialing = state.isDialing,
-                    callCount = state.callCount
-                )
+            val status = CallNotificationCopy.statusText(
+                isConference = state.isConference,
+                isActive = state.isActive,
+                isHeld = state.isHeld,
+                isDialing = state.isDialing,
+                callCount = state.callCount
             )
-            val (mute, speaker, hangup) = CallNotificationCopy.ongoingActions(state.isMuted, state.isSpeaker)
-            val muteIntent = broadcastAction(CallActionReceiver.ACTION_TOGGLE_MUTE, 4)
-            val speakerIntent = broadcastAction(CallActionReceiver.ACTION_TOGGLE_SPEAKER, 5)
-            val hangUpIntent = broadcastAction(CallActionReceiver.ACTION_HANGUP, 3)
+            builder.setContentTitle(caller)
+            builder.setContentText(status)
             // Deliberately NOT CallStyle: Android 12+ rejects a CallStyle notification that
             // is not tied to a foreground service or a full-screen intent by throwing
-            // IllegalArgumentException from notify(). Plain actions keep all three live
-            // shortcuts (Mute / Unmute, Speaker on / off, End call) on every Android version.
-            builder.addAction(iconRes(mute.icon), mute.label, muteIntent)
-            builder.addAction(iconRes(speaker.icon), speaker.label, speakerIntent)
-            builder.addAction(iconRes(hangup.icon), hangup.label, hangUpIntent)
+            // IllegalArgumentException from notify(). Custom RemoteViews give the ongoing
+            // notification its own compact Mute / Speaker / End buttons (icon above label,
+            // red End pill) on every Android version.
+            builder.setCustomContentView(ongoingRemoteViews(state, caller, status, expanded = false))
+            builder.setCustomBigContentView(ongoingRemoteViews(state, caller, status, expanded = true))
         }
         return builder.build()
+    }
+
+    private fun ongoingRemoteViews(
+        state: InCallManager.CallUiState,
+        caller: String,
+        status: String,
+        expanded: Boolean
+    ): RemoteViews {
+        val layout = if (expanded) {
+            R.layout.notification_call_ongoing_big
+        } else {
+            R.layout.notification_call_ongoing_small
+        }
+        val views = RemoteViews(context.packageName, layout)
+        views.setTextViewText(R.id.notif_call_title, caller)
+        views.setTextViewText(R.id.notif_call_status, status)
+        if (expanded) {
+            views.setImageViewResource(R.id.notif_call_header_icon, R.drawable.ic_call)
+            views.setInt(
+                R.id.notif_call_header_icon,
+                "setColorFilter",
+                ContextCompat.getColor(context, R.color.call_green)
+            )
+        }
+        val (mute, speaker, hangup) = CallNotificationCopy.ongoingActions(state.isMuted, state.isSpeaker)
+        bindOngoingButton(
+            views,
+            R.id.notif_mute_button,
+            R.id.notif_mute_icon,
+            R.id.notif_mute_label,
+            mute,
+            broadcastAction(CallActionReceiver.ACTION_TOGGLE_MUTE, 4),
+            mute.label
+        )
+        bindOngoingButton(
+            views,
+            R.id.notif_speaker_button,
+            R.id.notif_speaker_icon,
+            R.id.notif_speaker_label,
+            speaker,
+            broadcastAction(CallActionReceiver.ACTION_TOGGLE_SPEAKER, 5),
+            if (state.isSpeaker) "Turn speaker off" else "Turn speaker on"
+        )
+        bindOngoingButton(
+            views,
+            R.id.notif_end_button,
+            R.id.notif_end_icon,
+            R.id.notif_end_label,
+            hangup,
+            broadcastAction(CallActionReceiver.ACTION_HANGUP, 3),
+            hangup.label
+        )
+        return views
+    }
+
+    private fun bindOngoingButton(
+        views: RemoteViews,
+        buttonId: Int,
+        iconId: Int,
+        labelId: Int,
+        action: CallActionCopy,
+        intent: PendingIntent,
+        description: String
+    ) {
+        views.setImageViewResource(iconId, iconRes(action.icon))
+        views.setInt(iconId, "setColorFilter", Color.WHITE)
+        views.setTextViewText(labelId, action.label)
+        views.setContentDescription(buttonId, description)
+        views.setOnClickPendingIntent(buttonId, intent)
     }
 
     private fun iconRes(icon: CallNotificationIcon): Int = when (icon) {

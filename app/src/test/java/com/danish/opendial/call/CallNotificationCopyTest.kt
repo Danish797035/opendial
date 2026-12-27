@@ -19,23 +19,23 @@ class CallNotificationCopyTest {
 
     @Test
     fun muteShortcutDescribesTheActionItWillPerform() {
-        assertEquals(CallActionCopy("Mute", CallNotificationIcon.MIC_OFF), CallNotificationCopy.muteAction(false))
-        assertEquals(CallActionCopy("Unmute", CallNotificationIcon.MIC), CallNotificationCopy.muteAction(true))
+        assertEquals(CallActionCopy("Mute", CallNotificationIcon.MIC), CallNotificationCopy.muteAction(false))
+        assertEquals(CallActionCopy("Unmute", CallNotificationIcon.MIC_OFF), CallNotificationCopy.muteAction(true))
     }
 
     @Test
     fun speakerShortcutDescribesTheActionItWillPerform() {
-        assertEquals(CallActionCopy("Speaker on", CallNotificationIcon.VOLUME_UP), CallNotificationCopy.speakerAction(false))
-        assertEquals(CallActionCopy("Speaker off", CallNotificationIcon.VOLUME_OFF), CallNotificationCopy.speakerAction(true))
+        assertEquals(CallActionCopy("Speaker", CallNotificationIcon.VOLUME_UP), CallNotificationCopy.speakerAction(false))
+        assertEquals(CallActionCopy("Speaker", CallNotificationIcon.VOLUME_OFF), CallNotificationCopy.speakerAction(true))
     }
 
     @Test
     fun ongoingNotificationOffersMuteSpeakerAndEndCall() {
         assertEquals(
             listOf(
-                CallActionCopy("Mute", CallNotificationIcon.MIC_OFF),
-                CallActionCopy("Speaker on", CallNotificationIcon.VOLUME_UP),
-                CallActionCopy("End call", CallNotificationIcon.HANGUP)
+                CallActionCopy("Mute", CallNotificationIcon.MIC),
+                CallActionCopy("Speaker", CallNotificationIcon.VOLUME_UP),
+                CallActionCopy("End", CallNotificationIcon.HANGUP)
             ),
             CallNotificationCopy.ongoingActions(isMuted = false, isSpeakerOn = false)
         )
@@ -44,9 +44,9 @@ class CallNotificationCopyTest {
     @Test
     fun ongoingNotificationShortcutsReflectMuteAndSpeakerState() {
         val actions = CallNotificationCopy.ongoingActions(isMuted = true, isSpeakerOn = true)
-        assertEquals(CallActionCopy("Unmute", CallNotificationIcon.MIC), actions[0])
-        assertEquals(CallActionCopy("Speaker off", CallNotificationIcon.VOLUME_OFF), actions[1])
-        assertEquals(CallActionCopy("End call", CallNotificationIcon.HANGUP), actions[2])
+        assertEquals(CallActionCopy("Unmute", CallNotificationIcon.MIC_OFF), actions[0])
+        assertEquals(CallActionCopy("Speaker", CallNotificationIcon.VOLUME_OFF), actions[1])
+        assertEquals(CallActionCopy("End", CallNotificationIcon.HANGUP), actions[2])
     }
 
     @Test

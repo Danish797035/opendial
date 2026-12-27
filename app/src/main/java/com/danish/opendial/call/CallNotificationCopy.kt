@@ -24,16 +24,18 @@ internal object CallNotificationCopy {
     }
 
     fun muteAction(isMuted: Boolean): CallActionCopy =
-        if (isMuted) CallActionCopy(label = "Unmute", icon = CallNotificationIcon.MIC)
-        else CallActionCopy(label = "Mute", icon = CallNotificationIcon.MIC_OFF)
+        if (isMuted) CallActionCopy(label = "Unmute", icon = CallNotificationIcon.MIC_OFF)
+        else CallActionCopy(label = "Mute", icon = CallNotificationIcon.MIC)
 
     fun speakerAction(isSpeakerOn: Boolean): CallActionCopy =
-        if (isSpeakerOn) CallActionCopy(label = "Speaker off", icon = CallNotificationIcon.VOLUME_OFF)
-        else CallActionCopy(label = "Speaker on", icon = CallNotificationIcon.VOLUME_UP)
+        CallActionCopy(
+            label = "Speaker",
+            icon = if (isSpeakerOn) CallNotificationIcon.VOLUME_OFF else CallNotificationIcon.VOLUME_UP
+        )
 
-    fun hangupAction(): CallActionCopy = CallActionCopy(label = "End call", icon = CallNotificationIcon.HANGUP)
+    fun hangupAction(): CallActionCopy = CallActionCopy(label = "End", icon = CallNotificationIcon.HANGUP)
 
-    /** Ordered buttons shown on the ongoing-call notification: Mute · Speaker · End call. */
+    /** Ordered buttons shown on the ongoing-call notification: Mute · Speaker · End. */
     fun ongoingActions(isMuted: Boolean, isSpeakerOn: Boolean): List<CallActionCopy> = listOf(
         muteAction(isMuted),
         speakerAction(isSpeakerOn),
@@ -48,9 +50,9 @@ internal object CallNotificationCopy {
      * IllegalArgumentException straight out of notify(). OpenDial posts its call
      * notifications from the bound InCallService, so only the ringing notification (which
      * sets a full-screen intent) may use CallStyle. The ongoing-call notification must
-     * always use the plain notification with explicit End call / Mute / Speaker actions —
-     * using CallStyle there crashed the dialer process mid-call and let Telecom hand the
-     * live call to the preloaded dialer.
+     * always use a plain (custom RemoteViews) notification with its own Mute / Speaker /
+     * End buttons — using CallStyle there crashed the dialer process mid-call and let
+     * Telecom hand the live call to the preloaded dialer.
      */
     fun usesCallStyle(isRinging: Boolean, sdkInt: Int): Boolean =
         isRinging && sdkInt >= ANDROID_12_API
