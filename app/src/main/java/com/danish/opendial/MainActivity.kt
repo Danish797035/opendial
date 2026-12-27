@@ -373,7 +373,6 @@ private fun DialerRoot(
                                 vm = vm,
                                 filter = currentFilter,
                                 onOpenDialpad = { push("keypad") },
-                                onOpenHistory = { number -> push("history:" + Uri.encode(number)) },
                                 onOpenContact = { number -> push("contact:" + Uri.encode(number)) },
                                 onRequestPermissions = requestPermissions,
                                 onRequestDefaultDialer = requestDefaultDialer

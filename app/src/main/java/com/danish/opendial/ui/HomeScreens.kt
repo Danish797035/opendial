@@ -121,6 +121,8 @@ import com.danish.opendial.ui.theme.InterFamily
 import com.danish.opendial.ui.theme.MissedRed
 import com.danish.opendial.ui.theme.OutgoingGreen
 import com.danish.opendial.util.PhoneUtils
+import com.danish.opendial.util.RecentsSwipe
+import com.danish.opendial.util.RecentsSwipeAction
 import java.util.Calendar
 
 enum class BottomTab(
@@ -332,7 +334,6 @@ fun RecentsTab(
     vm: DialerViewModel,
     filter: RecentFilter,
     onOpenDialpad: () -> Unit,
-    onOpenHistory: (String) -> Unit,
     onOpenContact: (String) -> Unit,
     onRequestPermissions: () -> Unit,
     onRequestDefaultDialer: () -> Unit
@@ -469,10 +470,10 @@ fun RecentsTab(
                                             onDragCancel = { dragged = 0f },
                                             onDragEnd = {
                                                 val threshold = 105.dp.toPx()
-                                                if (dragged > threshold) {
-                                                    PhoneUtils.call(context, item.number)
-                                                } else if (dragged < -threshold) {
-                                                    PhoneUtils.sendSms(context, item.number)
+                                                when (RecentsSwipe.resolve(dragged, threshold)) {
+                                                    RecentsSwipeAction.CALL -> PhoneUtils.call(context, item.number)
+                                                    RecentsSwipeAction.DELETE -> vm.deleteCallLogEntries(listOf(item))
+                                                    RecentsSwipeAction.NONE -> Unit
                                                 }
                                                 dragged = 0f
                                             },
@@ -515,7 +516,16 @@ fun RecentsTab(
                                     name = contact?.name ?: item.cachedName,
                                     number = item.number,
                                     contactId = contact?.contactId ?: -1L,
-                                    size = 30.dp
+                                    size = 30.dp,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            if (selecting) {
+                                                selection = if (checked) selection - item.id else selection + item.id
+                                            } else {
+                                                onOpenContact(item.number)
+                                            }
+                                        }
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
@@ -559,14 +569,14 @@ fun RecentsTab(
                                         RecentAction(R.drawable.ic_call, "Call now") { PhoneUtils.call(context, item.number) }
                                         Spacer(Modifier.width(30.dp))
                                         if (contact != null) {
-                                            RecentAction(R.drawable.ic_view_contact, "View contact") { onOpenContact(item.number) }
+                                            RecentAction(R.drawable.ic_view_contact, "Profile") { onOpenContact(item.number) }
                                         } else {
-                                            RecentAction(R.drawable.ic_person_add, "Add contact") { PhoneUtils.addToContacts(context, item.number) }
+                                            RecentAction(R.drawable.ic_person_add, "Profile") { onOpenContact(item.number) }
                                         }
                                         Spacer(Modifier.width(30.dp))
                                         RecentAction(R.drawable.ic_chat, "Message") { PhoneUtils.sendSms(context, item.number) }
                                         Spacer(Modifier.width(30.dp))
-                                        RecentAction(R.drawable.ic_history, "History") { onOpenHistory(item.number) }
+                                        RecentAction(R.drawable.ic_history, "Call") { PhoneUtils.call(context, item.number) }
                                     }
                                 }
                             }

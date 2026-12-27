@@ -732,14 +732,14 @@ fun SettingsScreen(
         }
     ))
     entries.add(SettingsEntry(
-        title = "Swipe to call or text",
-        subtitle = "Swipe right to call and left to text in call history",
+        title = "Swipe to call or delete",
+        subtitle = "Swipe right to call and left to delete in call history",
         section = "OpenDial Configuration",
-        keywords = "swipe call text recents call history gesture switch",
+        keywords = "swipe call delete remove recents call history gesture switch",
         content = {
             SwitchRow(
-                title = "Swipe to call or text",
-                subtitle = "Swipe right to call and left to text in call history",
+                title = "Swipe to call or delete",
+                subtitle = "Swipe right to call and left to delete in call history",
                 iconRes = R.drawable.swipe_fill,
                 checked = vm.uiPrefs.swipeToCall,
                 onCheckedChange = { value -> vm.updateUiPrefs { it.copy(swipeToCall = value) } }
