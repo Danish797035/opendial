@@ -59,7 +59,7 @@ class CallNotifications(private val context: Context) {
             .setImportant(true)
             .build()
 
-        val useCallStyle = CallNotificationCopy.usesCallStyle(state.isRinging, Build.VERSION.SDK_INT)
+        val useCallStyle = CallNotificationCopy.usesCallStyle(Build.VERSION.SDK_INT)
         try {
             manager.notify(
                 NOTIFICATION_ID,
@@ -126,13 +126,36 @@ class CallNotifications(private val context: Context) {
             )
             builder.setContentTitle(caller)
             builder.setContentText(status)
-            // Deliberately NOT CallStyle: Android 12+ rejects a CallStyle notification that
-            // is not tied to a foreground service or a full-screen intent by throwing
-            // IllegalArgumentException from notify(). Custom RemoteViews give the ongoing
-            // notification its own compact Mute / Speaker / End buttons (icon above label,
-            // red End pill) on every Android version.
-            builder.setCustomContentView(ongoingRemoteViews(state, caller, status, expanded = false))
-            builder.setCustomBigContentView(ongoingRemoteViews(state, caller, status, expanded = true))
+            val speaker = CallNotificationCopy.speakerAction(state.isSpeaker)
+            val mute = CallNotificationCopy.muteAction(state.isMuted)
+            val hangup = CallNotificationCopy.hangupAction()
+            val speakerIntent = broadcastAction(CallActionReceiver.ACTION_TOGGLE_SPEAKER, 5)
+            val muteIntent = broadcastAction(CallActionReceiver.ACTION_TOGGLE_MUTE, 4)
+            val hangUpIntent = broadcastAction(CallActionReceiver.ACTION_HANGUP, 3)
+            if (useCallStyle) {
+                // Native Android 12+ CallStyle ongoing-call card: caller header with avatar
+                // and Speaker / Mute / Hang up pill buttons (the hang-up action is appended
+                // by CallStyle itself). CallStyle requires a foreground service or a
+                // full-screen intent; attach the call-screen intent to satisfy the platform
+                // check (same pattern as the ringing notification).
+                builder.setFullScreenIntent(contentIntent, true)
+                builder.addAction(iconRes(speaker.icon), speaker.label, speakerIntent)
+                builder.addAction(iconRes(mute.icon), mute.label, muteIntent)
+                builder.setStyle(
+                    NotificationCompat.CallStyle.forOngoingCall(person, hangUpIntent)
+                        .setDeclineButtonColorHint(ContextCompat.getColor(context, R.color.call_red))
+                )
+                state.activeSinceMillis?.let { startedAt ->
+                    builder.setWhen(startedAt)
+                    builder.setShowWhen(true)
+                    builder.setUsesChronometer(true)
+                }
+            } else {
+                // Pre-Android 12 fallback (and retry if the platform rejects CallStyle):
+                // custom RemoteViews card with compact Speaker / Mute / red Hang up pills.
+                builder.setCustomContentView(ongoingRemoteViews(state, caller, status, expanded = false))
+                builder.setCustomBigContentView(ongoingRemoteViews(state, caller, status, expanded = true))
+            }
         }
         return builder.build()
     }
@@ -151,16 +174,9 @@ class CallNotifications(private val context: Context) {
         val views = RemoteViews(context.packageName, layout)
         views.setTextViewText(R.id.notif_call_title, caller)
         views.setTextViewText(R.id.notif_call_status, status)
-        val (mute, speaker, hangup) = CallNotificationCopy.ongoingActions(state.isMuted, state.isSpeaker)
-        bindOngoingButton(
-            views,
-            R.id.notif_mute_button,
-            R.id.notif_mute_icon,
-            R.id.notif_mute_label,
-            mute,
-            broadcastAction(CallActionReceiver.ACTION_TOGGLE_MUTE, 4),
-            mute.label
-        )
+        val speaker = CallNotificationCopy.speakerAction(state.isSpeaker)
+        val mute = CallNotificationCopy.muteAction(state.isMuted)
+        val hangup = CallNotificationCopy.hangupAction()
         bindOngoingButton(
             views,
             R.id.notif_speaker_button,
@@ -169,6 +185,15 @@ class CallNotifications(private val context: Context) {
             speaker,
             broadcastAction(CallActionReceiver.ACTION_TOGGLE_SPEAKER, 5),
             if (state.isSpeaker) "Turn speaker off" else "Turn speaker on"
+        )
+        bindOngoingButton(
+            views,
+            R.id.notif_mute_button,
+            R.id.notif_mute_icon,
+            R.id.notif_mute_label,
+            mute,
+            broadcastAction(CallActionReceiver.ACTION_TOGGLE_MUTE, 4),
+            mute.label
         )
         bindOngoingButton(
             views,

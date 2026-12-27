@@ -33,29 +33,29 @@ internal object CallNotificationCopy {
             icon = if (isSpeakerOn) CallNotificationIcon.VOLUME_OFF else CallNotificationIcon.VOLUME_UP
         )
 
-    fun hangupAction(): CallActionCopy = CallActionCopy(label = "End", icon = CallNotificationIcon.HANGUP)
+    fun hangupAction(): CallActionCopy = CallActionCopy(label = "Hang up", icon = CallNotificationIcon.HANGUP)
 
-    /** Ordered buttons shown on the ongoing-call notification: Mute · Speaker · End. */
+    /** Ordered buttons shown on the ongoing-call notification: Speaker · Mute · Hang up. */
     fun ongoingActions(isMuted: Boolean, isSpeakerOn: Boolean): List<CallActionCopy> = listOf(
-        muteAction(isMuted),
         speakerAction(isSpeakerOn),
+        muteAction(isMuted),
         hangupAction()
     )
 
     /**
      * Whether the call notification should use NotificationCompat.CallStyle.
      *
-     * Android 12+ rejects a CallStyle notification that is neither tied to a foreground
-     * service nor carries a full-screen intent; NotificationManagerService throws
-     * IllegalArgumentException straight out of notify(). OpenDial posts its call
-     * notifications from the bound InCallService, so only the ringing notification (which
-     * sets a full-screen intent) may use CallStyle. The ongoing-call notification must
-     * always use a plain (custom RemoteViews) notification with its own Mute / Speaker /
-     * End buttons — using CallStyle there crashed the dialer process mid-call and let
-     * Telecom hand the live call to the preloaded dialer.
+     * CallStyle gives the native Android 12+ call card (caller header, Speaker / Mute /
+     * Hang up pill buttons). Android 12+ rejects a CallStyle notification that is neither
+     * tied to a foreground service nor carries a full-screen intent
+     * (NotificationManagerService throws IllegalArgumentException straight out of notify()),
+     * so CallNotifications attaches a full-screen intent to both ringing and ongoing
+     * CallStyle notifications. If the platform still rejects the CallStyle notification,
+     * show() retries once with a plain fallback (custom RemoteViews pills for ongoing
+     * calls, plain Decline / Answer actions for ringing calls) so a live call never
+     * crashes the dialer.
      */
-    fun usesCallStyle(isRinging: Boolean, sdkInt: Int): Boolean =
-        isRinging && sdkInt >= ANDROID_12_API
+    fun usesCallStyle(sdkInt: Int): Boolean = sdkInt >= ANDROID_12_API
 
     private const val ANDROID_12_API = 31
 }

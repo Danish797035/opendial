@@ -31,12 +31,12 @@ class CallNotificationCopyTest {
     }
 
     @Test
-    fun ongoingNotificationOffersMuteSpeakerAndEndCall() {
+    fun ongoingNotificationOffersSpeakerMuteAndHangUp() {
         assertEquals(
             listOf(
-                CallActionCopy("Mute", CallNotificationIcon.MIC),
                 CallActionCopy("Speaker", CallNotificationIcon.VOLUME_UP),
-                CallActionCopy("End", CallNotificationIcon.HANGUP)
+                CallActionCopy("Mute", CallNotificationIcon.MIC),
+                CallActionCopy("Hang up", CallNotificationIcon.HANGUP)
             ),
             CallNotificationCopy.ongoingActions(isMuted = false, isSpeakerOn = false)
         )
@@ -45,27 +45,30 @@ class CallNotificationCopyTest {
     @Test
     fun ongoingNotificationShortcutsReflectMuteAndSpeakerState() {
         val actions = CallNotificationCopy.ongoingActions(isMuted = true, isSpeakerOn = true)
-        assertEquals(CallActionCopy("Unmute", CallNotificationIcon.MIC_OFF), actions[0])
-        assertEquals(CallActionCopy("Speaker", CallNotificationIcon.VOLUME_OFF), actions[1])
-        assertEquals(CallActionCopy("End", CallNotificationIcon.HANGUP), actions[2])
+        assertEquals(CallActionCopy("Speaker", CallNotificationIcon.VOLUME_OFF), actions[0])
+        assertEquals(CallActionCopy("Unmute", CallNotificationIcon.MIC_OFF), actions[1])
+        assertEquals(CallActionCopy("Hang up", CallNotificationIcon.HANGUP), actions[2])
     }
 
     @Test
-    fun ongoingCallNotificationNeverUsesCallStyle() {
-        // Android 12+ rejects CallStyle notifications that are not backed by a foreground
-        // service or a full-screen intent, so ongoing calls use plain action buttons everywhere.
-        for (sdk in 24..36) {
-            assertFalse(CallNotificationCopy.usesCallStyle(isRinging = false, sdkInt = sdk))
+    fun callNotificationsUseCallStyleOnAndroid12AndNewer() {
+        // Android 12+ renders the native CallStyle call card; older versions use the plain
+        // notification fallback (custom RemoteViews pills for ongoing calls).
+        for (sdk in 24..30) {
+            assertFalse(CallNotificationCopy.usesCallStyle(sdk))
+        }
+        for (sdk in 31..36) {
+            assertTrue(CallNotificationCopy.usesCallStyle(sdk))
         }
     }
 
     @Test
-    fun ringingNotificationUsesCallStyleOnAndroid12AndNewer() {
-        assertFalse(CallNotificationCopy.usesCallStyle(isRinging = true, sdkInt = 24))
-        assertFalse(CallNotificationCopy.usesCallStyle(isRinging = true, sdkInt = 30))
-        assertTrue(CallNotificationCopy.usesCallStyle(isRinging = true, sdkInt = 31))
-        assertTrue(CallNotificationCopy.usesCallStyle(isRinging = true, sdkInt = 33))
-        assertTrue(CallNotificationCopy.usesCallStyle(isRinging = true, sdkInt = 36))
+    fun callStyleAppliesToBothRingingAndOngoingOnAndroid12Plus() {
+        assertFalse(CallNotificationCopy.usesCallStyle(24))
+        assertFalse(CallNotificationCopy.usesCallStyle(30))
+        assertTrue(CallNotificationCopy.usesCallStyle(31))
+        assertTrue(CallNotificationCopy.usesCallStyle(33))
+        assertTrue(CallNotificationCopy.usesCallStyle(36))
     }
 
     @Test
