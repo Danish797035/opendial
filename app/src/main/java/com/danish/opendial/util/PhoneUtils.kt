@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Bundle
 import android.provider.ContactsContract
+import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
 import com.danish.opendial.InCallActivity
 import com.danish.opendial.call.InCallManager
@@ -13,6 +15,19 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+/** How an outgoing call should be started. */
+internal enum class OutgoingCallRoute { TELECOM, CALL, DIAL }
+
+/**
+ * Default dialer + CALL_PHONE places the call directly through Telecom (documented API for
+ * the ROLE_DIALER holder); other apps use ACTION_CALL with the permission, otherwise ACTION_DIAL.
+ */
+internal fun outgoingCallRoute(canCall: Boolean, isDefaultDialer: Boolean): OutgoingCallRoute = when {
+    canCall && isDefaultDialer -> OutgoingCallRoute.TELECOM
+    canCall -> OutgoingCallRoute.CALL
+    else -> OutgoingCallRoute.DIAL
+}
 
 object PhoneUtils {
 
@@ -30,12 +45,15 @@ object PhoneUtils {
 
     /**
      * Places a call when CALL_PHONE is granted, otherwise opens the system dialer
-     * with the number prefilled. When OpenDial is the default dialer, the call page is
-     * opened right here from the foreground UI while the Telecom call is being set up
-     * (Android blocks background activities launched from InCallService, which used to
-     * leave outgoing calls on the notification only). Calls dialled from OpenDial always
-     * open the call page; the "Show full-screen call screen" switch still controls
-     * automatic full-screen opening for incoming calls. Never throws to the UI.
+     * with the number prefilled. When OpenDial holds the default dialer role, the call
+     * is placed directly through Telecom (`TelecomManager.placeCall`, the API Android
+     * documents for the default phone app) and our full-screen call page is opened from
+     * the foreground UI right away. Using ACTION_CALL from the default dialer launched
+     * another dialer activity and left outgoing calls unplaced on some OEM ROMs; and
+     * starting the call page from InCallService is blocked by background-activity limits.
+     * Calls dialled from OpenDial always open the call page; the "Show full-screen call
+     * screen" switch still controls automatic full-screen opening for incoming calls.
+     * Never throws to the UI.
      */
     fun call(context: Context, rawNumber: String) {
         val number = rawNumber.trim()
@@ -44,13 +62,18 @@ object PhoneUtils {
         val canCall = ContextCompat.checkSelfPermission(
             context, Manifest.permission.CALL_PHONE
         ) == PackageManager.PERMISSION_GRANTED
-        val primary = if (canCall) Intent(Intent.ACTION_CALL, uri) else Intent(Intent.ACTION_DIAL, uri)
+        val route = outgoingCallRoute(canCall, SystemState.isDefaultDialer(context))
+        if (route == OutgoingCallRoute.TELECOM && placeCallViaTelecom(context, uri)) {
+            preOpenCallScreen(context, number)
+            return
+        }
+        val primary = when (route) {
+            OutgoingCallRoute.DIAL -> Intent(Intent.ACTION_DIAL, uri)
+            else -> Intent(Intent.ACTION_CALL, uri)
+        }
         primary.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             context.startActivity(primary)
-            if (canCall && shouldPreOpenCallScreen(context)) {
-                preOpenCallScreen(context, number)
-            }
         } catch (_: Exception) {
             try {
                 val fallback = Intent(Intent.ACTION_DIAL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -61,8 +84,17 @@ object PhoneUtils {
         }
     }
 
-    private fun shouldPreOpenCallScreen(context: Context): Boolean =
-        SystemState.isDefaultDialer(context)
+    private fun placeCallViaTelecom(context: Context, uri: Uri): Boolean = try {
+        val telecom = context.applicationContext.getSystemService(TelecomManager::class.java)
+        if (telecom == null) {
+            false
+        } else {
+            telecom.placeCall(uri, Bundle())
+            true
+        }
+    } catch (_: Exception) {
+        false
+    }
 
     private fun preOpenCallScreen(context: Context, number: String) {
         InCallManager.setPendingOutgoing(number)

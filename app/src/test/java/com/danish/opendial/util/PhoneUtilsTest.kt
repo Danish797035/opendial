@@ -69,6 +69,22 @@ class PhoneUtilsTest {
     }
 
     @Test
+    fun defaultDialerWithCallPermissionUsesTelecomPlaceCall() {
+        assertEquals(OutgoingCallRoute.TELECOM, outgoingCallRoute(canCall = true, isDefaultDialer = true))
+    }
+
+    @Test
+    fun nonDefaultDialerWithCallPermissionUsesActionCall() {
+        assertEquals(OutgoingCallRoute.CALL, outgoingCallRoute(canCall = true, isDefaultDialer = false))
+    }
+
+    @Test
+    fun missingCallPermissionFallsBackToDial() {
+        assertEquals(OutgoingCallRoute.DIAL, outgoingCallRoute(canCall = false, isDefaultDialer = true))
+        assertEquals(OutgoingCallRoute.DIAL, outgoingCallRoute(canCall = false, isDefaultDialer = false))
+    }
+
+    @Test
     fun daysSummaryDescribesCommonMasks() {
         assertEquals("Every day", PhoneUtils.daysSummary(0x7F))
         assertEquals("No day", PhoneUtils.daysSummary(0))

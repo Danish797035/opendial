@@ -191,6 +191,7 @@ fun InCallScreen() {
             InCallManager.pending.value?.startedAt == pendingStartedAt
         ) {
             InCallManager.clearPending()
+            Toast.makeText(context, "Could not place call. Check SIM or network.", Toast.LENGTH_LONG).show()
             activity?.finish()
         }
     }
