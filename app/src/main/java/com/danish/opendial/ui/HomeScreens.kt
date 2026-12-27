@@ -366,14 +366,7 @@ fun RecentsTab(
         filtered.groupBy { PhoneUtils.formatDay(it.date) }
     }
 
-    val darkCards = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val cardColor = if (darkCards) Color(0xFF0A0D16) else MaterialTheme.colorScheme.surface
-    val cardBorder = if (darkCards) Color(0xFF232838) else MaterialTheme.colorScheme.outlineVariant
-    val titleColor = if (darkCards) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.onSurface
-    val subtitleColor = if (darkCards) Color(0xFFC8CAD9) else MaterialTheme.colorScheme.onSurfaceVariant
-    val timeColor = if (darkCards) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.onSurface
-    val callCircleColor = Color(0xFF151A24)
-    val callCircleBorder = if (darkCards) Color(0xFF3E4457) else Color(0xFF2A3447)
+    val cards = listCardPalette()
 
     var selection by remember { mutableStateOf(setOf<Long>()) }
     var expanded by remember { mutableStateOf<Long?>(null) }
@@ -450,31 +443,7 @@ fun RecentsTab(
                 }
                 grouped.forEach { (day, calls) ->
                     item(key = "day_$day") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp)
-                                .padding(top = 6.dp, bottom = 4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(Color(0xFF0B2F66), Color(0xFF031D45))
-                                        )
-                                    )
-                                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = day,
-                                    fontSize = 18.sp,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.01.sp
-                                )
-                            }
-                        }
+                        ListPill(day)
                     }
                     items(calls, key = { it.id }) { item ->
                         val contact = vm.findContact(item.number)
@@ -489,8 +458,8 @@ fun RecentsTab(
                                 .fillMaxWidth()
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                                 .clip(cardShape)
-                                .background(cardColor)
-                                .border(1.dp, cardBorder, cardShape)
+                                .background(cards.card)
+                                .border(1.dp, cards.border, cardShape)
                                 .then(
                                     if (swipeEnabled) Modifier.pointerInput(item.id, selecting) {
                                         if (selecting) return@pointerInput
@@ -564,7 +533,7 @@ fun RecentsTab(
                                         text = displayName,
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = titleColor,
+                                        color = cards.title,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -580,7 +549,7 @@ fun RecentsTab(
                                         Text(
                                             text = RecentsStyle.callTypeLabel(item.type),
                                             fontSize = 13.sp,
-                                            color = subtitleColor,
+                                            color = cards.subtitle,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -591,7 +560,7 @@ fun RecentsTab(
                                     Text(
                                         text = PhoneUtils.formatTime(item.date),
                                         fontSize = 14.sp,
-                                        color = timeColor,
+                                        color = cards.time,
                                         maxLines = 1
                                     )
                                     Spacer(Modifier.width(5.dp))
@@ -603,28 +572,16 @@ fun RecentsTab(
                                     )
                                 }
                                 Spacer(Modifier.width(9.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
-                                        .background(callCircleColor)
-                                        .border(1.dp, callCircleBorder, CircleShape)
-                                        .clickable {
-                                            if (selecting) {
-                                                selection = if (checked) selection - item.id else selection + item.id
-                                            } else {
-                                                PhoneUtils.call(context, item.number)
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        painterResource(R.drawable.ic_call),
-                                        contentDescription = "Call $displayName",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
+                                ListCallButton(
+                                    contentDescription = "Call $displayName",
+                                    onClick = {
+                                        if (selecting) {
+                                            selection = if (checked) selection - item.id else selection + item.id
+                                        } else {
+                                            PhoneUtils.call(context, item.number)
+                                        }
+                                    }
+                                )
                             }
                             if (isExpanded && !selecting) {
                                 Surface(
@@ -706,6 +663,78 @@ fun RecentsTab(
     }
 }
 
+private data class ListCardPalette(
+    val card: Color,
+    val border: Color,
+    val title: Color,
+    val subtitle: Color,
+    val time: Color
+)
+
+@Composable
+private fun listCardPalette(): ListCardPalette {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    return ListCardPalette(
+        card = if (dark) Color(0xFF0A0D16) else MaterialTheme.colorScheme.surface,
+        border = if (dark) Color(0xFF232838) else MaterialTheme.colorScheme.outlineVariant,
+        title = if (dark) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.onSurface,
+        subtitle = if (dark) Color(0xFFC8CAD9) else MaterialTheme.colorScheme.onSurfaceVariant,
+        time = if (dark) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.onSurface
+    )
+}
+
+@Composable
+private fun ListPill(text: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp)
+            .padding(top = 6.dp, bottom = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFF0B2F66), Color(0xFF031D45))
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = text,
+                fontSize = 18.sp,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.01.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun ListCallButton(
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF151A24))
+            .border(1.dp, Color(0xFF3E4457), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_call),
+            contentDescription = contentDescription,
+            tint = Color.White,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
 @Composable
 private fun RecentAction(
     @DrawableRes icon: Int,
@@ -767,6 +796,7 @@ fun ContactsTab(
         return
     }
     val context = LocalContext.current
+    val cards = listCardPalette()
     val grouped = remember(vm.contacts) {
         vm.contacts
             .sortedBy { (it.name.ifBlank { it.number }).lowercase() }
@@ -791,51 +821,55 @@ fun ContactsTab(
             ) {
                 grouped.forEach { (letter, contacts) ->
                     item(key = "letter_$letter") {
-                        Text(
-                            text = letter,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp)
-                        )
+                        ListPill(letter)
                     }
                     items(contacts, key = { "${it.contactId}:${it.normalized}" }) { contact ->
+                        val displayName = contact.name.ifBlank { contact.number }
+                        val cardShape = RoundedCornerShape(18.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 3.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .clip(cardShape)
+                                .background(cards.card)
+                                .border(1.dp, cards.border, cardShape)
                                 .clickable { onOpenContact(contact.number) }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ContactAvatar(contact.name, contact.number, contact.contactId, 44.dp)
+                            ContactAvatar(
+                                name = contact.name,
+                                number = contact.number,
+                                contactId = contact.contactId,
+                                size = 44.dp,
+                                gradient = true
+                            )
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    contact.name.ifBlank { contact.number },
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium,
+                                    text = displayName,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = cards.title,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 if (contact.name.isNotBlank()) {
+                                    Spacer(Modifier.height(3.dp))
                                     Text(
-                                        contact.number,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
+                                        text = contact.number,
+                                        fontSize = 13.sp,
+                                        color = cards.subtitle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                            IconButton(onClick = { PhoneUtils.call(context, contact.number) }) {
-                                Icon(
-                                    painterResource(R.drawable.ic_call),
-                                    contentDescription = "Call",
-                                    tint = CallGreen
-                                )
-                            }
+                            Spacer(Modifier.width(8.dp))
+                            ListCallButton(
+                                contentDescription = "Call $displayName",
+                                onClick = { PhoneUtils.call(context, contact.number) }
+                            )
                         }
                     }
                 }
