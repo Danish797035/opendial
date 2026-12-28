@@ -35,6 +35,16 @@ internal object CallNotificationCopy {
 
     fun hangupAction(): CallActionCopy = CallActionCopy(label = "Hang up", icon = CallNotificationIcon.HANGUP)
 
+    /**
+     * Avatar initial shown in the ringing notification card: first letter of a saved
+     * contact name (upper-cased), "#" for a phone number, "?" for an unknown caller.
+     */
+    fun callerInitial(caller: String): String {
+        val first = caller.trim().firstOrNull() ?: return "?"
+        if (first.isLetter()) return first.uppercaseChar().toString()
+        return if (caller.any { it.isDigit() }) "#" else "?"
+    }
+
     /** Ordered buttons shown on the ongoing-call notification: Speaker · Mute · Hang up. */
     fun ongoingActions(isMuted: Boolean, isSpeakerOn: Boolean): List<CallActionCopy> = listOf(
         speakerAction(isSpeakerOn),
@@ -43,19 +53,20 @@ internal object CallNotificationCopy {
     )
 
     /**
-     * Whether the call notification should use NotificationCompat.CallStyle.
+     * Whether the ongoing-call notification should use NotificationCompat.CallStyle.
      *
-     * CallStyle gives the native Android 12+ call card (caller header, Speaker / Mute /
-     * Hang up pill buttons). Android 12+ rejects a CallStyle notification that is neither
-     * tied to a foreground service nor carries a full-screen intent
+     * CallStyle gives the native Android 12+ ongoing call card (caller header, Speaker /
+     * Mute / Hang up pill buttons). Android 12+ rejects a CallStyle notification that is
+     * neither tied to a foreground service nor carries a full-screen intent
      * (NotificationManagerService throws IllegalArgumentException straight out of notify()).
-     * Ringing notifications keep their call-screen full-screen intent, while ongoing
-     * notifications are posted through OpenDialInCallService.startForeground() with the
-     * phoneCall type and intentionally carry NO full-screen intent, so the call card stays
-     * quietly in the notification panel instead of popping up as a heads-up overlay. If
-     * the platform rejects CallStyle or blocks the foreground start, a plain fallback is
-     * used (custom RemoteViews pills for ongoing calls, plain Decline / Answer actions for
-     * ringing calls) so a live call never crashes the dialer.
+     * Ongoing notifications are posted through OpenDialInCallService.startForeground()
+     * with the phoneCall type and intentionally carry NO full-screen intent, so the call
+     * card stays quietly in the notification panel instead of popping up as a heads-up
+     * overlay. If the platform rejects CallStyle or blocks the foreground start, a plain
+     * fallback is used (custom RemoteViews pills). Ringing calls no longer use CallStyle:
+     * they always show OpenDial's own liquid-glass RemoteViews card (with the call-screen
+     * full-screen intent), which avoids the stock card repeating the caller name and
+     * matches the app's design.
      */
     fun usesCallStyle(sdkInt: Int): Boolean = sdkInt >= ANDROID_12_API
 

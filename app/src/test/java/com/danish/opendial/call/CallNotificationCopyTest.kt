@@ -63,7 +63,9 @@ class CallNotificationCopyTest {
     }
 
     @Test
-    fun callStyleAppliesToBothRingingAndOngoingOnAndroid12Plus() {
+    fun callStyleAppliesToOngoingOnAndroid12Plus() {
+        // Ringing calls use OpenDial's own liquid-glass RemoteViews card; CallStyle is
+        // kept for the ongoing-call panel card on Android 12+.
         assertFalse(CallNotificationCopy.usesCallStyle(24))
         assertFalse(CallNotificationCopy.usesCallStyle(30))
         assertTrue(CallNotificationCopy.usesCallStyle(31))
@@ -72,7 +74,18 @@ class CallNotificationCopyTest {
     }
 
     @Test
-    fun ongoingNotificationLayoutsOnlyUseRemoteViewsAllowedViews() {
+    fun callerInitialUsesLetterOrNumberMarker() {
+        assertEquals("R", CallNotificationCopy.callerInitial("Rahil Khatun"))
+        assertEquals("A", CallNotificationCopy.callerInitial("  aman"))
+        assertEquals("#", CallNotificationCopy.callerInitial("+91 98765 43210"))
+        assertEquals("#", CallNotificationCopy.callerInitial("98765"))
+        assertEquals("?", CallNotificationCopy.callerInitial(""))
+        assertEquals("?", CallNotificationCopy.callerInitial("   "))
+        assertEquals("U", CallNotificationCopy.callerInitial("Unknown number"))
+    }
+
+    @Test
+    fun notificationLayoutsOnlyUseRemoteViewsAllowedViews() {
         // SystemUI inflates custom notification layouts with a filter that only allows
         // @RemoteView widgets. A <Space> spacer (used in v2.1.19) is not allowed, so the
         // ongoing-call notification failed to inflate and disappeared from the panel.
@@ -84,8 +97,14 @@ class CallNotificationCopyTest {
             "Chronometer", "CheckBox", "RadioButton", "Switch", "ToggleButton"
         )
         val tagPattern = Regex("<([A-Za-z][A-Za-z0-9_.]*)")
-        for (name in listOf("notification_call_ongoing_small.xml", "notification_call_ongoing_big.xml")) {
-            val xml = readOngoingLayout(name)
+        val layouts = listOf(
+            "notification_call_ongoing_small.xml",
+            "notification_call_ongoing_big.xml",
+            "notification_call_ringing_small.xml",
+            "notification_call_ringing_big.xml"
+        )
+        for (name in layouts) {
+            val xml = readLayout(name)
             val tags = tagPattern.findAll(xml).map { it.groupValues[1] }.toSet()
             assertFalse("$name must contain widgets", tags.isEmpty())
             val unsupported = tags - allowed
@@ -93,7 +112,7 @@ class CallNotificationCopyTest {
         }
     }
 
-    private fun readOngoingLayout(name: String): String {
+    private fun readLayout(name: String): String {
         val candidates = listOf(
             File("src/main/res/layout", name),
             File("app/src/main/res/layout", name)

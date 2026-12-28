@@ -54,28 +54,51 @@ class CallNotifications(private val context: Context) {
         }
     }
 
-    /** Ringing notification (CallStyle + full-screen intent on Android 12+, plain actions below). */
+    /**
+     * Ringing notification: OpenDial's own liquid-glass RemoteViews card (avatar initial,
+     * caller name, "Incoming call" subtitle and red Decline / green Answer pills) with the
+     * full-screen call intent on all Android versions. This replaces the stock system
+     * CallStyle ringing card, which repeated the caller name as its subtext and did not
+     * match OpenDial's design; ongoing calls still keep the native CallStyle panel card.
+     */
     fun buildRinging(state: InCallManager.CallUiState): Notification {
         val caller = callerOf(state)
-        val person = personOf(caller)
         val contentIntent = callScreenIntent()
-        val useCallStyle = CallNotificationCopy.usesCallStyle(Build.VERSION.SDK_INT)
-        val builder = baseBuilder(CHANNEL_ID)
-            .setContentTitle("Incoming call")
-            .setContentText(caller)
-            .setFullScreenIntent(contentIntent, true)
-            .setContentIntent(contentIntent)
         val declineIntent = broadcastAction(CallActionReceiver.ACTION_DECLINE, 2)
         val answerIntent = broadcastAction(CallActionReceiver.ACTION_ANSWER, 1)
-        if (useCallStyle) {
-            builder.setStyle(
-                NotificationCompat.CallStyle.forIncomingCall(person, declineIntent, answerIntent)
-            )
+        return baseBuilder(CHANNEL_ID)
+            .setContentTitle(caller)
+            .setContentText("Incoming call")
+            .setShowWhen(true)
+            .setFullScreenIntent(contentIntent, true)
+            .setContentIntent(contentIntent)
+            .setCustomContentView(ringingRemoteViews(true, caller, declineIntent, answerIntent))
+            .setCustomBigContentView(ringingRemoteViews(false, caller, declineIntent, answerIntent))
+            .build()
+    }
+
+    private fun ringingRemoteViews(
+        small: Boolean,
+        caller: String,
+        declineIntent: PendingIntent,
+        answerIntent: PendingIntent
+    ): RemoteViews {
+        val layout = if (small) {
+            R.layout.notification_call_ringing_small
         } else {
-            builder.addAction(R.drawable.ic_call_end, "Decline", declineIntent)
-            builder.addAction(R.drawable.ic_call, "Answer", answerIntent)
+            R.layout.notification_call_ringing_big
         }
-        return builder.build()
+        val views = RemoteViews(context.packageName, layout)
+        views.setTextViewText(R.id.notif_ring_avatar, CallNotificationCopy.callerInitial(caller))
+        views.setTextViewText(R.id.notif_ring_title, caller)
+        views.setTextViewText(R.id.notif_ring_subtitle, "Incoming call")
+        val declineId = if (small) R.id.notif_ring_decline_small else R.id.notif_ring_decline
+        val answerId = if (small) R.id.notif_ring_answer_small else R.id.notif_ring_answer
+        views.setOnClickPendingIntent(declineId, declineIntent)
+        views.setOnClickPendingIntent(answerId, answerIntent)
+        views.setContentDescription(declineId, "Decline call")
+        views.setContentDescription(answerId, "Answer call")
+        return views
     }
 
     /** Posts the ringing notification through NotificationManagerCompat with safe fallback. */
