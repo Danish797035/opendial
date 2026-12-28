@@ -36,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -107,8 +109,24 @@ private fun PreviewCircle(
         Box(
             modifier = Modifier
                 .size(size)
+                .shadow(
+                    elevation = 6.dp,
+                    shape = CircleShape,
+                    ambientColor = bg.copy(alpha = 0.50f),
+                    spotColor = bg.copy(alpha = 0.65f)
+                )
                 .clip(CircleShape)
-                .background(bg),
+                .liquidColorFill(bg, CircleShape, borderWidth = 1.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.22f),
+                            Color.Transparent,
+                            Color.Transparent
+                        )
+                    ),
+                    CircleShape
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -132,15 +150,19 @@ private fun PreviewCircle(
 
 @Composable
 private fun GestureHintLine(text: String, color: Color, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(50)
+    val baseAlpha = color.alpha
     Text(
-        text,
+        text = text,
         color = color,
         fontSize = 8.sp,
         fontWeight = FontWeight.SemiBold,
         maxLines = 1,
         modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(Color.Black.copy(alpha = 0.35f))
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.08f), shape)
+            .background(color.copy(alpha = baseAlpha * 0.12f), shape)
+            .border(0.8.dp, color.copy(alpha = baseAlpha * 0.55f), shape)
             .padding(horizontal = 5.dp, vertical = 1.dp)
     )
 }
@@ -170,24 +192,61 @@ private fun PreviewGestureHandle(gesture: String) {
             }
         }
     }
+    val pulseTransition = rememberInfiniteTransition(label = "previewGesturePulse")
+    val pulseScale by pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.38f,
+        animationSpec = infiniteRepeatable(animation = tween(1600), repeatMode = RepeatMode.Restart),
+        label = "previewGesturePulseScale"
+    )
+    val pulseAlpha by pulseTransition.animateFloat(
+        initialValue = 0.38f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(animation = tween(1600), repeatMode = RepeatMode.Restart),
+        label = "previewGesturePulseAlpha"
+    )
     Box(
         modifier = Modifier
-            .size(26.dp)
-            .offset { IntOffset(offset.value.x.roundToInt(), offset.value.y.roundToInt()) }
-            .graphicsLayer {
-                shadowElevation = 6f
-                shape = CircleShape
-                clip = true
-            }
-            .background(CallGreen),
+            .offset { IntOffset(offset.value.x.roundToInt(), offset.value.y.roundToInt()) },
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            painterResource(R.drawable.ic_call),
-            contentDescription = "Answer",
-            tint = Color.White,
-            modifier = Modifier.size(12.dp)
+        Box(
+            Modifier
+                .size(26.dp)
+                .scale(pulseScale)
+                .clip(CircleShape)
+                .background(CallGreen.copy(alpha = pulseAlpha))
         )
+        Box(
+            modifier = Modifier
+                .size(26.dp)
+                .shadow(
+                    elevation = 4.dp,
+                    shape = CircleShape,
+                    ambientColor = CallGreen.copy(alpha = 0.50f),
+                    spotColor = CallGreen.copy(alpha = 0.65f)
+                )
+                .clip(CircleShape)
+                .liquidColorFill(CallGreen, CircleShape, borderWidth = 1.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.24f),
+                            Color.Transparent,
+                            Color.Transparent
+                        )
+                    ),
+                    CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_call),
+                contentDescription = "Answer",
+                tint = Color.White,
+                modifier = Modifier.size(12.dp)
+            )
+        }
     }
 }
 
@@ -204,20 +263,47 @@ private fun PreviewAuraButton(
         animationSpec = infiniteRepeatable(animation = tween(1400), repeatMode = RepeatMode.Reverse),
         label = "previewAuraAlpha"
     )
+    val haloScale by transition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.10f,
+        animationSpec = infiniteRepeatable(animation = tween(1400), repeatMode = RepeatMode.Reverse),
+        label = "previewAuraScale"
+    )
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(contentAlignment = Alignment.Center) {
             Box(
                 Modifier
                     .size(58.dp)
+                    .graphicsLayer {
+                        scaleX = haloScale
+                        scaleY = haloScale
+                    }
                     .clip(CircleShape)
                     .background(color.copy(alpha = haloAlpha))
             )
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(color.copy(alpha = 0.22f))
-                    .border(1.dp, color.copy(alpha = 0.60f), RoundedCornerShape(50)),
+                    .shadow(
+                        elevation = 6.dp,
+                        shape = CircleShape,
+                        ambientColor = color.copy(alpha = 0.50f),
+                        spotColor = color.copy(alpha = 0.65f)
+                    )
+                    .clip(CircleShape)
+                    .background(color.copy(alpha = 0.24f), CircleShape)
+                    .background(Color.White.copy(alpha = 0.08f), CircleShape)
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.62f),
+                                color.copy(alpha = 0.28f),
+                                Color.White.copy(alpha = 0.20f)
+                            )
+                        ),
+                        shape = CircleShape
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(painterResource(iconRes), null, tint = color, modifier = Modifier.size(17.dp))
@@ -242,7 +328,7 @@ private fun PreviewCallControls(style: String, gesture: String) {
                     .fillMaxWidth()
                     .height(if (isHorizontal) 56.dp else 76.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.10f))
+                    .liquidGlassSurface(RoundedCornerShape(14.dp), alpha = 0.15f, borderAlpha = 0.50f, borderWidth = 1.dp)
             ) {
                 when (effective) {
                     "swipe_up" -> {
@@ -285,19 +371,19 @@ private fun PreviewCallControls(style: String, gesture: String) {
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color.White.copy(alpha = 0.93f))
+                .liquidGlassSurface(RoundedCornerShape(16.dp), alpha = 0.22f, borderAlpha = 0.60f, borderWidth = 1.dp)
                 .padding(vertical = 6.dp, horizontal = 10.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(34.dp).clip(CircleShape).background(CallRed),
+                Modifier.size(34.dp).clip(CircleShape).liquidColorFill(CallRed, CircleShape, borderWidth = 1.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(painterResource(R.drawable.ic_call_end), null, tint = Color.White, modifier = Modifier.size(15.dp))
             }
             Box(
-                Modifier.size(34.dp).clip(CircleShape).background(CallGreen),
+                Modifier.size(34.dp).clip(CircleShape).liquidColorFill(CallGreen, CircleShape, borderWidth = 1.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(painterResource(R.drawable.ic_call), null, tint = Color.White, modifier = Modifier.size(15.dp))
@@ -336,7 +422,26 @@ private fun PreviewCallControls(style: String, gesture: String) {
                             .background(CallGreen)
                     )
                     Box(
-                        Modifier.size(38.dp).clip(CircleShape).background(CallGreen),
+                        modifier = Modifier
+                            .size(38.dp)
+                            .shadow(
+                                elevation = 8.dp,
+                                shape = CircleShape,
+                                ambientColor = CallGreen.copy(alpha = 0.55f),
+                                spotColor = CallGreen.copy(alpha = 0.70f)
+                            )
+                            .clip(CircleShape)
+                            .liquidColorFill(CallGreen, CircleShape, borderWidth = 1.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.22f),
+                                        Color.Transparent,
+                                        Color.Transparent
+                                    )
+                                ),
+                                CircleShape
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(painterResource(R.drawable.ic_call), null, tint = Color.White, modifier = Modifier.size(17.dp))

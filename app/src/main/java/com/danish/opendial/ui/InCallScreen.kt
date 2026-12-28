@@ -23,19 +23,24 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +48,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -91,6 +97,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -921,10 +928,12 @@ private fun AnswerButtonsByStyle(
             }
         }
         "banner" -> {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-                modifier = Modifier.fillMaxWidth()
+            val bannerShape = RoundedCornerShape(24.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(bannerShape)
+                    .liquidGlassSurface(bannerShape, alpha = 0.22f, borderAlpha = 0.60f, borderWidth = 1.5.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -997,8 +1006,51 @@ private fun GestureAnswer(
     val density = LocalDensity.current
     val threshold = with(density) { 105.dp.toPx() }
     val limit = with(density) { 150.dp.toPx() }
+    val bobDistance = with(density) { 10.dp.toPx() }
     var handled by remember(gesture) { mutableStateOf(false) }
+    var dragging by remember(gesture) { mutableStateOf(false) }
     val isUpOnly = gesture == "swipe_up_only"
+
+    val idleBob by rememberInfiniteTransition(label = "gestureBob").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1300, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "gestureBobValue"
+    )
+    val pulseTransition = rememberInfiniteTransition(label = "gesturePulse")
+    val pulseScale by pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.38f,
+        animationSpec = infiniteRepeatable(animation = tween(1600), repeatMode = RepeatMode.Restart),
+        label = "gesturePulseScale"
+    )
+    val pulseAlpha by pulseTransition.animateFloat(
+        initialValue = 0.38f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(animation = tween(1600), repeatMode = RepeatMode.Restart),
+        label = "gesturePulseAlpha"
+    )
+
+    val idleDrift = when (gesture) {
+        "swipe_up", "swipe_up_only", "swipe_any" -> Offset(0f, -1f)
+        "swipe_right" -> Offset(1f, 0f)
+        "swipe_left" -> Offset(-1f, 0f)
+        else -> Offset.Zero
+    }
+    val dragValue = offset.value
+    val shownOffset = if (dragging || handled) dragValue else Offset(
+        dragValue.x + idleDrift.x * bobDistance * idleBob,
+        dragValue.y + idleDrift.y * bobDistance * idleBob
+    )
+    val progress = (dragValue.getDistance() / threshold).coerceIn(0f, 1f)
+    val knobScale = if (dragging) 1.06f + 0.08f * progress else 1f + 0.04f * progress
+    val topEmphasis = ((-dragValue.y) / threshold).coerceIn(0f, 1f)
+    val bottomEmphasis = (dragValue.y / threshold).coerceIn(0f, 1f)
+    val startEmphasis = ((-dragValue.x) / threshold).coerceIn(0f, 1f)
+    val endEmphasis = (dragValue.x / threshold).coerceIn(0f, 1f)
 
     fun clampDrag(current: Offset, drag: Offset): Offset {
         var x = current.x + drag.x
@@ -1053,14 +1105,20 @@ private fun GestureAnswer(
                 .fillMaxWidth()
                 .height(if (isUpOnly) 168.dp else 196.dp)
                 .clip(RoundedCornerShape(28.dp))
-                .background(Color.White.copy(alpha = 0.10f))
+                .liquidGlassSurface(RoundedCornerShape(28.dp), alpha = 0.15f, borderAlpha = 0.50f, borderWidth = 1.5.dp)
+                .background(CallGreen.copy(alpha = 0.10f * progress), RoundedCornerShape(28.dp))
                 .pointerInput(gesture) {
                     detectDragGestures(
-                        onDragStart = { handled = false },
+                        onDragStart = {
+                            handled = false
+                            dragging = true
+                        },
                         onDragCancel = {
+                            dragging = false
                             scope.launch { offset.animateTo(Offset.Zero) }
                         },
                         onDragEnd = {
+                            dragging = false
                             if (handled) return@detectDragGestures
                             val decision = decide(offset.value)
                             if (decision == null) {
@@ -1094,46 +1152,74 @@ private fun GestureAnswer(
         ) {
             when (gesture) {
                 "swipe_up" -> {
-                    GestureHint("↑  Swipe up to answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
-                    GestureHint("↓  Swipe down to decline", CallRed, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
+                    GestureHint("↑  Swipe up to answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 14.dp), topEmphasis)
+                    GestureHint("↓  Swipe down to decline", CallRed, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), bottomEmphasis)
                 }
                 "swipe_up_only" -> {
-                    GestureHint("↑  Slide up to answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
-                    GestureHint("↓  Swipe down does nothing", Color.White.copy(alpha = 0.65f), Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
+                    GestureHint("↑  Slide up to answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 14.dp), topEmphasis)
+                    GestureHint("↓  Swipe down does nothing", Color.White.copy(alpha = 0.65f), Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), bottomEmphasis)
                 }
                 "swipe_right" -> {
-                    GestureHint("← Decline", CallRed, Modifier.align(Alignment.CenterStart).padding(start = 12.dp))
-                    GestureHint("Answer →", CallGreen, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp))
+                    GestureHint("← Decline", CallRed, Modifier.align(Alignment.CenterStart).padding(start = 12.dp), startEmphasis)
+                    GestureHint("Answer →", CallGreen, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp), endEmphasis)
                 }
                 "swipe_left" -> {
-                    GestureHint("← Answer", CallGreen, Modifier.align(Alignment.CenterStart).padding(start = 12.dp))
-                    GestureHint("Decline →", CallRed, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp))
+                    GestureHint("← Answer", CallGreen, Modifier.align(Alignment.CenterStart).padding(start = 12.dp), startEmphasis)
+                    GestureHint("Decline →", CallRed, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp), endEmphasis)
                 }
                 "swipe_any" -> {
-                    GestureHint("↑ Answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
-                    GestureHint("↓ Decline", CallRed, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
-                    GestureHint("← Decline", CallRed, Modifier.align(Alignment.CenterStart).padding(start = 10.dp))
-                    GestureHint("Answer →", CallGreen, Modifier.align(Alignment.CenterEnd).padding(end = 10.dp))
+                    GestureHint("↑ Answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 12.dp), topEmphasis)
+                    GestureHint("↓ Decline", CallRed, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), bottomEmphasis)
+                    GestureHint("← Decline", CallRed, Modifier.align(Alignment.CenterStart).padding(start = 10.dp), startEmphasis)
+                    GestureHint("Answer →", CallGreen, Modifier.align(Alignment.CenterEnd).padding(end = 10.dp), endEmphasis)
                 }
             }
             Box(
                 modifier = Modifier
-                    .size(74.dp)
-                    .offset { IntOffset(offset.value.x.roundToInt(), offset.value.y.roundToInt()) }
+                    .offset { IntOffset(shownOffset.x.roundToInt(), shownOffset.y.roundToInt()) }
                     .graphicsLayer {
-                        shadowElevation = 16f
-                        shape = CircleShape
-                        clip = true
-                    }
-                    .background(CallGreen),
+                        scaleX = knobScale
+                        scaleY = knobScale
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    painterResource(R.drawable.ic_call),
-                    contentDescription = "Answer",
-                    tint = Color.White,
-                    modifier = Modifier.size(32.dp)
+                Box(
+                    Modifier
+                        .size(78.dp)
+                        .scale(pulseScale)
+                        .clip(CircleShape)
+                        .background(CallGreen.copy(alpha = pulseAlpha))
                 )
+                Box(
+                    modifier = Modifier
+                        .size(74.dp)
+                        .shadow(
+                            elevation = 18.dp,
+                            shape = CircleShape,
+                            ambientColor = CallGreen.copy(alpha = 0.55f),
+                            spotColor = CallGreen.copy(alpha = 0.75f)
+                        )
+                        .clip(CircleShape)
+                        .liquidColorFill(CallGreen, CircleShape)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.24f),
+                                    Color.Transparent,
+                                    Color.Transparent
+                                )
+                            ),
+                            CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_call),
+                        contentDescription = "Answer",
+                        tint = Color.White,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
             }
         }
         if (isUpOnly) {
@@ -1150,16 +1236,31 @@ private fun GestureAnswer(
 }
 
 @Composable
-private fun GestureHint(text: String, color: Color, modifier: Modifier = Modifier) {
+private fun GestureHint(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    emphasis: Float = 0f
+) {
+    val shape = RoundedCornerShape(50)
+    val e = emphasis.coerceIn(0f, 1f)
+    val baseAlpha = color.alpha
     Text(
         text = text,
-        color = color,
+        color = color.copy(alpha = baseAlpha * (0.82f + 0.18f * e)),
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.SemiBold,
         maxLines = 1,
         modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(Color.Black.copy(alpha = 0.35f))
+            .graphicsLayer {
+                val s = 1f + 0.05f * e
+                scaleX = s
+                scaleY = s
+            }
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.08f), shape)
+            .background(color.copy(alpha = baseAlpha * (0.10f + 0.24f * e)), shape)
+            .border(1.dp, color.copy(alpha = baseAlpha * (0.45f + 0.45f * e)), shape)
             .padding(horizontal = 10.dp, vertical = 6.dp)
     )
 }
@@ -1205,10 +1306,20 @@ private fun AuraButton(iconRes: Int, label: String, color: Color, onClick: () ->
         animationSpec = infiniteRepeatable(animation = tween(1400), repeatMode = RepeatMode.Reverse),
         label = "auraAlpha"
     )
+    val haloScale by transition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.10f,
+        animationSpec = infiniteRepeatable(animation = tween(1400), repeatMode = RepeatMode.Reverse),
+        label = "auraScale"
+    )
     Box(contentAlignment = Alignment.Center) {
         Box(
             Modifier
                 .size(92.dp)
+                .graphicsLayer {
+                    scaleX = haloScale
+                    scaleY = haloScale
+                }
                 .background(color.copy(alpha = alpha * 0.35f), CircleShape)
         )
         CallCircleButton(iconRes = iconRes, label = label, background = color, size = 66.dp, onClick = onClick)
@@ -1217,13 +1328,47 @@ private fun AuraButton(iconRes: Int, label: String, color: Color, onClick: () ->
 
 @Composable
 private fun BannerButton(iconRes: Int, label: String, color: Color, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "bannerButtonScale"
+    )
+    val container by animateColorAsState(
+        targetValue = if (pressed) color.copy(alpha = 0.34f) else color.copy(alpha = 0.16f),
+        animationSpec = tween(150),
+        label = "bannerButtonTint"
+    )
+    val indication = LocalIndication.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        IconButton(
-            onClick = onClick,
+        Box(
             modifier = Modifier
                 .size(60.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
                 .clip(CircleShape)
-                .background(color.copy(alpha = 0.14f))
+                .background(container, CircleShape)
+                .background(Color.White.copy(alpha = 0.08f), CircleShape)
+                .border(
+                    width = 1.2.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.60f),
+                            color.copy(alpha = 0.25f),
+                            Color.White.copy(alpha = 0.20f)
+                        )
+                    ),
+                    shape = CircleShape
+                )
+                .clickable(
+                    interactionSource = interaction,
+                    indication = indication,
+                    onClick = onClick
+                ),
+            contentAlignment = Alignment.Center
         ) {
             Icon(painterResource(iconRes), contentDescription = label, tint = color, modifier = Modifier.size(28.dp))
         }
@@ -1234,24 +1379,56 @@ private fun BannerButton(iconRes: Int, label: String, color: Color, onClick: () 
 
 @Composable
 private fun SmallGlassButton(iconRes: Int, label: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.93f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "glassButtonScale"
+    )
+    val rim by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = tween(160),
+        label = "glassButtonRim"
+    )
+    val indication = LocalIndication.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(88.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 4.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(
+                interactionSource = interaction,
+                indication = indication,
+                onClick = onClick
+            )
+            .padding(vertical = 6.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(46.dp)
+                .size(48.dp)
+                .shadow(
+                    elevation = 10.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.White.copy(alpha = 0.25f + 0.25f * rim),
+                    spotColor = Color.Black.copy(alpha = 0.35f)
+                )
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.18f)),
+                .liquidGlassSurface(
+                    CircleShape,
+                    alpha = 0.20f + 0.10f * rim,
+                    borderAlpha = 0.62f + 0.25f * rim,
+                    borderWidth = 1.2.dp
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(painterResource(iconRes), contentDescription = label, tint = Color.White, modifier = Modifier.size(22.dp))
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(6.dp))
         Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, maxLines = 1)
     }
 }
@@ -1265,22 +1442,60 @@ private fun CallCircleButton(
     iconResRotate: Float = 0f,
     onClick: () -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "callButtonScale"
+    )
+    val tint by animateColorAsState(
+        targetValue = if (pressed) lerp(background, Color.White, 0.20f) else background,
+        animationSpec = tween(150),
+        label = "callButtonTint"
+    )
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(88.dp)) {
-        IconButton(
-            onClick = onClick,
+        Box(
             modifier = Modifier
                 .size(size)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .shadow(
+                    elevation = if (pressed) 6.dp else 16.dp,
+                    shape = CircleShape,
+                    ambientColor = tint.copy(alpha = 0.55f),
+                    spotColor = tint.copy(alpha = 0.70f)
+                )
                 .clip(CircleShape)
-                .background(background)
+                .liquidColorFill(tint, CircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.22f),
+                            Color.Transparent,
+                            Color.Transparent
+                        )
+                    ),
+                    CircleShape
+                ),
+            contentAlignment = Alignment.Center
         ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = label,
-                tint = Color.White,
-                modifier = Modifier
-                    .size(size * 0.42f)
-                    .rotate(iconResRotate)
-            )
+            IconButton(
+                onClick = onClick,
+                interactionSource = interaction,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = label,
+                    tint = Color.White,
+                    modifier = Modifier
+                        .size(size * 0.42f)
+                        .rotate(iconResRotate)
+                )
+            }
         }
         Spacer(Modifier.height(6.dp))
         Text(
