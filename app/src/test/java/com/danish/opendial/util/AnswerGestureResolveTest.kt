@@ -35,4 +35,17 @@ class AnswerGestureResolveTest {
         assertTrue(AnswerGestureResolve.label("swipe_any", "banner").contains("answer"))
         assertTrue(AnswerGestureResolve.label("swipe_up_only", "glow").contains("Slide up"))
     }
+
+    @Test
+    fun previewDemoDirectionsFollowEachGesture() {
+        assertEquals(listOf(0f to -1f), AnswerGestureResolve.demoDirections("swipe_up"))
+        assertEquals(listOf(0f to -1f), AnswerGestureResolve.demoDirections("swipe_up_only"))
+        assertEquals(listOf(1f to 0f), AnswerGestureResolve.demoDirections("swipe_right"))
+        assertEquals(listOf(-1f to 0f), AnswerGestureResolve.demoDirections("swipe_left"))
+        assertEquals(
+            listOf(0f to -1f, 1f to 0f, 0f to 1f, -1f to 0f),
+            AnswerGestureResolve.demoDirections("swipe_any")
+        )
+        assertTrue(AnswerGestureResolve.demoDirections("buttons").isEmpty())
+    }
 }

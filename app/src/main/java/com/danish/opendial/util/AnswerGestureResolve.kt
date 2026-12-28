@@ -25,4 +25,17 @@ object AnswerGestureResolve {
         "swipe_any" -> "Swipe right / up to answer · left / down to decline"
         else -> "Decline and answer buttons"
     }
+
+    /**
+     * Unit directions (dx, dy) that the settings live preview repeats for each effective
+     * gesture. "swipe_any" cycles all four directions (up/right answer, down/left decline);
+     * button layouts have no swipe demo.
+     */
+    fun demoDirections(gesture: String): List<Pair<Float, Float>> = when (gesture) {
+        "swipe_up", "swipe_up_only" -> listOf(0f to -1f)
+        "swipe_right" -> listOf(1f to 0f)
+        "swipe_left" -> listOf(-1f to 0f)
+        "swipe_any" -> listOf(0f to -1f, 1f to 0f, 0f to 1f, -1f to 0f)
+        else -> emptyList()
+    }
 }

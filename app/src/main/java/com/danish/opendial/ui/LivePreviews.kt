@@ -1,6 +1,14 @@
 package com.danish.opendial.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,17 +30,26 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import com.danish.opendial.R
 import com.danish.opendial.data.Favourite
 import com.danish.opendial.ui.components.ContactAvatar
@@ -113,18 +131,100 @@ private fun PreviewCircle(
 }
 
 @Composable
-private fun GestureHintLine(text: String, color: Color) {
+private fun GestureHintLine(text: String, color: Color, modifier: Modifier = Modifier) {
     Text(
         text,
         color = color,
-        fontSize = 10.sp,
+        fontSize = 8.sp,
         fontWeight = FontWeight.SemiBold,
         maxLines = 1,
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(Color.Black.copy(alpha = 0.35f))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = 5.dp, vertical = 1.dp)
     )
+}
+
+/** Animated answer knob that repeats the chosen swipe direction like the real gesture control. */
+@Composable
+private fun PreviewGestureHandle(gesture: String) {
+    val density = LocalDensity.current
+    val travelX = with(density) { 22.dp.toPx() }
+    val travelY = with(density) { 8.dp.toPx() }
+    val directions = remember(gesture) { AnswerGestureResolve.demoDirections(gesture) }
+    val offset = remember(gesture) { Animatable(Offset.Zero, Offset.VectorConverter) }
+    LaunchedEffect(gesture) {
+        if (directions.isEmpty()) return@LaunchedEffect
+        while (true) {
+            for ((dx, dy) in directions) {
+                offset.animateTo(
+                    Offset(dx * travelX, dy * travelY),
+                    animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing)
+                )
+                delay(260)
+                offset.animateTo(
+                    Offset.Zero,
+                    animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+                )
+                delay(360)
+            }
+        }
+    }
+    Box(
+        modifier = Modifier
+            .size(26.dp)
+            .offset { IntOffset(offset.value.x.roundToInt(), offset.value.y.roundToInt()) }
+            .graphicsLayer {
+                shadowElevation = 6f
+                shape = CircleShape
+                clip = true
+            }
+            .background(CallGreen),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_call),
+            contentDescription = "Answer",
+            tint = Color.White,
+            modifier = Modifier.size(12.dp)
+        )
+    }
+}
+
+@Composable
+private fun PreviewAuraButton(
+    @DrawableRes iconRes: Int,
+    label: String,
+    color: Color
+) {
+    val transition = rememberInfiniteTransition(label = "previewAura")
+    val haloAlpha by transition.animateFloat(
+        initialValue = 0.15f * 0.35f,
+        targetValue = 0.6f * 0.35f,
+        animationSpec = infiniteRepeatable(animation = tween(1400), repeatMode = RepeatMode.Reverse),
+        label = "previewAuraAlpha"
+    )
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .size(58.dp)
+                    .clip(CircleShape)
+                    .background(color.copy(alpha = haloAlpha))
+            )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(color.copy(alpha = 0.22f))
+                    .border(1.dp, color.copy(alpha = 0.60f), RoundedCornerShape(50)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(painterResource(iconRes), null, tint = color, modifier = Modifier.size(17.dp))
+            }
+        }
+        Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 9.sp, fontWeight = FontWeight.Medium)
+    }
 }
 
 /** Miniature incoming-call controls matching the real in-call screen for the chosen style and gesture. */
@@ -132,6 +232,7 @@ private fun GestureHintLine(text: String, color: Color) {
 private fun PreviewCallControls(style: String, gesture: String) {
     val effective = AnswerGestureResolve.resolve(gesture, style)
     if (effective != "buttons") {
+        val isHorizontal = effective == "swipe_right" || effective == "swipe_left"
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -139,56 +240,41 @@ private fun PreviewCallControls(style: String, gesture: String) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(if (isHorizontal) 56.dp else 76.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color.White.copy(alpha = 0.10f))
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    val green = CallGreen
-                    val red = CallRed
-                    when (effective) {
-                        "swipe_up" -> {
-                            GestureHintLine("↑  Swipe up to answer", green)
-                            GestureHintLine("↓  Swipe down to decline", red)
-                        }
-                        "swipe_up_only" -> {
-                            GestureHintLine("↑  Slide up to answer", green)
-                            GestureHintLine("↓  Swipe down does nothing", Color.White.copy(alpha = 0.65f))
-                        }
-                        "swipe_right" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GestureHintLine("← Decline", red)
-                            GestureHintLine("Answer →", green)
-                        }
-                        "swipe_left" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GestureHintLine("← Answer", green)
-                            GestureHintLine("Decline →", red)
-                        }
-                        else -> {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                GestureHintLine("↑ Answer", green)
-                                GestureHintLine("Answer →", green)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                GestureHintLine("↓ Decline", red)
-                                GestureHintLine("← Decline", red)
-                            }
-                        }
+                when (effective) {
+                    "swipe_up" -> {
+                        GestureHintLine("↑  Swipe up to answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 3.dp))
+                        GestureHintLine("↓  Swipe down to decline", CallRed, Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp))
+                    }
+                    "swipe_up_only" -> {
+                        GestureHintLine("↑  Slide up to answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 3.dp))
+                        GestureHintLine("↓  Swipe down does nothing", Color.White.copy(alpha = 0.65f), Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp))
+                    }
+                    "swipe_right" -> {
+                        GestureHintLine("← Decline", CallRed, Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
+                        GestureHintLine("Answer →", CallGreen, Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
+                    }
+                    "swipe_left" -> {
+                        GestureHintLine("← Answer", CallGreen, Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
+                        GestureHintLine("Decline →", CallRed, Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
+                    }
+                    "swipe_any" -> {
+                        GestureHintLine("↑ Answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 3.dp))
+                        GestureHintLine("↓ Decline", CallRed, Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp))
+                        GestureHintLine("← Decline", CallRed, Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
+                        GestureHintLine("Answer →", CallGreen, Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
                     }
                 }
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (effective == "swipe_up_only") {
-                    PreviewCircle(R.drawable.ic_call_end, CallRed, 32.dp, 14.dp, "Decline")
+                Box(modifier = Modifier.align(Alignment.Center)) {
+                    PreviewGestureHandle(gesture = effective)
                 }
-                PreviewCircle(R.drawable.ic_call, CallGreen, 36.dp, 16.dp)
+            }
+            if (effective == "swipe_up_only") {
+                Spacer(Modifier.height(4.dp))
+                PreviewCircle(R.drawable.ic_call_end, CallRed, 26.dp, 11.dp)
             }
         }
         return
@@ -224,8 +310,31 @@ private fun PreviewCallControls(style: String, gesture: String) {
         ) {
             PreviewCircle(R.drawable.ic_call_end, CallRed, 34.dp, 15.dp, "Decline")
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val transition = rememberInfiniteTransition(label = "previewGlow")
+                val scale by transition.animateFloat(
+                    initialValue = 1f,
+                    targetValue = 1.45f,
+                    animationSpec = infiniteRepeatable(animation = tween(1100), repeatMode = RepeatMode.Restart),
+                    label = "previewGlowScale"
+                )
+                val alpha by transition.animateFloat(
+                    initialValue = 0.55f,
+                    targetValue = 0f,
+                    animationSpec = infiniteRepeatable(animation = tween(1100), repeatMode = RepeatMode.Restart),
+                    label = "previewGlowAlpha"
+                )
                 Box(contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(54.dp).clip(CircleShape).background(CallGreen.copy(alpha = 0.30f)))
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                this.alpha = alpha
+                            }
+                            .clip(CircleShape)
+                            .background(CallGreen)
+                    )
                     Box(
                         Modifier.size(38.dp).clip(CircleShape).background(CallGreen),
                         contentAlignment = Alignment.Center
@@ -241,32 +350,8 @@ private fun PreviewCallControls(style: String, gesture: String) {
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(CallRed.copy(alpha = 0.20f))
-                        .border(1.dp, CallRed.copy(alpha = 0.55f), RoundedCornerShape(50)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(painterResource(R.drawable.ic_call_end), null, tint = CallRed, modifier = Modifier.size(18.dp))
-                }
-                Text("Decline", color = Color.White.copy(alpha = 0.85f), fontSize = 9.sp, fontWeight = FontWeight.Medium)
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(CallGreen.copy(alpha = 0.22f))
-                        .border(1.dp, CallGreen.copy(alpha = 0.60f), RoundedCornerShape(50)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(painterResource(R.drawable.ic_call), null, tint = CallGreen, modifier = Modifier.size(18.dp))
-                }
-                Text("Answer", color = Color.White.copy(alpha = 0.85f), fontSize = 9.sp, fontWeight = FontWeight.Medium)
-            }
+            PreviewAuraButton(R.drawable.ic_call_end, "Decline", CallRed)
+            PreviewAuraButton(R.drawable.ic_call, "Answer", CallGreen)
         }
         "compact" -> Row(
             modifier = Modifier.fillMaxWidth(),
@@ -323,19 +408,49 @@ fun IncomingCallPreview(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.20f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    callerName.trim().take(1).uppercase().ifEmpty { "?" },
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp
+            val ringTransition = rememberInfiniteTransition(label = "previewPhotoRing")
+            val ringScale by ringTransition.animateFloat(
+                initialValue = 1f,
+                targetValue = 1.18f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "previewRingScale"
+            )
+            val ringAlpha by ringTransition.animateFloat(
+                initialValue = 0.9f,
+                targetValue = 0.55f,
+                animationSpec = infiniteRepeatable(animation = tween(2200), repeatMode = RepeatMode.Reverse),
+                label = "previewRingAlpha"
+            )
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .graphicsLayer {
+                            scaleX = ringScale
+                            scaleY = ringScale
+                            this.alpha = ringAlpha
+                        }
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.07f))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                 )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.20f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        callerName.trim().take(1).uppercase().ifEmpty { "?" },
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
+                }
             }
             Spacer(Modifier.height(4.dp))
             Text(
