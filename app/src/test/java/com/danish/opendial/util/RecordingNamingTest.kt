@@ -55,4 +55,43 @@ class RecordingNamingTest {
         assertFalse(RecordingNaming.matchesNumber("123 Mohan", "123"))
         assertFalse(RecordingNaming.matchesNumber("", "9876543210"))
     }
+
+    @Test
+    fun recordingsStoppedDuringOrAtTheEndOfACallAttachToThatCall() {
+        val call = RecordingNaming.CallWindow(id = 7L, startMillis = 1_000_000L, endMillis = 1_030_000L)
+        val recordings = listOf(
+            RecordingNaming.RecordingStamp("mid", 1_015_000L),
+            RecordingNaming.RecordingStamp("end", 1_030_000L),
+            RecordingNaming.RecordingStamp("just-after", 1_050_000L)
+        )
+        val assigned = RecordingNaming.assignRecordingsToCalls(recordings, listOf(call))
+        assertEquals(listOf("mid", "end", "just-after"), assigned[7L])
+        assertFalse(assigned.containsKey(null))
+    }
+
+    @Test
+    fun recordingsWithNoNearbyCallAreUnmatched() {
+        val call = RecordingNaming.CallWindow(id = 7L, startMillis = 1_000_000L, endMillis = 1_030_000L)
+        val recordings = listOf(
+            RecordingNaming.RecordingStamp("today", 5_000_000L),
+            RecordingNaming.RecordingStamp("too-early", 800_000L)
+        )
+        val assigned = RecordingNaming.assignRecordingsToCalls(recordings, listOf(call))
+        assertEquals(listOf("today", "too-early"), assigned[null])
+        assertFalse(assigned.containsKey(7L))
+    }
+
+    @Test
+    fun nearestCallWinsAndRecordingsKeepTheirOrder() {
+        val older = RecordingNaming.CallWindow(id = 1L, startMillis = 1_000_000L, endMillis = 1_060_000L)
+        val newer = RecordingNaming.CallWindow(id = 2L, startMillis = 1_200_000L, endMillis = 1_260_000L)
+        val recordings = listOf(
+            RecordingNaming.RecordingStamp("first", 1_205_000L),
+            RecordingNaming.RecordingStamp("second", 1_250_000L),
+            RecordingNaming.RecordingStamp("older", 1_010_000L)
+        )
+        val assigned = RecordingNaming.assignRecordingsToCalls(recordings, listOf(newer, older))
+        assertEquals(listOf("first", "second"), assigned[2L])
+        assertEquals(listOf("older"), assigned[1L])
+    }
 }

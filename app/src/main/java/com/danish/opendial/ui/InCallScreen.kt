@@ -653,25 +653,6 @@ fun InCallScreen() {
             }
         }
 
-        // Top-left glass button: minimize the call screen (call keeps running).
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(start = 16.dp, top = 10.dp)
-        ) {
-            GlassCircleButton(
-                iconRes = R.drawable.ic_expand_more_22px,
-                label = "Minimize call",
-                onClick = {
-                    try {
-                        activity?.moveTaskToBack(true)
-                    } catch (_: Exception) {
-                    }
-                }
-            )
-        }
-
         // In-call dial pad sheet (reference-style white bottom sheet).
         if (showDtmf) {
             val scrimInteraction = remember { MutableInteractionSource() }

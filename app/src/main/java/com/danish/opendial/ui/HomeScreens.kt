@@ -663,7 +663,7 @@ fun RecentsTab(
     }
 }
 
-private data class ListCardPalette(
+internal data class ListCardPalette(
     val card: Color,
     val border: Color,
     val title: Color,
@@ -672,7 +672,7 @@ private data class ListCardPalette(
 )
 
 @Composable
-private fun listCardPalette(): ListCardPalette {
+internal fun listCardPalette(): ListCardPalette {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     return ListCardPalette(
         card = if (dark) Color(0xFF0A0D16) else MaterialTheme.colorScheme.surface,
@@ -684,7 +684,7 @@ private fun listCardPalette(): ListCardPalette {
 }
 
 @Composable
-private fun ListPill(text: String) {
+internal fun ListPill(text: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -713,7 +713,7 @@ private fun ListPill(text: String) {
 }
 
 @Composable
-private fun ListCallButton(
+internal fun ListCallButton(
     contentDescription: String,
     onClick: () -> Unit
 ) {
@@ -759,7 +759,7 @@ private fun RecentAction(
     }
 }
 
-private fun callTypeIcon(type: Int): Int = when (type) {
+internal fun callTypeIcon(type: Int): Int = when (type) {
     CallLog.Calls.INCOMING_TYPE -> R.drawable.ic_call_received
     CallLog.Calls.OUTGOING_TYPE -> R.drawable.ic_call_made
     CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE -> R.drawable.ic_call_missed
@@ -768,7 +768,7 @@ private fun callTypeIcon(type: Int): Int = when (type) {
 }
 
 @Composable
-private fun callTypeColor(type: Int): Color = when (type) {
+internal fun callTypeColor(type: Int): Color = when (type) {
     CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE -> MissedRed
     CallLog.Calls.OUTGOING_TYPE -> Color(0xFF1C90E7)
     CallLog.Calls.INCOMING_TYPE -> Color(0xFFEB2B64)

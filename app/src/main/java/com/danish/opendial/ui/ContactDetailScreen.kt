@@ -3,6 +3,7 @@ package com.danish.opendial.ui
 import android.provider.CallLog
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.danish.opendial.DialerViewModel
 import com.danish.opendial.R
 import com.danish.opendial.data.BackgroundType
@@ -66,6 +68,8 @@ import com.danish.opendial.ui.theme.CallGreen
 import com.danish.opendial.ui.theme.MissedRed
 import com.danish.opendial.ui.theme.OutgoingGreen
 import com.danish.opendial.util.PhoneUtils
+import com.danish.opendial.util.RecentsStyle
+import com.danish.opendial.util.RecordingNaming
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -541,6 +545,26 @@ fun ContactHistoryScreen(
     }
     val playback = rememberRecordingPlayback()
     var pendingDelete by remember { mutableStateOf<RecordingItem?>(null) }
+    val recordingsByPath = remember(recordings) { recordings.associateBy { it.path } }
+    val grouped = remember(items) { items.groupBy { PhoneUtils.formatDay(it.date) } }
+    val matched = remember(items, recordings) {
+        RecordingNaming.assignRecordingsToCalls(
+            recordings = recordings.map {
+                RecordingNaming.RecordingStamp(it.path, it.createdAtMillis)
+            },
+            calls = items.map {
+                val start = it.date
+                RecordingNaming.CallWindow(
+                    id = it.id,
+                    startMillis = start,
+                    endMillis = start + it.durationSec.coerceAtLeast(0) * 1000L
+                )
+            }
+        )
+    }
+    val unmatchedRecordings = remember(matched, recordingsByPath) {
+        matched[null].orEmpty().mapNotNull { recordingsByPath[it] }
+    }
 
     Column(
         modifier = Modifier
@@ -549,34 +573,59 @@ fun ContactHistoryScreen(
     ) {
         TopBar(title = contact?.name ?: rawNumber, onBack = onBack)
         LazyColumn(Modifier.fillMaxSize()) {
-            item(key = "call_history_header") {
-                HistorySectionTitle("Call history")
-            }
             if (items.isEmpty()) {
                 item(key = "call_history_empty") {
                     HistoryEmptyNote("No calls with this number were found in the call log.")
                 }
             } else {
-                items(items, key = { it.id }) { item ->
-                    HistoryRow(item, showCallButton = true)
+                grouped.forEach { (day, calls) ->
+                    item(key = "day_$day") {
+                        ListPill(day)
+                    }
+                    calls.forEach { item ->
+                        item(key = "call_${item.id}") {
+                            HistoryCallCard(
+                                item = item,
+                                contactName = contact?.name,
+                                contactId = contact?.contactId ?: -1L,
+                                onCall = { PhoneUtils.call(context, item.number) }
+                            )
+                        }
+                        matched[item.id].orEmpty().mapNotNull { recordingsByPath[it] }.forEach { rec ->
+                            item(key = "rec_${rec.path}") {
+                                Box(
+                                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 6.dp)
+                                ) {
+                                    RecordingRow(
+                                        item = rec,
+                                        playing = playback.playingPath == rec.path,
+                                        onPlay = { playback.toggle(rec) },
+                                        onDelete = { pendingDelete = rec }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            item(key = "recordings_header") {
-                HistorySectionTitle("Recordings")
-            }
-            if (recordings.isEmpty()) {
+            if (unmatchedRecordings.isNotEmpty()) {
+                item(key = "recordings_header") {
+                    HistorySectionTitle("Recordings")
+                }
+                items(unmatchedRecordings, key = { "rec_${it.path}" }) { item ->
+                    Box(Modifier.padding(horizontal = 12.dp)) {
+                        RecordingRow(
+                            item = item,
+                            playing = playback.playingPath == item.path,
+                            onPlay = { playback.toggle(item) },
+                            onDelete = { pendingDelete = item }
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            } else if (items.isEmpty()) {
                 item(key = "recordings_empty") {
                     HistoryEmptyNote("No recordings for this number. During a call tap More → Record to save one.")
-                }
-            } else {
-                items(recordings, key = { it.path }) { item ->
-                    RecordingRow(
-                        item = item,
-                        playing = playback.playingPath == item.path,
-                        onPlay = { playback.toggle(item) },
-                        onDelete = { pendingDelete = item }
-                    )
-                    Spacer(Modifier.height(8.dp))
                 }
             }
         }
@@ -598,6 +647,87 @@ fun ContactHistoryScreen(
                 pendingDelete = null
             },
             onDismiss = { pendingDelete = null }
+        )
+    }
+}
+
+@Composable
+private fun HistoryCallCard(
+    item: CallLogItem,
+    contactName: String?,
+    contactId: Long,
+    onCall: () -> Unit
+) {
+    val cards = listCardPalette()
+    val displayName = contactName?.takeIf { it.isNotBlank() }
+        ?: item.cachedName?.takeIf { it.isNotBlank() }
+        ?: item.number.ifBlank { "Unknown" }
+    val cardShape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .clip(cardShape)
+            .background(cards.card)
+            .border(1.dp, cards.border, cardShape)
+            .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ContactAvatar(
+            name = contactName ?: item.cachedName,
+            number = item.number,
+            contactId = contactId,
+            size = 44.dp,
+            gradient = true
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = displayName,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = cards.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painterResource(callTypeIcon(item.type)),
+                    contentDescription = null,
+                    tint = callTypeColor(item.type),
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = RecentsStyle.callTypeLabel(item.type),
+                    fontSize = 13.sp,
+                    color = cards.subtitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = PhoneUtils.formatTime(item.date),
+                fontSize = 14.sp,
+                color = cards.time,
+                maxLines = 1
+            )
+            Spacer(Modifier.width(5.dp))
+            Icon(
+                painterResource(R.drawable.ic_call_made),
+                contentDescription = null,
+                tint = Color(0xFF32D836),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(Modifier.width(9.dp))
+        ListCallButton(
+            contentDescription = "Call $displayName",
+            onClick = onCall
         )
     }
 }

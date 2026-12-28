@@ -49,4 +49,43 @@ object RecordingNaming {
         if (!contactName.isNullOrBlank() && sanitizeLabel(label) == sanitizeLabel(contactName)) return true
         return false
     }
+
+    data class CallWindow(val id: Long, val startMillis: Long, val endMillis: Long)
+    data class RecordingStamp(val key: String, val atMillis: Long)
+
+    /**
+     * Assigns each recording to the call whose time window it belongs to. A recording's time
+     * (its save/stop time) is compared with the call interval plus [toleranceMs]; the nearest
+     * call wins. Recordings with no nearby call are grouped under the null key.
+     */
+    fun assignRecordingsToCalls(
+        recordings: List<RecordingStamp>,
+        calls: List<CallWindow>,
+        toleranceMs: Long = 120_000L
+    ): Map<Long?, List<String>> {
+        val assigned = LinkedHashMap<Long?, MutableList<String>>()
+        for (recording in recordings) {
+            var bestCall: CallWindow? = null
+            var bestDistance = Long.MAX_VALUE
+            for (call in calls) {
+                val start = minOf(call.startMillis, call.endMillis)
+                val end = maxOf(call.startMillis, call.endMillis)
+                val distance = when {
+                    recording.atMillis < start -> start - recording.atMillis
+                    recording.atMillis > end -> recording.atMillis - end
+                    else -> 0L
+                }
+                if (distance > toleranceMs) continue
+                val nearer = distance < bestDistance
+                val sameDistanceNewer = distance == bestDistance &&
+                    bestCall != null && call.startMillis > bestCall.startMillis
+                if (bestCall == null || nearer || sameDistanceNewer) {
+                    bestDistance = distance
+                    bestCall = call
+                }
+            }
+            assigned.getOrPut(bestCall?.id) { mutableListOf() }.add(recording.key)
+        }
+        return assigned
+    }
 }
