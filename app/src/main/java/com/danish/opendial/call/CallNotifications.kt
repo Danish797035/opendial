@@ -63,23 +63,25 @@ class CallNotifications(private val context: Context) {
      */
     fun buildRinging(state: InCallManager.CallUiState): Notification {
         val caller = callerOf(state)
+        val subtitle = CallNotificationCopy.ringingSubtitle(state.simLabel)
         val contentIntent = callScreenIntent()
         val declineIntent = broadcastAction(CallActionReceiver.ACTION_DECLINE, 2)
         val answerIntent = broadcastAction(CallActionReceiver.ACTION_ANSWER, 1)
         return baseBuilder(CHANNEL_ID)
             .setContentTitle(caller)
-            .setContentText("Incoming call")
+            .setContentText(subtitle)
             .setShowWhen(true)
             .setFullScreenIntent(contentIntent, true)
             .setContentIntent(contentIntent)
-            .setCustomContentView(ringingRemoteViews(true, caller, declineIntent, answerIntent))
-            .setCustomBigContentView(ringingRemoteViews(false, caller, declineIntent, answerIntent))
+            .setCustomContentView(ringingRemoteViews(true, caller, subtitle, declineIntent, answerIntent))
+            .setCustomBigContentView(ringingRemoteViews(false, caller, subtitle, declineIntent, answerIntent))
             .build()
     }
 
     private fun ringingRemoteViews(
         small: Boolean,
         caller: String,
+        subtitle: String,
         declineIntent: PendingIntent,
         answerIntent: PendingIntent
     ): RemoteViews {
@@ -91,7 +93,7 @@ class CallNotifications(private val context: Context) {
         val views = RemoteViews(context.packageName, layout)
         views.setTextViewText(R.id.notif_ring_avatar, CallNotificationCopy.callerInitial(caller))
         views.setTextViewText(R.id.notif_ring_title, caller)
-        views.setTextViewText(R.id.notif_ring_subtitle, "Incoming call")
+        views.setTextViewText(R.id.notif_ring_subtitle, subtitle)
         val declineId = if (small) R.id.notif_ring_decline_small else R.id.notif_ring_decline
         val answerId = if (small) R.id.notif_ring_answer_small else R.id.notif_ring_answer
         views.setOnClickPendingIntent(declineId, declineIntent)

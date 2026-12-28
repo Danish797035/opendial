@@ -85,6 +85,15 @@ class CallNotificationCopyTest {
     }
 
     @Test
+    fun ringingSubtitleAppendsSimLabelOnlyWhenPresent() {
+        assertEquals("Incoming call", CallNotificationCopy.ringingSubtitle(null))
+        assertEquals("Incoming call", CallNotificationCopy.ringingSubtitle(""))
+        assertEquals("Incoming call", CallNotificationCopy.ringingSubtitle("   "))
+        assertEquals("Incoming call · Airtel 4G", CallNotificationCopy.ringingSubtitle("Airtel 4G"))
+        assertEquals("Incoming call · Jio", CallNotificationCopy.ringingSubtitle("  Jio  "))
+    }
+
+    @Test
     fun notificationLayoutsOnlyUseRemoteViewsAllowedViews() {
         // SystemUI inflates custom notification layouts with a filter that only allows
         // @RemoteView widgets. A <Space> spacer (used in v2.1.19) is not allowed, so the

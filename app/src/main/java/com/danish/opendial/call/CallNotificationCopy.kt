@@ -45,6 +45,15 @@ internal object CallNotificationCopy {
         return if (caller.any { it.isDigit() }) "#" else "?"
     }
 
+    /**
+     * Subtitle of the ringing notification card: "Incoming call" plus the SIM / phone-account
+     * label when Telecom reports one (e.g. "Incoming call · Airtel 4G").
+     */
+    fun ringingSubtitle(simLabel: String?): String {
+        val sim = simLabel?.trim()?.takeIf { it.isNotEmpty() } ?: return "Incoming call"
+        return "Incoming call · $sim"
+    }
+
     /** Ordered buttons shown on the ongoing-call notification: Speaker · Mute · Hang up. */
     fun ongoingActions(isMuted: Boolean, isSpeakerOn: Boolean): List<CallActionCopy> = listOf(
         speakerAction(isSpeakerOn),
