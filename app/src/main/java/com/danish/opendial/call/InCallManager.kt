@@ -8,6 +8,7 @@ import android.os.Looper
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.DisconnectCause
+import android.telecom.TelecomManager
 import com.danish.opendial.data.ContactsRepository
 import com.danish.opendial.data.CustomizationStore
 import kotlinx.coroutines.CoroutineScope
@@ -37,7 +38,8 @@ object InCallManager {
         val isConference: Boolean = false,
         val canMerge: Boolean = false,
         val canAddCall: Boolean = true,
-        val isBluetooth: Boolean = false
+        val isBluetooth: Boolean = false,
+        val simLabel: String? = null
     ) {
         val isRinging: Boolean get() = state == Call.STATE_RINGING || state == Call.STATE_SIMULATED_RINGING
         val isActive: Boolean get() = state == Call.STATE_ACTIVE
@@ -58,6 +60,24 @@ object InCallManager {
 
     private val _pending = MutableStateFlow<PendingCall?>(null)
     val pending: StateFlow<PendingCall?> = _pending.asStateFlow()
+
+    /** Summary of the call that just ended (beta: optional call-ended summary card). */
+    data class EndedCallSummary(
+        val number: String,
+        val displayName: String?,
+        val isIncoming: Boolean,
+        val wasConnected: Boolean,
+        val durationSeconds: Long,
+        val timestampMillis: Long,
+        val recordingPath: String?
+    )
+
+    private val _lastEnded = MutableStateFlow<EndedCallSummary?>(null)
+    val lastEnded: StateFlow<EndedCallSummary?> = _lastEnded.asStateFlow()
+
+    fun clearLastEnded() {
+        _lastEnded.value = null
+    }
 
     private val calls = mutableListOf<Call>()
     private val callbacks = mutableMapOf<Call, Call.Callback>()
@@ -96,7 +116,9 @@ object InCallManager {
 
     fun addCall(call: Call) {
         if (calls.any { it === call }) return
+        val freshSession = calls.isEmpty()
         calls.add(call)
+        if (freshSession) _lastEnded.value = null
         val callback = object : Call.Callback() {
             override fun onStateChanged(call: Call, state: Int) {
                 publish()
@@ -124,7 +146,15 @@ object InCallManager {
         val ended = _state.value
         calls.remove(call)
         if (calls.isEmpty()) {
-            val wasConnected = activeSince != null
+            val now = System.currentTimeMillis()
+            val startedAt = activeSince
+            val wasConnected = startedAt != null
+            val durationSeconds = if (startedAt != null) {
+                ((now - startedAt) / 1000L).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+            val savedRecording = CallRecorder.stopIfRecording()
             val number = ended?.number?.takeIf { it.isNotBlank() && it != "Unknown" }
             val ctx = appContext
             if (ctx != null && ended != null && number != null) {
@@ -135,13 +165,23 @@ object InCallManager {
                     CallAutoRedial.schedule(ctx, number, settings.autoRedialIntervalMs, settings.autoRedialMaxCount)
                 }
             }
+            if (ended != null) {
+                _lastEnded.value = EndedCallSummary(
+                    number = ended.number.takeIf { it.isNotBlank() } ?: "Unknown",
+                    displayName = ended.displayName,
+                    isIncoming = ended.direction == Call.Details.DIRECTION_INCOMING,
+                    wasConnected = wasConnected,
+                    durationSeconds = durationSeconds,
+                    timestampMillis = now,
+                    recordingPath = savedRecording
+                )
+            }
             activeSince = null
             isMuted = false
             speakerOn = false
             bluetoothOn = false
             _pending.value = null
             _state.value = null
-            CallRecorder.stopIfRecording()
             service?.onCallStateChanged(null)
         } else {
             publish()
@@ -231,6 +271,15 @@ object InCallManager {
         } catch (_: Exception) {
             true
         }
+        // SIM / phone-account label for the caller card (device dependent; null when unavailable).
+        val simLabel = try {
+            details.accountHandle?.let { handle ->
+                appContext?.getSystemService(TelecomManager::class.java)
+                    ?.getPhoneAccount(handle)?.label?.toString()?.trim()
+            }?.takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        }
 
         val newState = CallUiState(
             number = displayNumber,
@@ -244,7 +293,8 @@ object InCallManager {
             isConference = isConference,
             canMerge = canMerge,
             canAddCall = canAdd,
-            isBluetooth = bluetoothOn
+            isBluetooth = bluetoothOn,
+            simLabel = simLabel
         )
         _state.value = newState
         service?.onCallStateChanged(newState)

@@ -115,6 +115,8 @@ data class AppCustomSettings(
     val showFullScreenAfterAnswer: Boolean = true,
     /** Legacy backup field (after-call summary screen removed in v2.1.18); kept for import/export compatibility. */
     val afterCallSummary: Boolean = true,
+    /** Beta (v2.1.30-beta.1): optional call-ended summary card shown after a call; off by default. */
+    val callEndedSummary: Boolean = false,
     val voicemailNumber: String = "",
     val defaultRingtoneUri: String = "",
     val callWaitingSound: String = "default",

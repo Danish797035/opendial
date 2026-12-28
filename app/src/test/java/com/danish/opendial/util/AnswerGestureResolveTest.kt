@@ -14,10 +14,11 @@ class AnswerGestureResolveTest {
     }
 
     @Test
-    fun styleFollowsSwipeStyles() {
+    fun styleFollowsSwipeAndGlideStyles() {
         assertEquals("swipe_up", AnswerGestureResolve.resolve("style", "swipe_up"))
-        assertEquals("swipe_up", AnswerGestureResolve.resolve("style", "glide"))
+        assertEquals("glide", AnswerGestureResolve.resolve("style", "glide"))
         assertEquals("swipe_up", AnswerGestureResolve.resolve("style", "simple_you"))
+        assertEquals("swipe_up", AnswerGestureResolve.resolve("swipe_up", "glide"))
     }
 
     @Test
@@ -30,10 +31,22 @@ class AnswerGestureResolveTest {
 
     @Test
     fun labelsDescribeEffectiveControls() {
-        assertEquals("Swipe up to answer · down to decline", AnswerGestureResolve.label("style", "glide"))
+        assertEquals("Slide right to answer", AnswerGestureResolve.label("style", "glide"))
         assertEquals("Decline and answer buttons", AnswerGestureResolve.label("style", "banner"))
         assertTrue(AnswerGestureResolve.label("swipe_any", "banner").contains("answer"))
         assertTrue(AnswerGestureResolve.label("swipe_up_only", "glow").contains("Slide up"))
+    }
+
+    @Test
+    fun betaStylesUseButtonsAndSliderLabel() {
+        assertEquals("buttons", AnswerGestureResolve.resolve("style", "liquid_glass"))
+        assertEquals("buttons", AnswerGestureResolve.resolve("style", "slider"))
+        assertEquals("buttons", AnswerGestureResolve.resolve("buttons", "slider"))
+        assertEquals("swipe_right", AnswerGestureResolve.resolve("swipe_right", "slider"))
+        assertEquals("Decline and answer buttons", AnswerGestureResolve.label("style", "liquid_glass"))
+        assertEquals("Slide right to answer · left to decline", AnswerGestureResolve.label("style", "slider"))
+        assertEquals("Slide right to answer", AnswerGestureResolve.label("style", "glide"))
+        assertTrue(AnswerGestureResolve.demoDirections("glide").isEmpty())
     }
 
     @Test

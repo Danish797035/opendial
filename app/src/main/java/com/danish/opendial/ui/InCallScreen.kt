@@ -26,6 +26,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
@@ -45,12 +46,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,6 +66,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -89,6 +93,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
@@ -99,11 +104,14 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -145,6 +153,7 @@ fun InCallScreen() {
     val context = LocalContext.current
     val state by InCallManager.state.collectAsState()
     val pending by InCallManager.pending.collectAsState()
+    val lastEnded by InCallManager.lastEnded.collectAsState()
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
     val isPending = state == null && pending != null
@@ -165,8 +174,36 @@ fun InCallScreen() {
     val current = state ?: pendingState
 
     if (current == null) {
-        // The call is over: close the call page immediately and return to the dialer/home
-        // instead of leaving a "Call ended" summary screen open.
+        // The call is over. By default close the call page immediately and return to the
+        // dialer/home (v2.1.18 behaviour). Beta: when the optional call-ended summary is
+        // enabled in After Call Options (off by default), show a small summary card first.
+        var summaryDismissed by remember { mutableStateOf(false) }
+        val summaryEnabled = remember {
+            try {
+                CustomizationStore(context).load().settings.callEndedSummary
+            } catch (_: Exception) {
+                false
+            }
+        }
+        val ended = lastEnded
+        if (summaryEnabled && ended != null && !summaryDismissed) {
+            CallEndedSummaryScreen(
+                summary = ended,
+                onDone = {
+                    summaryDismissed = true
+                    InCallManager.clearLastEnded()
+                    activity?.finish()
+                },
+                onCallBack = {
+                    summaryDismissed = true
+                    InCallManager.clearLastEnded()
+                    PhoneUtils.call(context, ended.number)
+                    if (InCallManager.pending.value == null) activity?.finish()
+                },
+                onSaveNumber = { PhoneUtils.addToContacts(context, ended.number) }
+            )
+            return
+        }
         LaunchedEffect(Unit) {
             activity?.finish()
         }
@@ -345,6 +382,10 @@ fun InCallScreen() {
     }
 
     // Flip to silence: face-down gesture while ringing.
+    var silencedFeedback by remember { mutableStateOf(false) }
+    LaunchedEffect(current.number, current.isRinging) {
+        silencedFeedback = false
+    }
     DisposableEffect(uiPrefs.flipToSilence, current.isRinging) {
         val sensorManager = if (uiPrefs.flipToSilence && current.isRinging) {
             context.getSystemService(SensorManager::class.java)
@@ -361,6 +402,7 @@ fun InCallScreen() {
                     if (z < -8.5f) {
                         silenced = true
                         silenceIncomingCall(context)
+                        silencedFeedback = true
                     }
                 }
 
@@ -530,59 +572,135 @@ fun InCallScreen() {
                 name = current.displayName ?: contact?.name,
                 number = current.number,
                 contactId = contact?.contactId ?: -1L,
-                size = if (current.isRinging) 92.dp else 112.dp,
+                size = if (current.isRinging) 86.dp else 112.dp,
                 pulse = current.isRinging
             )
-            Spacer(Modifier.height(if (current.isRinging) 6.dp else 10.dp))
-            Text(
-                text = current.displayName ?: contact?.name ?: current.number,
-                color = Color.White,
-                fontSize = 25.sp,
-                lineHeight = 30.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            val hasName = current.displayName != null
-            if (hasName || !current.isRinging) {
-                Spacer(Modifier.height(8.dp))
-                Row(
+            val callerTitle = current.displayName ?: contact?.name ?: current.number
+            val hasStatus = resolved.statusEmoji.isNotBlank() || resolved.statusText.isNotBlank()
+            if (current.isRinging) {
+                // Beta v2.1.30-beta.1: upgraded caller card — name plus number, SIM/account
+                // and call-status pills grouped inside one liquid-glass card while ringing.
+                val showNumber = callerTitle != current.number
+                val sim = current.simLabel
+                val hasSim = !sim.isNullOrBlank()
+                Spacer(Modifier.height(6.dp))
+                Column(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.16f))
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(26.dp))
+                        .liquidGlassSurface(RoundedCornerShape(26.dp), alpha = 0.13f, borderAlpha = 0.42f, borderWidth = 1.2.dp)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(
-                        painterResource(R.drawable.ic_call),
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.size(11.dp)
-                    )
-                    Spacer(Modifier.width(5.dp))
                     Text(
-                        text = current.number,
-                        color = Color.White.copy(alpha = 0.95f),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
+                        text = callerTitle,
+                        color = Color.White,
+                        fontSize = 25.sp,
+                        lineHeight = 29.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (showNumber || hasSim || hasStatus) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (showNumber) {
+                                CallerPill(
+                                    iconRes = R.drawable.ic_call,
+                                    text = current.number,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                            }
+                            if (hasSim && sim != null) {
+                                if (showNumber) Spacer(Modifier.width(6.dp))
+                                CallerPill(iconRes = R.drawable.sim_card_2_fill, text = sim)
+                            }
+                            if (hasStatus) {
+                                if (showNumber || hasSim) Spacer(Modifier.width(6.dp))
+                                val statusLabel = listOf(resolved.statusEmoji, resolved.statusText)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" ")
+                                CallerPill(iconRes = R.drawable.ic_mood, text = statusLabel)
+                            }
+                        }
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = callerTitle,
+                    color = Color.White,
+                    fontSize = 25.sp,
+                    lineHeight = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val hasName = current.displayName != null
+                if (hasName || !current.isRinging) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_call),
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = current.number,
+                            color = Color.White.copy(alpha = 0.95f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (hasStatus) {
+                    Spacer(Modifier.height(8.dp))
+                    StatusChip(emoji = resolved.statusEmoji, text = resolved.statusText)
                 }
             }
-            if (resolved.statusEmoji.isNotBlank() || resolved.statusText.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                StatusChip(emoji = resolved.statusEmoji, text = resolved.statusText)
-            }
             Spacer(Modifier.height(if (current.isRinging) 6.dp else 8.dp))
-            Text(
-                text = callStatusText(current, elapsedSeconds),
-                color = if (current.isRinging) Color(0xFFFFE082) else Color.White.copy(alpha = 0.92f),
-                fontSize = if (current.isRinging) 14.sp else 13.sp,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center
-            )
+            CallStatusLine(state = current, elapsedSeconds = elapsedSeconds)
+            AnimatedVisibility(visible = current.isRinging && silencedFeedback) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .liquidGlassSurface(RoundedCornerShape(50), alpha = 0.22f, borderAlpha = 0.60f, borderWidth = 1.dp)
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            painterResource(R.drawable.ic_volume_off),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Silenced · flipped face down",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
             if (!current.isRinging && current.callCount > 1) {
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -756,6 +874,246 @@ fun InCallScreen() {
     }
 }
 
+/** Beta v2.1.30-beta.1: optional call-ended summary (enabled from After Call Options; off by default). */
+@Composable
+private fun CallEndedSummaryScreen(
+    summary: InCallManager.EndedCallSummary,
+    onDone: () -> Unit,
+    onCallBack: () -> Unit,
+    onSaveNumber: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showNote by remember { mutableStateOf(false) }
+    var noteSaved by remember { mutableStateOf(false) }
+    val hasNumber = summary.number.isNotBlank() && summary.number != "Unknown"
+    val title = summary.displayName?.takeIf { it.isNotBlank() } ?: summary.number
+    BackHandler { onDone() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF1C76FF), Color(0xFF3B8BFF), Color(0xFF6DA7FF), Color(0xFF8FBCFF))
+                )
+            )
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0x4D0A2A66), Color(0x00000000), Color(0x800A2A66))
+                    )
+                )
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 22.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(74.dp)
+                    .clip(CircleShape)
+                    .liquidGlassSurface(CircleShape, alpha = 0.20f, borderAlpha = 0.65f, borderWidth = 1.4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_call_end),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "Call ended",
+                color = Color.White.copy(alpha = 0.9f),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(5.dp))
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 26.sp,
+                lineHeight = 31.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (hasNumber && title != summary.number) {
+                Spacer(Modifier.height(7.dp))
+                CallerPill(iconRes = R.drawable.ic_call, text = summary.number)
+            }
+            Spacer(Modifier.height(18.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .liquidGlassSurface(
+                        RoundedCornerShape(28.dp),
+                        alpha = 0.16f,
+                        borderAlpha = 0.52f,
+                        borderWidth = 1.3.dp
+                    )
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        painterResource(R.drawable.ic_history),
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        text = if (summary.wasConnected) {
+                            "Duration · ${PhoneUtils.formatDuration(summary.durationSeconds)}"
+                        } else {
+                            "Not connected"
+                        },
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        painterResource(
+                            if (summary.recordingPath != null) R.drawable.ic_record else R.drawable.ic_volume_off
+                        ),
+                        contentDescription = null,
+                        tint = if (summary.recordingPath != null) Color(0xFFFF8A80) else Color.White.copy(alpha = 0.72f),
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        text = if (summary.recordingPath != null) "Recording saved" else "Call not recorded",
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                if (noteSaved) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Note saved for this call",
+                        color = CallGreen,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (hasNumber) {
+                        SummaryAction(
+                            iconRes = R.drawable.ic_call,
+                            label = "Call back",
+                            modifier = Modifier.weight(1f),
+                            onClick = onCallBack
+                        )
+                        SummaryAction(
+                            iconRes = R.drawable.ic_notes,
+                            label = "Add note",
+                            modifier = Modifier.weight(1f),
+                            onClick = { showNote = true }
+                        )
+                    }
+                    SummaryAction(
+                        iconRes = R.drawable.ic_check,
+                        label = "Done",
+                        primary = true,
+                        modifier = Modifier.weight(1f),
+                        onClick = onDone
+                    )
+                }
+                if (hasNumber && summary.displayName.isNullOrBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(onClick = onSaveNumber) {
+                        Text("Save number", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "Shown because Call-ended summary is on in After Call Options.",
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+    if (showNote) {
+        TextEntryDialog(
+            title = "Call note",
+            label = "Write a note for this call",
+            confirmLabel = "Save",
+            onConfirm = { text ->
+                val number = if (hasNumber) summary.number else ""
+                val name = summary.displayName.orEmpty()
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        NotesRepository.get(context).insert(number, name, text)
+                    }
+                    noteSaved = true
+                    Toast.makeText(context, "Note saved", Toast.LENGTH_SHORT).show()
+                }
+                showNote = false
+            },
+            onDismiss = { showNote = false }
+        )
+    }
+}
+
+@Composable
+private fun SummaryAction(
+    @DrawableRes iconRes: Int,
+    label: String,
+    primary: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .then(
+                if (primary) Modifier.liquidColorFill(CallGreen, shape, borderWidth = 1.2.dp)
+                else Modifier.liquidGlassSurface(shape, alpha = 0.18f, borderAlpha = 0.55f, borderWidth = 1.1.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            painterResource(iconRes),
+            contentDescription = label,
+            tint = Color.White,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
 private fun vibrateOnce(context: Context, millis: Long) {
     try {
         val vibrator = context.getSystemService(Vibrator::class.java) ?: return
@@ -855,6 +1213,116 @@ private fun RecordingIndicator(startedAtMillis: Long) {
     }
 }
 
+@Composable
+private fun CallerPill(
+    @DrawableRes iconRes: Int,
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.White.copy(alpha = 0.14f))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painterResource(iconRes),
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.9f),
+            modifier = Modifier.size(10.dp)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = text,
+            color = Color.White.copy(alpha = 0.95f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** Pulsing live call-status line: ringing prompt, animated ongoing timer, or plain state text. */
+@Composable
+private fun CallStatusLine(
+    state: InCallManager.CallUiState,
+    elapsedSeconds: Long
+) {
+    if (state.isRinging) {
+        Text(
+            text = "Incoming call…",
+            color = Color(0xFFFFE082),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center
+        )
+        return
+    }
+    if (state.isActive) {
+        val pulseTransition = rememberInfiniteTransition(label = "callTimerPulse")
+        val pulse by pulseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "callTimerPulseValue"
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .graphicsLayer {
+                        val s = 0.85f + 0.35f * pulse
+                        scaleX = s
+                        scaleY = s
+                        alpha = 0.45f + 0.55f * pulse
+                    }
+                    .clip(CircleShape)
+                    .background(CallGreen)
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text = "Ongoing call",
+                color = Color.White.copy(alpha = 0.92f),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+            if (elapsedSeconds > 0) {
+                Text(
+                    text = "  ·  ",
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = PhoneUtils.formatDuration(elapsedSeconds),
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.graphicsLayer {
+                        val s = 0.97f + 0.05f * pulse
+                        scaleX = s
+                        scaleY = s
+                        alpha = 0.82f + 0.18f * pulse
+                    }
+                )
+            }
+        }
+        return
+    }
+    Text(
+        text = callStatusText(state, elapsedSeconds),
+        color = Color.White.copy(alpha = 0.92f),
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        textAlign = TextAlign.Center
+    )
+}
+
 // ---- Incoming controls ---------------------------------------------------
 
 @Composable
@@ -869,24 +1337,39 @@ private fun IncomingCallControls(
     onRemindMe: () -> Unit,
     onRejectMessage: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SmallGlassButton(iconRes = R.drawable.ic_volume_up, label = if (speakerOn) "Speaker on" else "Speaker", onClick = onToggleSpeaker)
-        SmallGlassButton(iconRes = R.drawable.ic_chat, label = "Message", onClick = onRejectMessage)
-        if (showRemindMe) {
-            SmallGlassButton(iconRes = R.drawable.ic_bell, label = "Remind me", onClick = onRemindMe)
-        }
-    }
-    Spacer(Modifier.height(16.dp))
-
+    val context = LocalContext.current
     val effective = resolveAnswerGesture(gesture, style)
-    if (effective == "buttons") {
-        AnswerButtonsByStyle(style = style, onAnswer = onAnswer, onDecline = onDecline)
+    val bannerLayout = effective == "buttons" && style == "banner"
+    if (!bannerLayout) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SmallGlassButton(iconRes = R.drawable.ic_volume_up, label = if (speakerOn) "Speaker on" else "Speaker", onClick = onToggleSpeaker)
+            SmallGlassButton(iconRes = R.drawable.ic_chat, label = "Message", onClick = onRejectMessage)
+            if (showRemindMe) {
+                SmallGlassButton(iconRes = R.drawable.ic_bell, label = "Remind me", onClick = onRemindMe)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
     } else {
-        GestureAnswer(gesture = effective, onAnswer = onAnswer, onDecline = onDecline)
+        Spacer(Modifier.height(6.dp))
+    }
+
+    when {
+        effective == "buttons" -> AnswerButtonsByStyle(
+            style = style,
+            onAnswer = onAnswer,
+            onDecline = onDecline,
+            onMessage = onRejectMessage,
+            onUrgent = {
+                InCallManager.rejectWithMessage("Urgent? Please call me back.")
+                Toast.makeText(context, "Urgent? reply sent", Toast.LENGTH_SHORT).show()
+            }
+        )
+        effective == "glide" -> GlideAnswer(onAnswer = onAnswer, onDecline = onDecline)
+        else -> GestureAnswer(gesture = effective, onAnswer = onAnswer, onDecline = onDecline)
     }
 }
 
@@ -898,25 +1381,37 @@ private fun resolveAnswerGesture(gesture: String, style: String): String =
 private fun AnswerButtonsByStyle(
     style: String,
     onAnswer: () -> Unit,
-    onDecline: () -> Unit
+    onDecline: () -> Unit,
+    onMessage: () -> Unit = {},
+    onUrgent: () -> Unit = {}
 ) {
     when (style) {
-        "glow" -> {
+        "liquid_glass" -> {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CallCircleButton(
+                LiquidGlassAnswerButton(
                     iconRes = R.drawable.ic_call_end,
                     label = "Decline",
-                    background = CallRed,
-                    size = 68.dp,
+                    color = CallRed,
+                    modifier = Modifier.weight(1f),
                     onClick = onDecline
                 )
-                GlowAnswerButton(onClick = onAnswer)
+                LiquidGlassAnswerButton(
+                    iconRes = R.drawable.ic_call,
+                    label = "Answer",
+                    color = CallGreen,
+                    modifier = Modifier.weight(1f),
+                    onClick = onAnswer
+                )
             }
         }
+        "slider" -> SliderAnswer(onAnswer = onAnswer, onDecline = onDecline)
+        "glow" -> GlowLightControls(onAnswer = onAnswer, onDecline = onDecline)
         "aura" -> {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -927,26 +1422,12 @@ private fun AnswerButtonsByStyle(
                 AuraButton(iconRes = R.drawable.ic_call, label = "Answer", color = CallGreen, onClick = onAnswer)
             }
         }
-        "banner" -> {
-            val bannerShape = RoundedCornerShape(24.dp)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(bannerShape)
-                    .liquidGlassSurface(bannerShape, alpha = 0.22f, borderAlpha = 0.60f, borderWidth = 1.5.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 14.dp, horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BannerButton(iconRes = R.drawable.ic_call_end, label = "Decline", color = CallRed, onClick = onDecline)
-                    BannerButton(iconRes = R.drawable.ic_call, label = "Answer", color = CallGreen, onClick = onAnswer)
-                }
-            }
-        }
+        "banner" -> BannerControls(
+            onAnswer = onAnswer,
+            onDecline = onDecline,
+            onMessage = onMessage,
+            onUrgent = onUrgent
+        )
         "compact" -> {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -995,6 +1476,972 @@ private fun AnswerButtonsByStyle(
     }
 }
 
+/** Beta v2.1.30-beta.1 "Liquid Glass" style: shimmering glass pills that answer / decline. */
+@Composable
+private fun LiquidGlassAnswerButton(
+    @DrawableRes iconRes: Int,
+    label: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(pressed) {
+        if (pressed) {
+            try {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            } catch (_: Exception) {
+            }
+        }
+    }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "liquidGlassButtonScale"
+    )
+    val ripple = rememberRippleProgress(pressed)
+    val transition = rememberInfiniteTransition(label = "liquidShimmer")
+    val shimmer by transition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(animation = tween(durationMillis = 2200, easing = LinearEasing)),
+        label = "liquidShimmerProgress"
+    )
+    val glow by transition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "liquidGlow"
+    )
+    val shape = RoundedCornerShape(30.dp)
+    val indication = LocalIndication.current
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier
+                .widthIn(max = 144.dp)
+                .fillMaxWidth()
+                .height(62.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .shadow(
+                    elevation = if (pressed) 8.dp else 18.dp,
+                    shape = shape,
+                    ambientColor = color.copy(alpha = 0.50f + 0.20f * glow),
+                    spotColor = color.copy(alpha = 0.65f + 0.20f * glow)
+                )
+                .clip(shape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            lerp(color, Color.White, 0.30f).copy(alpha = 0.72f + 0.12f * glow),
+                            color.copy(alpha = 0.56f + 0.10f * glow),
+                            lerp(color, Color.Black, 0.28f).copy(alpha = 0.70f)
+                        )
+                    ),
+                    shape
+                )
+                .liquidGlassSurface(shape, alpha = 0.16f, borderAlpha = 0.72f, borderWidth = 1.5.dp)
+                .drawWithContent {
+                    drawPressRipple(ripple)
+                    val w = size.width
+                    val centerX = shimmer * w
+                    val half = w * 0.30f
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.42f), Color.Transparent),
+                            startX = centerX - half,
+                            endX = centerX + half
+                        )
+                    )
+                    drawContent()
+                }
+                .clickable(
+                    interactionSource = interaction,
+                    indication = indication,
+                    onClick = onClick
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painterResource(iconRes),
+                    contentDescription = label,
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    label,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/** Beta v2.1.30-beta.1 "Slider" style: grey glass track with a centre knob — slide right to answer, left to decline. */
+@Composable
+private fun SliderAnswer(
+    onAnswer: () -> Unit,
+    onDecline: () -> Unit
+) {
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val knobSize = 62.dp
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 360.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        val limit = ((maxWidth - knobSize) / 2 - 7.dp).coerceAtLeast(54.dp)
+        val limitPx = with(density) { limit.toPx() }
+        val thresholdPx = limitPx * 0.70f
+        val offset = remember(limitPx) { Animatable(0f) }
+        var handled by remember(limitPx) { mutableStateOf(false) }
+        var dragging by remember(limitPx) { mutableStateOf(false) }
+        val value = offset.value
+        val progress = (value / thresholdPx).coerceIn(-1f, 1f)
+        val positive = progress.coerceAtLeast(0f)
+        val negative = (-progress).coerceAtLeast(0f)
+        val accent = when {
+            value < -1f -> CallRed
+            value > 1f -> CallGreen
+            else -> Color(0xFF5D5E68)
+        }
+        val shape = RoundedCornerShape(44.dp)
+
+        val idleTransition = rememberInfiniteTransition(label = "sliderIdle")
+        val idleGlow by idleTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "sliderIdleGlow"
+        )
+        val pulseScale by idleTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.28f,
+            animationSpec = infiniteRepeatable(animation = tween(1600), repeatMode = RepeatMode.Restart),
+            label = "sliderKnobPulseScale"
+        )
+        val pulseAlpha by idleTransition.animateFloat(
+            initialValue = 0.32f,
+            targetValue = 0f,
+            animationSpec = infiniteRepeatable(animation = tween(1600), repeatMode = RepeatMode.Restart),
+            label = "sliderKnobPulseAlpha"
+        )
+        val knobScale = if (dragging) 1.08f else 1f
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(88.dp)
+                .clip(shape)
+                .shadow(
+                    elevation = 12.dp,
+                    shape = shape,
+                    ambientColor = Color.Black.copy(alpha = 0.35f),
+                    spotColor = Color.Black.copy(alpha = 0.45f)
+                )
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFFB8BAC4).copy(alpha = 0.42f + 0.08f * idleGlow),
+                            Color(0xFF555660).copy(alpha = 0.62f),
+                            Color(0xFF2C2D35).copy(alpha = 0.80f)
+                        )
+                    ),
+                    shape
+                )
+                .liquidGlassSurface(
+                    shape,
+                    alpha = 0.12f + 0.06f * idleGlow,
+                    borderAlpha = 0.52f + 0.16f * idleGlow,
+                    borderWidth = 1.5.dp
+                )
+                .background(CallRed.copy(alpha = 0.24f * negative), shape)
+                .background(CallGreen.copy(alpha = 0.24f * positive), shape)
+                .pointerInput(limitPx, thresholdPx) {
+                    var lastZone = 0
+                    fun tick() {
+                        try {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        } catch (_: Exception) {
+                        }
+                    }
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            handled = false
+                            dragging = true
+                            lastZone = 0
+                        },
+                        onDragCancel = {
+                            dragging = false
+                            lastZone = 0
+                            scope.launch { offset.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                        },
+                        onDragEnd = {
+                            dragging = false
+                            if (handled) return@detectHorizontalDragGestures
+                            val x = offset.value
+                            val decision = when {
+                                x >= thresholdPx -> "answer"
+                                x <= -thresholdPx -> "decline"
+                                else -> null
+                            }
+                            if (decision == null) {
+                                lastZone = 0
+                                scope.launch { offset.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                            } else {
+                                tick()
+                                lastZone = 0
+                                scope.launch {
+                                    handled = true
+                                    offset.animateTo(
+                                        if (decision == "answer") limitPx else -limitPx,
+                                        tween(140, easing = FastOutSlowInEasing)
+                                    )
+                                    if (decision == "answer") onAnswer() else onDecline()
+                                }
+                            }
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            scope.launch {
+                                offset.snapTo((offset.value + dragAmount).coerceIn(-limitPx, limitPx))
+                                val zone = when {
+                                    offset.value >= thresholdPx -> 1
+                                    offset.value <= -thresholdPx -> -1
+                                    else -> 0
+                                }
+                                if (zone != lastZone) {
+                                    lastZone = zone
+                                    if (zone != 0) tick()
+                                }
+                            }
+                        }
+                    )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Decline",
+                    color = CallRed.copy(
+                        alpha = ((0.72f + 0.28f * negative) * (1f - 0.90f * positive)).coerceAtLeast(0.10f)
+                    ),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.graphicsLayer {
+                        val s = 1f + 0.06f * negative
+                        scaleX = s
+                        scaleY = s
+                    }
+                )
+                Text(
+                    text = "Answer",
+                    color = CallGreen.copy(
+                        alpha = ((0.72f + 0.28f * positive) * (1f - 0.90f * negative)).coerceAtLeast(0.10f)
+                    ),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.graphicsLayer {
+                        val s = 1f + 0.06f * positive
+                        scaleX = s
+                        scaleY = s
+                    }
+                )
+            }
+            Box(
+                modifier = Modifier.offset { IntOffset(value.roundToInt(), 0) },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier
+                        .size(knobSize)
+                        .scale(pulseScale)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = pulseAlpha))
+                )
+                Box(
+                    modifier = Modifier
+                        .size(knobSize)
+                        .graphicsLayer {
+                            scaleX = knobScale
+                            scaleY = knobScale
+                        }
+                        .shadow(
+                            elevation = 14.dp,
+                            shape = CircleShape,
+                            ambientColor = accent.copy(alpha = 0.55f),
+                            spotColor = accent.copy(alpha = 0.75f)
+                        )
+                        .clip(CircleShape)
+                        .liquidColorFill(accent, CircleShape, borderWidth = 1.5.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.30f),
+                                    Color.Transparent,
+                                    Color.Transparent
+                                )
+                            ),
+                            CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painterResource(if (value < -1f) R.drawable.ic_call_end else R.drawable.ic_call),
+                        contentDescription = "Slide to answer or decline",
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Beta v2.1.30-beta.1 "Glow light" style: dark concentric pulsing rings, white answer button and a red Decline pill. */
+@Composable
+private fun GlowLightControls(
+    onAnswer: () -> Unit,
+    onDecline: () -> Unit
+) {
+    val (answerInteraction, answerPressed) = rememberPressInteraction()
+    val answerScale by animateFloatAsState(
+        targetValue = if (answerPressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "glowAnswerScale"
+    )
+    val answerRipple = rememberRippleProgress(answerPressed)
+    val (declineInteraction, declinePressed) = rememberPressInteraction()
+    val declineScale by animateFloatAsState(
+        targetValue = if (declinePressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "glowDeclineScale"
+    )
+    val declineRipple = rememberRippleProgress(declinePressed)
+    val ringTransition = rememberInfiniteTransition(label = "glowRings")
+    val ringPulse by ringTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glowRingPulse"
+    )
+    val haloScale by ringTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.18f,
+        animationSpec = infiniteRepeatable(animation = tween(1600), repeatMode = RepeatMode.Restart),
+        label = "glowHaloScale"
+    )
+    val haloAlpha by ringTransition.animateFloat(
+        initialValue = 0.30f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(animation = tween(1600), repeatMode = RepeatMode.Restart),
+        label = "glowHaloAlpha"
+    )
+    val indication = LocalIndication.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 360.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(modifier = Modifier.size(176.dp), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(168.dp)
+                    .graphicsLayer {
+                        scaleX = haloScale
+                        scaleY = haloScale
+                        alpha = haloAlpha
+                    }
+                    .clip(CircleShape)
+                    .background(Color(0xFF050914))
+            )
+            Box(
+                modifier = Modifier
+                    .size(168.dp)
+                    .graphicsLayer {
+                        val s = 1f + 0.035f * ringPulse
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .clip(CircleShape)
+                    .background(Color(0xFF070B18).copy(alpha = 0.54f))
+                    .border(1.2.dp, Color.White.copy(alpha = 0.10f + 0.08f * ringPulse), CircleShape)
+            )
+            Box(
+                modifier = Modifier
+                    .size(132.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF090E1D).copy(alpha = 0.66f))
+                    .border(1.2.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+            )
+            Box(
+                modifier = Modifier
+                    .size(98.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF0D1224).copy(alpha = 0.78f))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+            )
+            Box(
+                modifier = Modifier
+                    .size(74.dp)
+                    .graphicsLayer {
+                        scaleX = answerScale
+                        scaleY = answerScale
+                    }
+                    .shadow(
+                        elevation = if (answerPressed) 6.dp else 16.dp,
+                        shape = CircleShape,
+                        ambientColor = Color.White.copy(alpha = 0.55f),
+                        spotColor = Color.Black.copy(alpha = 0.40f)
+                    )
+                    .clip(CircleShape)
+                    .background(
+                        Brush.verticalGradient(listOf(Color.White, Color(0xFFE9EDF7), Color(0xFFD3DAEA))),
+                        CircleShape
+                    )
+                    .drawWithContent {
+                        drawPressRipple(answerRipple)
+                        drawContent()
+                    }
+                    .clickable(
+                        interactionSource = answerInteraction,
+                        indication = indication,
+                        onClick = onAnswer
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_call),
+                    contentDescription = "Answer",
+                    tint = CallGreen,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        val declineShape = RoundedCornerShape(50)
+        Row(
+            modifier = Modifier
+                .graphicsLayer {
+                    scaleX = declineScale
+                    scaleY = declineScale
+                }
+                .clip(declineShape)
+                .shadow(
+                    elevation = if (declinePressed) 4.dp else 10.dp,
+                    shape = declineShape,
+                    ambientColor = CallRed.copy(alpha = 0.55f),
+                    spotColor = CallRed.copy(alpha = 0.70f)
+                )
+                .liquidColorFill(CallRed, declineShape, borderWidth = 1.2.dp)
+                .drawWithContent {
+                    drawPressRipple(declineRipple)
+                    drawContent()
+                }
+                .clickable(
+                    interactionSource = declineInteraction,
+                    indication = indication,
+                    onClick = onDecline
+                )
+                .padding(horizontal = 22.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_call_end),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(17.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "Decline",
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/** Beta v2.1.30-beta.1 "Glide" style: glass "slide to answer" bar with a white knob and green phone icon. */
+@Composable
+private fun GlideAnswer(
+    onAnswer: () -> Unit,
+    onDecline: () -> Unit
+) {
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val knobSize = 60.dp
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 360.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        val limit = (maxWidth - knobSize - 16.dp).coerceAtLeast(76.dp)
+        val limitPx = with(density) { limit.toPx() }
+        val thresholdPx = limitPx * 0.72f
+        val offset = remember(limitPx) { Animatable(0f) }
+        var handled by remember(limitPx) { mutableStateOf(false) }
+        var dragging by remember(limitPx) { mutableStateOf(false) }
+        val value = offset.value
+        val progress = (value / thresholdPx).coerceIn(0f, 1f)
+        val shape = RoundedCornerShape(38.dp)
+        val knobScale = if (dragging) 1.06f else 1f
+
+        val pulseTransition = rememberInfiniteTransition(label = "glidePulse")
+        val pulseScale by pulseTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.26f,
+            animationSpec = infiniteRepeatable(animation = tween(1600), repeatMode = RepeatMode.Restart),
+            label = "glidePulseScale"
+        )
+        val pulseAlpha by pulseTransition.animateFloat(
+            initialValue = 0.28f,
+            targetValue = 0f,
+            animationSpec = infiniteRepeatable(animation = tween(1600), repeatMode = RepeatMode.Restart),
+            label = "glidePulseAlpha"
+        )
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(76.dp)
+                    .clip(shape)
+                    .shadow(
+                        elevation = 10.dp,
+                        shape = shape,
+                        ambientColor = CallGreen.copy(alpha = 0.18f),
+                        spotColor = Color.Black.copy(alpha = 0.30f)
+                    )
+                    .liquidGlassSurface(
+                        shape,
+                        alpha = 0.16f + 0.06f * progress,
+                        borderAlpha = 0.52f + 0.24f * progress,
+                        borderWidth = 1.5.dp
+                    )
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.20f),
+                                Color.White.copy(alpha = 0.05f)
+                            )
+                        ),
+                        shape
+                    )
+                    .background(CallGreen.copy(alpha = 0.16f * progress), shape)
+                    .pointerInput(limitPx, thresholdPx) {
+                        var crossed = false
+                        fun tick() {
+                            try {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            } catch (_: Exception) {
+                            }
+                        }
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                handled = false
+                                dragging = true
+                                crossed = false
+                            },
+                            onDragCancel = {
+                                dragging = false
+                                crossed = false
+                                scope.launch { offset.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                            },
+                            onDragEnd = {
+                                dragging = false
+                                if (handled) return@detectHorizontalDragGestures
+                                val x = offset.value
+                                if (x >= thresholdPx) {
+                                    tick()
+                                    scope.launch {
+                                        handled = true
+                                        offset.animateTo(limitPx, tween(150, easing = FastOutSlowInEasing))
+                                        onAnswer()
+                                    }
+                                } else {
+                                    crossed = false
+                                    scope.launch { offset.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                                }
+                            },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                scope.launch {
+                                    offset.snapTo((offset.value + dragAmount).coerceIn(0f, limitPx))
+                                    if (!crossed && offset.value >= thresholdPx) {
+                                        crossed = true
+                                        tick()
+                                    }
+                                }
+                            }
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "slide to answer",
+                    color = Color.White.copy(alpha = (0.82f - 0.56f * progress).coerceAtLeast(0.22f)),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 44.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 8.dp)
+                        .offset { IntOffset(value.roundToInt(), 0) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier
+                            .size(knobSize)
+                            .scale(pulseScale)
+                            .clip(CircleShape)
+                            .background(CallGreen.copy(alpha = pulseAlpha))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(knobSize)
+                            .graphicsLayer {
+                                scaleX = knobScale
+                                scaleY = knobScale
+                            }
+                            .shadow(
+                                elevation = 12.dp,
+                                shape = CircleShape,
+                                ambientColor = Color.White.copy(alpha = 0.50f),
+                                spotColor = Color.Black.copy(alpha = 0.35f)
+                            )
+                            .clip(CircleShape)
+                            .background(
+                                Brush.verticalGradient(listOf(Color.White, Color(0xFFE8EDF7), Color(0xFFD4DCEC))),
+                                CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_call),
+                            contentDescription = "Slide to answer",
+                            tint = CallGreen,
+                            modifier = Modifier.size(27.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onDecline)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_call_end),
+                    contentDescription = null,
+                    tint = CallRed,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = "Decline",
+                    color = CallRed,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/** Beta v2.1.30-beta.1 "Banner" style: Message / Urgent? chips above a glass pill with Decline · answer · Answer. */
+@Composable
+private fun BannerControls(
+    onAnswer: () -> Unit,
+    onDecline: () -> Unit,
+    onMessage: () -> Unit,
+    onUrgent: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 360.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BannerChip(iconRes = R.drawable.ic_chat, label = "Message", onClick = onMessage)
+            BannerChip(iconRes = R.drawable.ic_bell, label = "Urgent?", onClick = onUrgent)
+        }
+        Spacer(Modifier.height(8.dp))
+        val pillShape = RoundedCornerShape(36.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(78.dp)
+                .clip(pillShape)
+                .liquidGlassSurface(pillShape, alpha = 0.20f, borderAlpha = 0.60f, borderWidth = 1.5.dp)
+                .padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BannerSideAction(
+                iconRes = R.drawable.ic_call_end,
+                label = "Decline",
+                color = CallRed,
+                trailingIcon = false,
+                modifier = Modifier.weight(1f),
+                onClick = onDecline
+            )
+            BannerAnswerCircle(onClick = onAnswer)
+            BannerSideAction(
+                iconRes = R.drawable.ic_call,
+                label = "Answer",
+                color = CallGreen,
+                trailingIcon = true,
+                modifier = Modifier.weight(1f),
+                onClick = onAnswer
+            )
+        }
+    }
+}
+
+@Composable
+private fun BannerChip(
+    @DrawableRes iconRes: Int,
+    label: String,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(pressed) {
+        if (pressed) {
+            try {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            } catch (_: Exception) {
+            }
+        }
+    }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "bannerChipScale"
+    )
+    val shape = RoundedCornerShape(50)
+    val indication = LocalIndication.current
+    Row(
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .liquidGlassSurface(shape, alpha = 0.18f, borderAlpha = 0.55f, borderWidth = 1.dp)
+            .clickable(
+                interactionSource = interaction,
+                indication = indication,
+                onClick = onClick
+            )
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painterResource(iconRes),
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.92f),
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun BannerSideAction(
+    @DrawableRes iconRes: Int,
+    label: String,
+    color: Color,
+    trailingIcon: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val (interaction, pressed) = rememberPressInteraction()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "bannerSideScale"
+    )
+    val indication = LocalIndication.current
+    Row(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(
+                interactionSource = interaction,
+                indication = indication,
+                onClick = onClick
+            )
+            .padding(horizontal = 2.dp, vertical = 8.dp),
+        horizontalArrangement = if (trailingIcon) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (!trailingIcon) {
+            BannerSideIcon(iconRes = iconRes, color = color)
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            text = label,
+            color = color,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (trailingIcon) {
+            Spacer(Modifier.width(6.dp))
+            BannerSideIcon(iconRes = iconRes, color = color)
+        }
+    }
+}
+
+@Composable
+private fun BannerSideIcon(
+    @DrawableRes iconRes: Int,
+    color: Color
+) {
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.22f), CircleShape)
+            .border(1.dp, color.copy(alpha = 0.55f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painterResource(iconRes),
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(16.dp)
+        )
+    }
+}
+
+@Composable
+private fun BannerAnswerCircle(onClick: () -> Unit) {
+    val (interaction, pressed) = rememberPressInteraction()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "bannerAnswerScale"
+    )
+    val ripple = rememberRippleProgress(pressed)
+    val pulseTransition = rememberInfiniteTransition(label = "bannerAnswerPulse")
+    val glow by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "bannerAnswerGlow"
+    )
+    val indication = LocalIndication.current
+    Box(
+        modifier = Modifier
+            .size(64.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(
+                elevation = if (pressed) 6.dp else 14.dp,
+                shape = CircleShape,
+                ambientColor = CallGreen.copy(alpha = 0.55f + 0.20f * glow),
+                spotColor = CallGreen.copy(alpha = 0.70f + 0.20f * glow)
+            )
+            .clip(CircleShape)
+            .liquidColorFill(CallGreen, CircleShape, borderWidth = 1.4.dp)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.26f),
+                        Color.Transparent,
+                        Color.Transparent
+                    )
+                ),
+                CircleShape
+            )
+            .drawWithContent {
+                drawPressRipple(ripple)
+                drawContent()
+            }
+            .clickable(
+                interactionSource = interaction,
+                indication = indication,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_call),
+            contentDescription = "Answer",
+            tint = Color.White,
+            modifier = Modifier.size(27.dp)
+        )
+    }
+}
+
 @Composable
 private fun GestureAnswer(
     gesture: String,
@@ -1004,12 +2451,14 @@ private fun GestureAnswer(
     val scope = rememberCoroutineScope()
     val offset = remember(gesture) { Animatable(Offset.Zero, Offset.VectorConverter) }
     val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
     val threshold = with(density) { 105.dp.toPx() }
     val limit = with(density) { 150.dp.toPx() }
     val bobDistance = with(density) { 10.dp.toPx() }
     var handled by remember(gesture) { mutableStateOf(false) }
     var dragging by remember(gesture) { mutableStateOf(false) }
     val isUpOnly = gesture == "swipe_up_only"
+    val minimal = gesture == "swipe_up"
 
     val idleBob by rememberInfiniteTransition(label = "gestureBob").animateFloat(
         initialValue = 0f,
@@ -1099,14 +2548,19 @@ private fun GestureAnswer(
         }
     }
 
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (isUpOnly) 168.dp else 196.dp)
+    val gestureBoxModifier = Modifier
+        .fillMaxWidth()
+        .height(if (isUpOnly || minimal) 168.dp else 196.dp)
+        .then(
+            if (minimal) Modifier
+            else Modifier
                 .clip(RoundedCornerShape(28.dp))
                 .liquidGlassSurface(RoundedCornerShape(28.dp), alpha = 0.15f, borderAlpha = 0.50f, borderWidth = 1.5.dp)
                 .background(CallGreen.copy(alpha = 0.10f * progress), RoundedCornerShape(28.dp))
+        )
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = gestureBoxModifier
                 .pointerInput(gesture) {
                     detectDragGestures(
                         onDragStart = {
@@ -1124,6 +2578,10 @@ private fun GestureAnswer(
                             if (decision == null) {
                                 scope.launch { offset.animateTo(Offset.Zero) }
                             } else {
+                                try {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                } catch (_: Exception) {
+                                }
                                 scope.launch {
                                     handled = true
                                     val start = offset.value
@@ -1152,8 +2610,8 @@ private fun GestureAnswer(
         ) {
             when (gesture) {
                 "swipe_up" -> {
-                    GestureHint("↑  Swipe up to answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 14.dp), topEmphasis)
-                    GestureHint("↓  Swipe down to decline", CallRed, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), bottomEmphasis)
+                    MinimalGestureHint("↑  Swipe up to answer", Color.White, Modifier.align(Alignment.TopCenter).padding(top = 10.dp), topEmphasis)
+                    MinimalGestureHint("↓  Swipe down to decline", Color.White.copy(alpha = 0.68f), Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp), bottomEmphasis)
                 }
                 "swipe_up_only" -> {
                     GestureHint("↑  Slide up to answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 14.dp), topEmphasis)
@@ -1188,36 +2646,45 @@ private fun GestureAnswer(
                         .size(78.dp)
                         .scale(pulseScale)
                         .clip(CircleShape)
-                        .background(CallGreen.copy(alpha = pulseAlpha))
+                        .background(if (minimal) CallGreen.copy(alpha = pulseAlpha * 0.6f) else CallGreen.copy(alpha = pulseAlpha))
                 )
                 Box(
                     modifier = Modifier
-                        .size(74.dp)
+                        .size(if (minimal) 78.dp else 74.dp)
                         .shadow(
                             elevation = 18.dp,
                             shape = CircleShape,
-                            ambientColor = CallGreen.copy(alpha = 0.55f),
-                            spotColor = CallGreen.copy(alpha = 0.75f)
+                            ambientColor = if (minimal) Color.White.copy(alpha = 0.45f) else CallGreen.copy(alpha = 0.55f),
+                            spotColor = if (minimal) Color.Black.copy(alpha = 0.35f) else CallGreen.copy(alpha = 0.75f)
                         )
                         .clip(CircleShape)
-                        .liquidColorFill(CallGreen, CircleShape)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.24f),
-                                    Color.Transparent,
-                                    Color.Transparent
+                        .then(
+                            if (minimal) Modifier.background(
+                                Brush.verticalGradient(
+                                    listOf(Color.White, Color(0xFFEEF2FA), Color(0xFFD8E0F0))
+                                ),
+                                CircleShape
+                            )
+                            else Modifier
+                                .liquidColorFill(CallGreen, CircleShape)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.24f),
+                                            Color.Transparent,
+                                            Color.Transparent
+                                        )
+                                    ),
+                                    CircleShape
                                 )
-                            ),
-                            CircleShape
                         ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         painterResource(R.drawable.ic_call),
                         contentDescription = "Answer",
-                        tint = Color.White,
-                        modifier = Modifier.size(32.dp)
+                        tint = if (minimal) CallGreen else Color.White,
+                        modifier = Modifier.size(if (minimal) 36.dp else 32.dp)
                     )
                 }
             }
@@ -1233,6 +2700,31 @@ private fun GestureAnswer(
             )
         }
     }
+}
+
+@Composable
+private fun MinimalGestureHint(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    emphasis: Float = 0f
+) {
+    val e = emphasis.coerceIn(0f, 1f)
+    val baseAlpha = color.alpha
+    Text(
+        text = text,
+        color = color.copy(alpha = baseAlpha * (0.78f + 0.22f * e)),
+        style = MaterialTheme.typography.labelLarge,
+        fontStyle = FontStyle.Italic,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        modifier = modifier.graphicsLayer {
+            val s = 1f + 0.05f * e
+            scaleX = s
+            scaleY = s
+            alpha = 0.78f + 0.22f * e
+        }
+    )
 }
 
 @Composable
@@ -1330,6 +2822,15 @@ private fun AuraButton(iconRes: Int, label: String, color: Color, onClick: () ->
 private fun BannerButton(iconRes: Int, label: String, color: Color, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(pressed) {
+        if (pressed) {
+            try {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            } catch (_: Exception) {
+            }
+        }
+    }
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.92f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
@@ -1381,6 +2882,15 @@ private fun BannerButton(iconRes: Int, label: String, color: Color, onClick: () 
 private fun SmallGlassButton(iconRes: Int, label: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(pressed) {
+        if (pressed) {
+            try {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            } catch (_: Exception) {
+            }
+        }
+    }
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.93f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
@@ -1444,6 +2954,15 @@ private fun CallCircleButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(pressed) {
+        if (pressed) {
+            try {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            } catch (_: Exception) {
+            }
+        }
+    }
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.92f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
@@ -1535,10 +3054,38 @@ private fun CallPhotoRing(
         animationSpec = infiniteRepeatable(animation = tween(2200), repeatMode = RepeatMode.Reverse),
         label = "ringAlpha"
     )
+    val rippleTransition = rememberInfiniteTransition(label = "photoRingRipple")
+    val rippleScale by rippleTransition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.28f,
+        animationSpec = infiniteRepeatable(animation = tween(1700, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Restart),
+        label = "ringRippleScale"
+    )
+    val rippleAlpha by rippleTransition.animateFloat(
+        initialValue = 0.38f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(animation = tween(1700, easing = FastOutSlowInEasing), repeatMode = RepeatMode.Restart),
+        label = "ringRippleAlpha"
+    )
     Box(
         modifier = Modifier.size(size * 1.78f),
         contentAlignment = Alignment.Center
     ) {
+        if (pulse) {
+            // Hero ripple ring while the call is ringing (no layout shift: drawn inside the ring box).
+            Box(
+                modifier = Modifier
+                    .size(size * 1.62f)
+                    .graphicsLayer {
+                        scaleX = rippleScale
+                        scaleY = rippleScale
+                        alpha = rippleAlpha
+                    }
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.38f), CircleShape)
+            )
+        }
         Box(
             modifier = Modifier
                 .size(size * 1.70f)
@@ -1610,6 +3157,53 @@ private fun GlassCircleButton(
     }
 }
 
+/** Shared press interaction: light haptic tick on press + pressed-state flag for scale/rim animations. */
+@Composable
+private fun rememberPressInteraction(): Pair<MutableInteractionSource, Boolean> {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(pressed) {
+        if (pressed) {
+            try {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            } catch (_: Exception) {
+            }
+        }
+    }
+    return interaction to pressed
+}
+
+/** 0 → 1 ripple progress triggered by a press: expands and fades like a liquid-glass drop. */
+@Composable
+private fun rememberRippleProgress(pressed: Boolean): Float {
+    val ripple = remember { Animatable(0f) }
+    LaunchedEffect(pressed) {
+        if (pressed) {
+            ripple.snapTo(0f)
+            ripple.animateTo(1f, tween(durationMillis = 420, easing = FastOutSlowInEasing))
+        } else {
+            ripple.snapTo(0f)
+        }
+    }
+    return ripple.value
+}
+
+/** Draws an expanding white radial ripple inside the current clipped bounds. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPressRipple(progress: Float) {
+    if (progress <= 0f || progress >= 1f) return
+    val radius = size.minDimension * 0.25f + size.maxDimension * 0.65f * progress
+    val alpha = (1f - progress) * 0.42f
+    if (alpha <= 0.01f) return
+    drawRect(
+        brush = Brush.radialGradient(
+            colors = listOf(Color.White.copy(alpha = alpha), Color.Transparent),
+            center = center,
+            radius = radius.coerceAtLeast(1f)
+        )
+    )
+}
+
 @Composable
 private fun GlassPillButton(
     @DrawableRes iconRes: Int,
@@ -1618,22 +3212,54 @@ private fun GlassPillButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val (interaction, pressed) = rememberPressInteraction()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.93f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "glassPillScale"
+    )
+    val press by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = tween(140),
+        label = "glassPillPress"
+    )
+    val ripple = rememberRippleProgress(pressed)
+    val shape = RoundedCornerShape(22.dp)
+    val indication = LocalIndication.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier
+        modifier = modifier.graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(if (active) Color.White else Color.White.copy(alpha = 0.22f))
-                .border(
-                    1.dp,
-                    Color.White.copy(alpha = if (active) 0f else 0.32f),
-                    RoundedCornerShape(22.dp)
+                .shadow(
+                    elevation = if (pressed) 4.dp else 10.dp,
+                    shape = shape,
+                    ambientColor = Color.White.copy(alpha = 0.20f + 0.25f * press),
+                    spotColor = Color.Black.copy(alpha = 0.30f)
                 )
-                .clickable(onClick = onClick),
+                .clip(shape)
+                .background(if (active) Color.White else Color.White.copy(alpha = 0.16f), shape)
+                .liquidGlassSurface(
+                    shape,
+                    alpha = if (active) 0f else 0.16f + 0.14f * press,
+                    borderAlpha = if (active) 0f else 0.46f + 0.38f * press,
+                    borderWidth = 1.2.dp
+                )
+                .drawWithContent {
+                    drawPressRipple(ripple)
+                    drawContent()
+                }
+                .clickable(
+                    interactionSource = interaction,
+                    indication = indication,
+                    onClick = onClick
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1663,17 +3289,56 @@ private fun CompactGlassButton(
     activeTint: Color = Color(0xFF1C5FD6),
     onClick: () -> Unit
 ) {
+    val (interaction, pressed) = rememberPressInteraction()
+    val effectivePressed = pressed && enabled
+    val scale by animateFloatAsState(
+        targetValue = if (effectivePressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "compactGlassScale"
+    )
+    val press by animateFloatAsState(
+        targetValue = if (effectivePressed) 1f else 0f,
+        animationSpec = tween(140),
+        label = "compactGlassPress"
+    )
+    val ripple = rememberRippleProgress(effectivePressed)
+    val indication = LocalIndication.current
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(58.dp)
+        modifier = Modifier
+            .width(58.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
     ) {
         Box(
             modifier = Modifier
                 .size(44.dp)
+                .shadow(
+                    elevation = if (effectivePressed) 3.dp else 8.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.White.copy(alpha = 0.18f + 0.25f * press),
+                    spotColor = Color.Black.copy(alpha = 0.28f)
+                )
                 .clip(CircleShape)
-                .background(if (active) Color.White else Color.White.copy(alpha = 0.18f))
-                .border(1.dp, Color.White.copy(alpha = if (active) 0f else 0.28f), CircleShape)
-                .clickable(enabled = enabled, onClick = onClick),
+                .background(if (active) Color.White else Color.White.copy(alpha = 0.14f), CircleShape)
+                .liquidGlassSurface(
+                    CircleShape,
+                    alpha = if (active) 0f else 0.15f + 0.14f * press,
+                    borderAlpha = if (active) 0f else 0.46f + 0.38f * press,
+                    borderWidth = 1.1.dp
+                )
+                .drawWithContent {
+                    drawPressRipple(ripple)
+                    drawContent()
+                }
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interaction,
+                    indication = indication,
+                    onClick = onClick
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1700,14 +3365,40 @@ private fun CompactGlassButton(
 
 @Composable
 private fun EndCallPill(onClick: () -> Unit) {
+    val (interaction, pressed) = rememberPressInteraction()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "endCallScale"
+    )
+    val ripple = rememberRippleProgress(pressed)
+    val shape = RoundedCornerShape(50)
+    val indication = LocalIndication.current
     Box(
         modifier = Modifier
             .width(104.dp)
             .height(50.dp)
-            .shadow(10.dp, RoundedCornerShape(50), clip = false)
-            .clip(RoundedCornerShape(50))
-            .background(CallRed)
-            .clickable(onClick = onClick),
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(
+                elevation = if (pressed) 5.dp else 12.dp,
+                shape = shape,
+                ambientColor = CallRed.copy(alpha = 0.65f),
+                spotColor = CallRed.copy(alpha = 0.80f)
+            )
+            .clip(shape)
+            .liquidColorFill(CallRed, shape, borderWidth = 1.3.dp)
+            .drawWithContent {
+                drawPressRipple(ripple)
+                drawContent()
+            }
+            .clickable(
+                interactionSource = interaction,
+                indication = indication,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -1758,17 +3449,56 @@ private fun ActiveCallControls(
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut()
         ) {
-            Box(
+            val density = LocalDensity.current
+            val collapseThreshold = with(density) { 42.dp.toPx() }
+            val haptics = LocalHapticFeedback.current
+            var dragTotal by remember { mutableStateOf(0f) }
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(bottom = 14.dp),
-                contentAlignment = Alignment.Center
+                    .pointerInput(showMore) {
+                        detectVerticalDragGestures(
+                            onDragStart = { dragTotal = 0f },
+                            onDragCancel = { dragTotal = 0f },
+                            onDragEnd = { dragTotal = 0f },
+                            onVerticalDrag = { change, dragAmount ->
+                                if (dragAmount > 0f) {
+                                    change.consume()
+                                    dragTotal += dragAmount
+                                    if (dragTotal >= collapseThreshold) {
+                                        dragTotal = 0f
+                                        try {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        } catch (_: Exception) {
+                                        }
+                                        onToggleMore()
+                                    }
+                                }
+                            }
+                        )
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.Top
+                // Swipe the expanded More row down to close it (handle bar is a visual hint).
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = 8.dp)
+                        .width(34.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.45f))
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(bottom = 14.dp),
+                    contentAlignment = Alignment.Center
                 ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
                     CompactGlassButton(
                         iconRes = R.drawable.ic_pause,
                         label = if (current.isHeld) "Resume" else "Hold",
@@ -1811,6 +3541,7 @@ private fun ActiveCallControls(
                             label = "Merge",
                             onClick = onMerge
                         )
+                    }
                     }
                 }
             }

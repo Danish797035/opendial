@@ -132,6 +132,42 @@ class CustomizationStoreTest {
     }
 
     @Test
+    fun betaAnswerStylesAndCallEndedSummaryRoundTrip() {
+        assertTrue("liquid_glass" in CustomizationStore.ANSWER_STYLES)
+        assertTrue("slider" in CustomizationStore.ANSWER_STYLES)
+        assertEquals(
+            "liquid_glass",
+            CustomizationStore.normalizeSettings(AppCustomSettings(answerStyle = "liquid_glass")).answerStyle
+        )
+        assertEquals(
+            "slider",
+            CustomizationStore.normalizeSettings(AppCustomSettings(answerStyle = "slider")).answerStyle
+        )
+        // The call-ended summary stays opt-in: off by default and for older backups.
+        assertFalse(AppCustomSettings().callEndedSummary)
+        assertFalse(CustomizationStore.parseData(JSONObject()).settings.callEndedSummary)
+        val oldBackup = CustomizationStore.parseData(
+            JSONObject().put("settings", JSONObject().put("answerStyle", "liquid_glass"))
+        )
+        assertFalse(oldBackup.settings.callEndedSummary)
+        assertEquals("liquid_glass", oldBackup.settings.answerStyle)
+        // Round-trip enabled summary + new styles.
+        val json = CustomizationStore.dataToJson(
+            CustomizationData(
+                settings = AppCustomSettings(
+                    answerStyle = "slider",
+                    callEndedSummary = true,
+                    afterCallSummary = true
+                )
+            )
+        )
+        val parsed = CustomizationStore.parseData(JSONObject(json.toString()))
+        assertEquals("slider", parsed.settings.answerStyle)
+        assertTrue(parsed.settings.callEndedSummary)
+        assertTrue(parsed.settings.afterCallSummary)
+    }
+
+    @Test
     fun settingsJsonRoundTripPreservesEveryField() {
         val settings = AppCustomSettings(
             autoRedial = true,
@@ -146,6 +182,7 @@ class CustomizationStoreTest {
             showRemindMe = false,
             showFullScreenAfterAnswer = false,
             afterCallSummary = false,
+            callEndedSummary = true,
             voicemailNumber = "123",
             defaultRingtoneUri = "content://ringtone/1",
             callWaitingSound = "chime",
@@ -187,7 +224,7 @@ class CustomizationStoreTest {
         val expectedKeys = listOf(
             "autoRedial", "autoRedialIntervalMs", "autoRedialMaxCount", "answerStyle", "appIcon",
             "callScreenEnabled", "blurRadius", "tintPercent", "showAddNotes", "showRemindMe",
-            "showFullScreenAfterAnswer", "afterCallSummary", "voicemailNumber", "defaultRingtoneUri",
+            "showFullScreenAfterAnswer", "afterCallSummary", "callEndedSummary", "voicemailNumber", "defaultRingtoneUri",
             "callWaitingSound", "recentlyDeletedDays", "vibrateOnAnswer", "appRingerEnabled",
             "answerGesture", "dialPadLook", "dialPadKeySize", "dialPadDigitSize", "dialPadGap", "dialPadShape",
             "dialPadShowLetters", "dialPadHaptic", "dialPadLetterSize", "dialPadColumnGap",

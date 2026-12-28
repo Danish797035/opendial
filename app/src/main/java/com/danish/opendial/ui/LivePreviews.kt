@@ -3,6 +3,7 @@ package com.danish.opendial.ui
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloat
@@ -14,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -44,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -317,6 +321,14 @@ private fun PreviewAuraButton(
 @Composable
 private fun PreviewCallControls(style: String, gesture: String) {
     val effective = AnswerGestureResolve.resolve(gesture, style)
+    if (effective == "glide") {
+        PreviewGlideAnswer()
+        return
+    }
+    if (effective == "swipe_up") {
+        PreviewMinimalSwipe()
+        return
+    }
     if (effective != "buttons") {
         val isHorizontal = effective == "swipe_right" || effective == "swipe_left"
         Column(
@@ -331,10 +343,6 @@ private fun PreviewCallControls(style: String, gesture: String) {
                     .liquidGlassSurface(RoundedCornerShape(14.dp), alpha = 0.15f, borderAlpha = 0.50f, borderWidth = 1.dp)
             ) {
                 when (effective) {
-                    "swipe_up" -> {
-                        GestureHintLine("↑  Swipe up to answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 3.dp))
-                        GestureHintLine("↓  Swipe down to decline", CallRed, Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp))
-                    }
                     "swipe_up_only" -> {
                         GestureHintLine("↑  Slide up to answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 3.dp))
                         GestureHintLine("↓  Swipe down does nothing", Color.White.copy(alpha = 0.65f), Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp))
@@ -367,89 +375,24 @@ private fun PreviewCallControls(style: String, gesture: String) {
     }
 
     when (style) {
-        "banner" -> Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .liquidGlassSurface(RoundedCornerShape(16.dp), alpha = 0.22f, borderAlpha = 0.60f, borderWidth = 1.dp)
-                .padding(vertical = 6.dp, horizontal = 10.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                Modifier.size(34.dp).clip(CircleShape).liquidColorFill(CallRed, CircleShape, borderWidth = 1.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(painterResource(R.drawable.ic_call_end), null, tint = Color.White, modifier = Modifier.size(15.dp))
-            }
-            Box(
-                Modifier.size(34.dp).clip(CircleShape).liquidColorFill(CallGreen, CircleShape, borderWidth = 1.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(painterResource(R.drawable.ic_call), null, tint = Color.White, modifier = Modifier.size(15.dp))
-            }
-        }
-        "glow" -> Row(
+        "liquid_glass" -> Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PreviewCircle(R.drawable.ic_call_end, CallRed, 34.dp, 15.dp, "Decline")
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                val transition = rememberInfiniteTransition(label = "previewGlow")
-                val scale by transition.animateFloat(
-                    initialValue = 1f,
-                    targetValue = 1.45f,
-                    animationSpec = infiniteRepeatable(animation = tween(1100), repeatMode = RepeatMode.Restart),
-                    label = "previewGlowScale"
-                )
-                val alpha by transition.animateFloat(
-                    initialValue = 0.55f,
-                    targetValue = 0f,
-                    animationSpec = infiniteRepeatable(animation = tween(1100), repeatMode = RepeatMode.Restart),
-                    label = "previewGlowAlpha"
-                )
-                Box(contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier
-                            .size(38.dp)
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                                this.alpha = alpha
-                            }
-                            .clip(CircleShape)
-                            .background(CallGreen)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .shadow(
-                                elevation = 8.dp,
-                                shape = CircleShape,
-                                ambientColor = CallGreen.copy(alpha = 0.55f),
-                                spotColor = CallGreen.copy(alpha = 0.70f)
-                            )
-                            .clip(CircleShape)
-                            .liquidColorFill(CallGreen, CircleShape, borderWidth = 1.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.22f),
-                                        Color.Transparent,
-                                        Color.Transparent
-                                    )
-                                ),
-                                CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(painterResource(R.drawable.ic_call), null, tint = Color.White, modifier = Modifier.size(17.dp))
-                    }
-                }
-                Text("Answer", color = Color.White.copy(alpha = 0.85f), fontSize = 9.sp, fontWeight = FontWeight.Medium)
-            }
+            val glassTransition = rememberInfiniteTransition(label = "previewGlassShimmer")
+            val shimmer by glassTransition.animateFloat(
+                initialValue = -0.4f,
+                targetValue = 1.4f,
+                animationSpec = infiniteRepeatable(animation = tween(2200, easing = LinearEasing)),
+                label = "previewGlassShimmerValue"
+            )
+            PreviewGlassPill(R.drawable.ic_call_end, "Decline", CallRed, shimmer)
+            PreviewGlassPill(R.drawable.ic_call, "Answer", CallGreen, shimmer)
         }
+        "slider" -> PreviewSlider()
+        "glow" -> PreviewGlowLight()
+        "banner" -> PreviewBanner()
         "aura" -> Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -481,6 +424,478 @@ private fun PreviewCallControls(style: String, gesture: String) {
         ) {
             PreviewCircle(R.drawable.ic_call_end, CallRed, 38.dp, 16.dp, "Decline")
             PreviewCircle(R.drawable.ic_call, CallGreen, 38.dp, 16.dp, "Answer")
+        }
+    }
+}
+
+/** Mini glass "slide to answer" bar with a white knob and green phone icon. */
+@Composable
+private fun PreviewGlideAnswer() {
+    val density = LocalDensity.current
+    val knobSize = 26.dp
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        val limit = (maxWidth - knobSize - 10.dp).coerceAtLeast(40.dp)
+        val limitPx = with(density) { limit.toPx() }
+        val transition = rememberInfiniteTransition(label = "previewGlide")
+        val progress by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "previewGlideProgress"
+        )
+        val shape = RoundedCornerShape(18.dp)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp)
+                    .clip(shape)
+                    .liquidGlassSurface(shape, alpha = 0.16f, borderAlpha = 0.55f, borderWidth = 1.dp)
+                    .background(
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.04f))),
+                        shape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "slide to answer",
+                    color = Color.White.copy(alpha = (0.82f - 0.56f * progress).coerceAtLeast(0.24f)),
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 5.dp)
+                        .offset { IntOffset((progress * limitPx).roundToInt(), 0) }
+                        .size(knobSize)
+                        .shadow(4.dp, CircleShape, ambientColor = Color.White.copy(alpha = 0.45f))
+                        .clip(CircleShape)
+                        .background(Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(painterResource(R.drawable.ic_call), null, tint = CallGreen, modifier = Modifier.size(11.dp))
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_call_end), null, tint = CallRed, modifier = Modifier.size(8.dp))
+                Spacer(Modifier.width(2.dp))
+                Text("Decline", color = CallRed, fontSize = 7.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/** Mini white minimal swipe-up control with italic hints and a Message pill. */
+@Composable
+private fun PreviewMinimalSwipe() {
+    val density = LocalDensity.current
+    val transition = rememberInfiniteTransition(label = "previewMinimalSwipe")
+    val bob by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "previewMinimalBob"
+    )
+    val pulseScale by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.22f,
+        animationSpec = infiniteRepeatable(animation = tween(1500), repeatMode = RepeatMode.Restart),
+        label = "previewMinimalPulseScale"
+    )
+    val pulseAlpha by transition.animateFloat(
+        initialValue = 0.26f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(animation = tween(1500), repeatMode = RepeatMode.Restart),
+        label = "previewMinimalPulseAlpha"
+    )
+    val travelPx = with(density) { 7.dp.toPx() }
+    val knobSize = 28.dp
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .liquidGlassSurface(RoundedCornerShape(50), alpha = 0.18f, borderAlpha = 0.55f, borderWidth = 0.8.dp)
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(painterResource(R.drawable.ic_chat), null, tint = Color.White, modifier = Modifier.size(8.dp))
+            Spacer(Modifier.width(2.dp))
+            Text("Message", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "↑  Swipe up to answer",
+            color = Color.White,
+            fontSize = 8.sp,
+            fontStyle = FontStyle.Italic,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+        Box(modifier = Modifier.fillMaxWidth().height(34.dp), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier.offset { IntOffset(0, (-travelPx * bob).roundToInt()) },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier
+                        .size(knobSize)
+                        .scale(pulseScale)
+                        .clip(CircleShape)
+                        .background(CallGreen.copy(alpha = pulseAlpha))
+                )
+                Box(
+                    modifier = Modifier
+                        .size(knobSize)
+                        .shadow(4.dp, CircleShape, ambientColor = CallGreen.copy(alpha = 0.45f), spotColor = Color.Black.copy(alpha = 0.30f))
+                        .clip(CircleShape)
+                        .background(Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(painterResource(R.drawable.ic_call), null, tint = CallGreen, modifier = Modifier.size(12.dp))
+                }
+            }
+        }
+        Text(
+            "↓  Swipe down to decline",
+            color = Color.White.copy(alpha = 0.68f),
+            fontSize = 8.sp,
+            fontStyle = FontStyle.Italic,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+/** Mini grey glass slider pill with a centre knob switching red ↔ green. */
+@Composable
+private fun PreviewSlider() {
+    val density = LocalDensity.current
+    val knobSize = 30.dp
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        val limit = ((maxWidth - knobSize) / 2 - 4.dp).coerceAtLeast(30.dp)
+        val limitPx = with(density) { limit.toPx() }
+        val transition = rememberInfiniteTransition(label = "previewSlider")
+        val knob by transition.animateFloat(
+            initialValue = -1f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1700, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "previewSliderKnob"
+        )
+        val accent = when {
+            knob < -0.15f -> CallRed
+            knob > 0.15f -> CallGreen
+            else -> Color(0xFF5D5E68)
+        }
+        val shape = RoundedCornerShape(22.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .clip(shape)
+                .shadow(4.dp, shape, ambientColor = Color.Black.copy(alpha = 0.30f))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFFB8BAC4).copy(alpha = 0.42f),
+                            Color(0xFF555660).copy(alpha = 0.66f),
+                            Color(0xFF2C2D35).copy(alpha = 0.84f)
+                        )
+                    ),
+                    shape
+                )
+                .liquidGlassSurface(shape, alpha = 0.12f, borderAlpha = 0.55f, borderWidth = 1.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val declineAlpha = ((0.72f + 0.28f * (-knob).coerceAtLeast(0f)) * (1f - 0.90f * knob.coerceAtLeast(0f))).coerceIn(0.10f, 1f)
+            val answerAlpha = ((0.72f + 0.28f * knob.coerceAtLeast(0f)) * (1f - 0.90f * (-knob).coerceAtLeast(0f))).coerceIn(0.10f, 1f)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Decline", color = CallRed.copy(alpha = declineAlpha), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                Text("Answer", color = CallGreen.copy(alpha = answerAlpha), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+            }
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset((knob * limitPx).roundToInt(), 0) }
+                    .size(knobSize)
+                    .shadow(4.dp, CircleShape, ambientColor = accent.copy(alpha = 0.55f))
+                    .clip(CircleShape)
+                    .liquidColorFill(accent, CircleShape, borderWidth = 1.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painterResource(if (knob < -0.15f) R.drawable.ic_call_end else R.drawable.ic_call),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
+        }
+    }
+}
+
+/** Mini dark concentric glow rings with white phone button and red Decline pill. */
+@Composable
+private fun PreviewGlowLight() {
+    val transition = rememberInfiniteTransition(label = "previewGlowRings")
+    val pulse by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "previewGlowRingPulse"
+    )
+    val haloScale by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.20f,
+        animationSpec = infiniteRepeatable(animation = tween(1400), repeatMode = RepeatMode.Restart),
+        label = "previewGlowHaloScale"
+    )
+    val haloAlpha by transition.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(animation = tween(1400), repeatMode = RepeatMode.Restart),
+        label = "previewGlowHaloAlpha"
+    )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(modifier = Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .size(50.dp)
+                    .graphicsLayer {
+                        scaleX = haloScale
+                        scaleY = haloScale
+                        alpha = haloAlpha
+                    }
+                    .clip(CircleShape)
+                    .background(Color(0xFF050914))
+            )
+            Box(
+                Modifier
+                    .size(50.dp)
+                    .graphicsLayer {
+                        val s = 1f + 0.035f * pulse
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .clip(CircleShape)
+                    .background(Color(0xFF070B18).copy(alpha = 0.56f))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.12f + 0.08f * pulse), CircleShape)
+            )
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF090E1D).copy(alpha = 0.68f))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+            )
+            Box(
+                Modifier
+                    .size(29.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF0D1224).copy(alpha = 0.80f))
+                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+            )
+            Box(
+                modifier = Modifier
+                    .size(23.dp)
+                    .shadow(4.dp, CircleShape, ambientColor = Color.White.copy(alpha = 0.45f))
+                    .clip(CircleShape)
+                    .background(Color.White, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(painterResource(R.drawable.ic_call), null, tint = CallGreen, modifier = Modifier.size(11.dp))
+            }
+        }
+        Spacer(Modifier.height(3.dp))
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .liquidColorFill(CallRed, RoundedCornerShape(50), borderWidth = 0.8.dp)
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(painterResource(R.drawable.ic_call_end), null, tint = Color.White, modifier = Modifier.size(8.dp))
+            Spacer(Modifier.width(2.dp))
+            Text("Decline", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** Mini Message / Urgent? chips above the glass banner pill with Decline · answer · Answer. */
+@Composable
+private fun PreviewBanner() {
+    val transition = rememberInfiniteTransition(label = "previewBannerPulse")
+    val pulse by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "previewBannerPulseValue"
+    )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            PreviewMiniChip(iconRes = R.drawable.ic_chat, label = "Message")
+            PreviewMiniChip(iconRes = R.drawable.ic_bell, label = "Urgent?")
+        }
+        Spacer(Modifier.height(3.dp))
+        val pillShape = RoundedCornerShape(20.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(40.dp)
+                .clip(pillShape)
+                .liquidGlassSurface(pillShape, alpha = 0.22f, borderAlpha = 0.60f, borderWidth = 1.dp)
+                .padding(horizontal = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(17.dp)
+                        .clip(CircleShape)
+                        .background(CallRed.copy(alpha = 0.22f), CircleShape)
+                        .border(0.6.dp, CallRed.copy(alpha = 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(painterResource(R.drawable.ic_call_end), null, tint = CallRed, modifier = Modifier.size(8.dp))
+                }
+                Spacer(Modifier.width(3.dp))
+                Text("Decline", color = CallRed, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+            }
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .graphicsLayer {
+                        val s = 1f + 0.04f * pulse
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .shadow(4.dp, CircleShape, ambientColor = CallGreen.copy(alpha = 0.55f))
+                    .clip(CircleShape)
+                    .liquidColorFill(CallGreen, CircleShape, borderWidth = 0.8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(painterResource(R.drawable.ic_call), null, tint = Color.White, modifier = Modifier.size(13.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Answer", color = CallGreen, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(3.dp))
+                Box(
+                    modifier = Modifier
+                        .size(17.dp)
+                        .clip(CircleShape)
+                        .background(CallGreen.copy(alpha = 0.22f), CircleShape)
+                        .border(0.6.dp, CallGreen.copy(alpha = 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(painterResource(R.drawable.ic_call), null, tint = CallGreen, modifier = Modifier.size(8.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewMiniChip(
+    @DrawableRes iconRes: Int,
+    label: String
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .liquidGlassSurface(RoundedCornerShape(50), alpha = 0.18f, borderAlpha = 0.55f, borderWidth = 0.8.dp)
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(painterResource(iconRes), null, tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(8.dp))
+        Spacer(Modifier.width(2.dp))
+        Text(label, color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+/** Miniature Liquid Glass answer/decline pill with the same moving highlight as the call screen. */
+@Composable
+private fun PreviewGlassPill(
+    @DrawableRes iconRes: Int,
+    label: String,
+    color: Color,
+    shimmer: Float
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = Modifier
+            .width(68.dp)
+            .height(32.dp)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        color.copy(alpha = 0.58f),
+                        color.copy(alpha = 0.44f),
+                        color.copy(alpha = 0.60f)
+                    )
+                ),
+                shape
+            )
+            .liquidGlassSurface(shape, alpha = 0.16f, borderAlpha = 0.65f, borderWidth = 1.dp)
+            .drawWithContent {
+                val w = size.width
+                val centerX = shimmer * w
+                val half = w * 0.30f
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.42f), Color.Transparent),
+                        startX = centerX - half,
+                        endX = centerX + half
+                    )
+                )
+                drawContent()
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(iconRes), null, tint = Color.White, modifier = Modifier.size(13.dp))
+            Spacer(Modifier.width(3.dp))
+            Text(label, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
@@ -1039,13 +1454,14 @@ fun AutoRedialLivePreview(
 @Composable
 fun AfterCallLivePreview(
     voicemail: String,
+    summaryEnabled: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(12.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.Center
     ) {
         Row(
@@ -1053,34 +1469,36 @@ fun AfterCallLivePreview(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(10.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val accent = if (summaryEnabled) MaterialTheme.colorScheme.primary else CallGreen
             Box(
                 modifier = Modifier
                     .size(30.dp)
                     .clip(CircleShape)
-                    .background(CallGreen.copy(alpha = 0.15f)),
+                    .background(accent.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    painterResource(R.drawable.ic_check_circle),
+                    painterResource(if (summaryEnabled) R.drawable.ic_history else R.drawable.ic_check_circle),
                     contentDescription = null,
-                    tint = CallGreen,
+                    tint = accent,
                     modifier = Modifier.size(17.dp)
                 )
             }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    "Call screen closes after a call",
+                    if (summaryEnabled) "Call-ended summary is ON" else "Call screen closes after a call",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    "You go straight back to Home when the call ends",
+                    if (summaryEnabled) "Duration · recording status · Call back / Note / Done"
+                    else "You go straight back to Home when the call ends",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1088,7 +1506,45 @@ fun AfterCallLivePreview(
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        if (summaryEnabled) {
+            Spacer(Modifier.height(5.dp))
+            Row(
+                modifier = Modifier.padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(
+                    Triple(R.drawable.ic_call, "Call back", CallGreen),
+                    Triple(R.drawable.ic_notes, "Add note", CallGreen),
+                    Triple(R.drawable.ic_check, "Done", MaterialTheme.colorScheme.primary)
+                ).forEach { (icon, label, tint) ->
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(tint.copy(alpha = 0.12f))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painterResource(icon),
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(9.dp)
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        Text(
+                            label,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = tint
+                        )
+                    }
+                    Spacer(Modifier.width(5.dp))
+                }
+            }
+            Spacer(Modifier.height(5.dp))
+        } else {
+            Spacer(Modifier.height(6.dp))
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 2.dp)

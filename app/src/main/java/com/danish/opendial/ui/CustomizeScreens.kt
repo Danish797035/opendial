@@ -92,16 +92,18 @@ data class AnswerStyleInfo(
 val AnswerStyles = listOf(
     AnswerStyleInfo("two_button", "Two button", "Classic decline and answer buttons", R.drawable.ic_call),
     AnswerStyleInfo("swipe_up", "Swipe up", "Swipe up to answer, swipe down to decline", R.drawable.ic_call_received),
-    AnswerStyleInfo("glide", "Glide", "Glide the handle to answer", R.drawable.ic_style),
-    AnswerStyleInfo("simple_you", "Simple you", "Minimal swipe-up layout", R.drawable.ic_person),
-    AnswerStyleInfo("glow", "Glow light", "Pulsing glow around the answer button", R.drawable.ic_auto_awesome),
+    AnswerStyleInfo("glide", "Glide", "Slide the glass handle right to answer", R.drawable.ic_style),
+    AnswerStyleInfo("simple_you", "Simple you", "Minimal white knob with swipe up/down hints", R.drawable.ic_person),
+    AnswerStyleInfo("glow", "Glow light", "Dark pulsing rings around the white answer button", R.drawable.ic_auto_awesome),
     AnswerStyleInfo("aura", "Aura", "Soft animated aura with round buttons", R.drawable.ic_mood),
     AnswerStyleInfo("classic", "Classic", "Round buttons with labels", R.drawable.ic_call_end),
     AnswerStyleInfo("material", "Material", "Filled Material style buttons", R.drawable.ic_palette),
     AnswerStyleInfo("compact", "Compact", "Small controls for one-hand use", R.drawable.ic_call_made),
-    AnswerStyleInfo("banner", "Banner", "Answer controls in a bottom card", R.drawable.ic_grid_view),
+    AnswerStyleInfo("banner", "Banner", "Glass pill with Decline, answer circle and quick replies", R.drawable.ic_grid_view),
     AnswerStyleInfo("fullscreen", "Fullscreen", "Edge-to-edge controls over the background", R.drawable.ic_wallpaper),
-    AnswerStyleInfo("google", "Google", "Google-style answer controls", R.drawable.ic_apps)
+    AnswerStyleInfo("google", "Google", "Google-style answer controls", R.drawable.ic_apps),
+    AnswerStyleInfo("liquid_glass", "Liquid Glass", "Shimmering glass Answer and Decline pills", R.drawable.ic_auto_awesome),
+    AnswerStyleInfo("slider", "Slider", "Slide the glass bar right to answer, left to decline", R.drawable.ic_call_made)
 )
 
 fun answerStyleLabel(id: String): String = AnswerStyles.firstOrNull { it.id == id }?.label ?: "Two button"
@@ -671,7 +673,7 @@ fun AnsweringStylesScreen(vm: DialerViewModel, onBack: () -> Unit, onOpenGesture
                 onClick = onOpenGesture
             )
             Text(
-                "Choose how incoming calls look and how you answer them. All 12 styles are free and unlocked.",
+                "Choose how incoming calls look and how you answer them. All 14 styles are free and unlocked.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
@@ -2039,7 +2041,7 @@ fun AfterCallSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             height = 132.dp
         ) {
-            AfterCallLivePreview(voicemail = effectiveVoicemail)
+            AfterCallLivePreview(voicemail = effectiveVoicemail, summaryEnabled = settings.callEndedSummary)
         }
         Column(
             modifier = Modifier
@@ -2048,7 +2050,20 @@ fun AfterCallSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
                 .padding(bottom = 32.dp)
         ) {
             SectionTitle("After a call")
-            InfoCard("The call screen closes automatically as soon as a call ends — you go straight back to Home. No after-call summary screen is left open.")
+            InfoCard(
+                if (settings.callEndedSummary) {
+                    "Call-ended summary is ON: when a call ends, a small card shows the duration and recording status with Call back · Add note · Save number · Done. Tap Done (or Back) to return to Home."
+                } else {
+                    "The call screen closes automatically as soon as a call ends — you go straight back to Home. No after-call summary screen is left open."
+                }
+            )
+            SwitchRow(
+                title = "Call-ended summary",
+                subtitle = "Show duration, recording status and quick actions after a call ends (off by default)",
+                iconRes = R.drawable.ic_history,
+                checked = settings.callEndedSummary,
+                onCheckedChange = { checked -> vm.updateSettings { it.copy(callEndedSummary = checked) } }
+            )
             SectionTitle("Voicemail")
             SettingRow(
                 title = "Voicemail number",

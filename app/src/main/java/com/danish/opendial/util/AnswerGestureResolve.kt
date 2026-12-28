@@ -12,8 +12,11 @@ object AnswerGestureResolve {
 
     fun resolve(gesture: String, style: String): String {
         if (gesture in explicit) return gesture
-        return if (style == "swipe_up" || style == "glide" || style == "simple_you") "swipe_up"
-        else "buttons"
+        return when (style) {
+            "swipe_up", "simple_you" -> "swipe_up"
+            "glide" -> "glide"
+            else -> "buttons"
+        }
     }
 
     /** Short human-readable summary of the effective controls. */
@@ -23,7 +26,8 @@ object AnswerGestureResolve {
         "swipe_right" -> "Swipe right to answer · left to decline"
         "swipe_left" -> "Swipe left to answer · right to decline"
         "swipe_any" -> "Swipe right / up to answer · left / down to decline"
-        else -> "Decline and answer buttons"
+        "glide" -> "Slide right to answer"
+        else -> if (style == "slider") "Slide right to answer · left to decline" else "Decline and answer buttons"
     }
 
     /**

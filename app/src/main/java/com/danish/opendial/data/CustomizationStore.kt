@@ -450,7 +450,8 @@ class CustomizationStore(context: Context) {
     companion object {
         val ANSWER_STYLES = listOf(
             "two_button", "swipe_up", "glide", "glow", "aura", "simple_you",
-            "classic", "material", "compact", "banner", "fullscreen", "google"
+            "classic", "material", "compact", "banner", "fullscreen", "google",
+            "liquid_glass", "slider"
         )
         val PROFILE_ACTIONS = listOf("none", "reject_unknown", "reject_all")
         val ANSWER_GESTURES = listOf("style", "buttons", "swipe_up", "swipe_right", "swipe_left", "swipe_any", "swipe_up_only")
@@ -486,6 +487,7 @@ class CustomizationStore(context: Context) {
             return s.copy(
                 answerStyle = style,
                 answerGesture = gesture,
+                callEndedSummary = s.callEndedSummary,
                 appIcon = icon,
                 blurRadius = s.blurRadius.coerceIn(0, 25),
                 tintPercent = s.tintPercent.coerceIn(0, 80),
@@ -551,6 +553,7 @@ class CustomizationStore(context: Context) {
                     .put("showRemindMe", s.showRemindMe)
                     .put("showFullScreenAfterAnswer", s.showFullScreenAfterAnswer)
                     .put("afterCallSummary", s.afterCallSummary)
+                    .put("callEndedSummary", s.callEndedSummary)
                     .put("voicemailNumber", s.voicemailNumber)
                     .put("defaultRingtoneUri", s.defaultRingtoneUri)
                     .put("callWaitingSound", s.callWaitingSound)
@@ -645,6 +648,7 @@ class CustomizationStore(context: Context) {
                 showRemindMe = o.optBoolean("showRemindMe", true),
                 showFullScreenAfterAnswer = o.optBoolean("showFullScreenAfterAnswer", true),
                 afterCallSummary = o.optBoolean("afterCallSummary", true),
+                callEndedSummary = o.optBoolean("callEndedSummary", false),
                 voicemailNumber = o.optString("voicemailNumber", "").trim(),
                 defaultRingtoneUri = o.optString("defaultRingtoneUri", "").trim(),
                 callWaitingSound = o.optString("callWaitingSound", "default").ifBlank { "default" },
