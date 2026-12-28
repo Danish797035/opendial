@@ -46,7 +46,8 @@ class CustomizationStore(context: Context) {
 
     fun setAnswerStyle(style: String): CustomizationData {
         val safe = if (style in ANSWER_STYLES) style else "two_button"
-        return updateSettings { it.copy(answerStyle = safe) }
+        // Picking a style clears any explicit gesture override so its pickup layout shows.
+        return updateSettings { it.copy(answerStyle = safe, answerGesture = "style") }
     }
 
     fun setAppIcon(id: String): CustomizationData =

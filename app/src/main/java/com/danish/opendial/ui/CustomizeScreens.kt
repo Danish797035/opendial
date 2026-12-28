@@ -667,13 +667,26 @@ fun AnsweringStylesScreen(vm: DialerViewModel, onBack: () -> Unit, onOpenGesture
         ) {
             SettingRow(
                 title = "Call pick gesture",
-                subtitle = answerGestureLabel(vm.custom.settings.answerGesture) +
-                    " · choose swipe direction, buttons or any direction",
+                subtitle = if (settings.answerGesture == AnswerGestureResolve.STYLE_PICK_GESTURE) {
+                    "Match answering style · each style uses its own pickup layout"
+                } else {
+                    answerGestureLabel(settings.answerGesture) +
+                        " · overrides style layouts — tap a style to match it"
+                },
                 iconRes = R.drawable.swipe_fill,
                 onClick = onOpenGesture
             )
+            if (settings.answerGesture != AnswerGestureResolve.STYLE_PICK_GESTURE) {
+                InfoCard(
+                    "Call pick gesture \"${answerGestureLabel(settings.answerGesture)}\" is overriding the " +
+                        "style layout in the live preview and incoming calls. Tap any style below to switch " +
+                        "back to Match answering style and see that style's pickup layout."
+                )
+            }
             Text(
-                "Choose how incoming calls look and how you answer them. All 14 styles are free and unlocked.",
+                "Choose how incoming calls look and how you answer them. Picking a style applies its own " +
+                    "pickup layout and resets Call pick gesture to Match answering style. All 14 styles are " +
+                    "free and unlocked.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
@@ -761,7 +774,7 @@ fun AnswerGestureScreen(vm: DialerViewModel, onBack: () -> Unit) {
                 .padding(bottom = 32.dp)
         ) {
             Text(
-                "Choose how you pick up and reject incoming calls. The gesture works with every answering style — explicit gestures override a style's own swipe layout.",
+                "Choose how you pick up and reject incoming calls. The gesture works with every answering style — explicit gestures override a style's own swipe layout (tapping a style in Answering style switches back to Match answering style).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)

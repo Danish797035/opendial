@@ -38,6 +38,20 @@ class AnswerGestureResolveTest {
     }
 
     @Test
+    fun stylePickResetsOverrideSoStyleLayoutShows() {
+        val gestureAfterPick = AnswerGestureResolve.STYLE_PICK_GESTURE
+        assertEquals("style", gestureAfterPick)
+        // Every reference-image style resolves to its own pickup layout after a style tap.
+        assertEquals("buttons", AnswerGestureResolve.resolve(gestureAfterPick, "slider"))
+        assertEquals("buttons", AnswerGestureResolve.resolve(gestureAfterPick, "glow"))
+        assertEquals("buttons", AnswerGestureResolve.resolve(gestureAfterPick, "banner"))
+        assertEquals("glide", AnswerGestureResolve.resolve(gestureAfterPick, "glide"))
+        assertEquals("swipe_up", AnswerGestureResolve.resolve(gestureAfterPick, "swipe_up"))
+        assertEquals("swipe_up", AnswerGestureResolve.resolve(gestureAfterPick, "simple_you"))
+        assertEquals("buttons", AnswerGestureResolve.resolve(gestureAfterPick, "liquid_glass"))
+    }
+
+    @Test
     fun betaStylesUseButtonsAndSliderLabel() {
         assertEquals("buttons", AnswerGestureResolve.resolve("style", "liquid_glass"))
         assertEquals("buttons", AnswerGestureResolve.resolve("style", "slider"))

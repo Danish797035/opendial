@@ -28,6 +28,7 @@ import com.danish.opendial.data.NotesRepository
 import com.danish.opendial.data.PrefsStore
 import com.danish.opendial.data.RecentlyDeletedRepository
 import com.danish.opendial.data.UiPrefs
+import com.danish.opendial.util.AnswerGestureResolve
 import com.danish.opendial.util.AppIcons
 import com.danish.opendial.util.NoteReminders
 import com.danish.opendial.util.PhoneUtils
@@ -567,7 +568,10 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setAnswerStyle(style: String) {
-        updateSettings { it.copy(answerStyle = style) }
+        // Picking a style clears any explicit gesture override so its pickup layout shows.
+        updateSettings {
+            it.copy(answerStyle = style, answerGesture = AnswerGestureResolve.STYLE_PICK_GESTURE)
+        }
     }
 
     fun applyAppIcon(id: String) {

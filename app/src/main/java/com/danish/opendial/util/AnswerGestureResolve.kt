@@ -10,6 +10,14 @@ object AnswerGestureResolve {
         "buttons", "swipe_up", "swipe_right", "swipe_left", "swipe_any", "swipe_up_only"
     )
 
+    /**
+     * Call pick gesture saved when the user taps an answering style. Explicit swipe/tap
+     * overrides are cleared so the chosen style's own pickup layout is shown in the live
+     * previews and on incoming calls; the user can still re-apply an override later from
+     * the Call pick gesture screen.
+     */
+    const val STYLE_PICK_GESTURE = "style"
+
     fun resolve(gesture: String, style: String): String {
         if (gesture in explicit) return gesture
         return when (style) {
