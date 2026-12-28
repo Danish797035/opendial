@@ -338,6 +338,7 @@ fun RecentsTab(
     filter: RecentFilter,
     onOpenDialpad: () -> Unit,
     onOpenContact: (String) -> Unit,
+    onOpenHistory: (String) -> Unit,
     onRequestPermissions: () -> Unit,
     onRequestDefaultDialer: () -> Unit
 ) {
@@ -599,8 +600,6 @@ fun RecentsTab(
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        RecentAction(R.drawable.ic_call, "Call now") { PhoneUtils.call(context, item.number) }
-                                        Spacer(Modifier.width(30.dp))
                                         if (contact != null) {
                                             RecentAction(R.drawable.ic_view_contact, "Profile") { onOpenContact(item.number) }
                                         } else {
@@ -609,7 +608,7 @@ fun RecentsTab(
                                         Spacer(Modifier.width(30.dp))
                                         RecentAction(R.drawable.ic_chat, "Message") { PhoneUtils.sendSms(context, item.number) }
                                         Spacer(Modifier.width(30.dp))
-                                        RecentAction(R.drawable.ic_history, "Call") { PhoneUtils.call(context, item.number) }
+                                        RecentAction(R.drawable.ic_history, "History") { onOpenHistory(item.number) }
                                     }
                                 }
                             }

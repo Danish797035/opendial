@@ -1,6 +1,7 @@
 package com.danish.opendial.ui
 
 import android.provider.CallLog
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +54,9 @@ import com.danish.opendial.R
 import com.danish.opendial.data.BackgroundType
 import com.danish.opendial.data.CallLogItem
 import com.danish.opendial.data.ContactsRepository
+import com.danish.opendial.data.RecordingItem
+import com.danish.opendial.data.RecordingsRepository
+import com.danish.opendial.ui.components.ConfirmDialog
 import com.danish.opendial.ui.components.ContactAvatar
 import com.danish.opendial.ui.components.EmptyState
 import com.danish.opendial.ui.components.SettingRow
@@ -526,29 +530,95 @@ fun ContactHistoryScreen(
     rawNumber: String,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val normalized = PhoneUtils.normalize(rawNumber)
     val contact = vm.findContact(rawNumber)
     val items = remember(vm.callLog, normalized) {
         vm.callLog.filter { PhoneUtils.normalize(it.number) == normalized }
     }
+    var recordings by remember(rawNumber, contact?.name) {
+        mutableStateOf(RecordingsRepository.listForNumber(context, rawNumber, contact?.name))
+    }
+    val playback = rememberRecordingPlayback()
+    var pendingDelete by remember { mutableStateOf<RecordingItem?>(null) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = contact?.name ?: rawNumber, onBack = onBack)
-        if (items.isEmpty()) {
-            EmptyState(
-                iconRes = R.drawable.ic_history,
-                title = "No history",
-                message = "No calls with this number were found in the call log."
-            )
-        } else {
-            androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize()) {
+            item(key = "call_history_header") {
+                HistorySectionTitle("Call history")
+            }
+            if (items.isEmpty()) {
+                item(key = "call_history_empty") {
+                    HistoryEmptyNote("No calls with this number were found in the call log.")
+                }
+            } else {
                 items(items, key = { it.id }) { item ->
                     HistoryRow(item, showCallButton = true)
                 }
             }
+            item(key = "recordings_header") {
+                HistorySectionTitle("Recordings")
+            }
+            if (recordings.isEmpty()) {
+                item(key = "recordings_empty") {
+                    HistoryEmptyNote("No recordings for this number. During a call tap More → Record to save one.")
+                }
+            } else {
+                items(recordings, key = { it.path }) { item ->
+                    RecordingRow(
+                        item = item,
+                        playing = playback.playingPath == item.path,
+                        onPlay = { playback.toggle(item) },
+                        onDelete = { pendingDelete = item }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
         }
     }
+
+    pendingDelete?.let { item ->
+        ConfirmDialog(
+            title = "Delete recording?",
+            message = "${item.title} will be permanently deleted from this phone.",
+            onConfirm = {
+                if (playback.playingPath == item.path) playback.release()
+                val deleted = RecordingsRepository.delete(item)
+                recordings = RecordingsRepository.listForNumber(context, rawNumber, contact?.name)
+                Toast.makeText(
+                    context,
+                    if (deleted) "Recording deleted" else "Could not delete recording",
+                    Toast.LENGTH_SHORT
+                ).show()
+                pendingDelete = null
+            },
+            onDismiss = { pendingDelete = null }
+        )
+    }
+}
+
+@Composable
+private fun HistorySectionTitle(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp)
+    )
+}
+
+@Composable
+private fun HistoryEmptyNote(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+    )
 }

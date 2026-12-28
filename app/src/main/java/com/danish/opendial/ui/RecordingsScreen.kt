@@ -1,5 +1,6 @@
 package com.danish.opendial.ui
 
+import android.content.Context
 import android.media.MediaPlayer
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -25,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,15 +50,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@Composable
-fun RecordingsScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    var recordings by remember { mutableStateOf(RecordingsRepository.list(context)) }
-    var playingPath by remember { mutableStateOf<String?>(null) }
-    var player by remember { mutableStateOf<MediaPlayer?>(null) }
-    var pendingDelete by remember { mutableStateOf<RecordingItem?>(null) }
+@Stable
+class RecordingPlayback internal constructor(private val context: Context) {
+    var playingPath by mutableStateOf<String?>(null)
+        private set
 
-    fun releasePlayer() {
+    private var player: MediaPlayer? = null
+
+    fun release() {
         try {
             player?.stop()
         } catch (_: Exception) {
@@ -69,31 +70,45 @@ fun RecordingsScreen(onBack: () -> Unit) {
         playingPath = null
     }
 
-    DisposableEffect(Unit) {
-        onDispose { releasePlayer() }
-    }
-
-    fun togglePlay(item: RecordingItem) {
+    fun toggle(item: RecordingItem) {
         if (playingPath == item.path) {
-            releasePlayer()
+            release()
             return
         }
-        releasePlayer()
+        release()
         try {
             val mp = MediaPlayer()
             mp.setDataSource(item.path)
             mp.prepare()
             mp.setOnCompletionListener {
-                releasePlayer()
+                release()
             }
             mp.start()
             player = mp
             playingPath = item.path
         } catch (_: Exception) {
-            releasePlayer()
+            release()
             Toast.makeText(context, "Could not play this recording", Toast.LENGTH_SHORT).show()
         }
     }
+}
+
+@Composable
+fun rememberRecordingPlayback(): RecordingPlayback {
+    val context = LocalContext.current
+    val playback = remember(context) { RecordingPlayback(context) }
+    DisposableEffect(playback) {
+        onDispose { playback.release() }
+    }
+    return playback
+}
+
+@Composable
+fun RecordingsScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    var recordings by remember { mutableStateOf(RecordingsRepository.list(context)) }
+    val playback = rememberRecordingPlayback()
+    var pendingDelete by remember { mutableStateOf<RecordingItem?>(null) }
 
     Column(
         modifier = Modifier
@@ -123,8 +138,8 @@ fun RecordingsScreen(onBack: () -> Unit) {
                 items(recordings, key = { it.path }) { item ->
                     RecordingRow(
                         item = item,
-                        playing = playingPath == item.path,
-                        onPlay = { togglePlay(item) },
+                        playing = playback.playingPath == item.path,
+                        onPlay = { playback.toggle(item) },
                         onDelete = { pendingDelete = item }
                     )
                     Spacer(Modifier.height(8.dp))
@@ -138,8 +153,7 @@ fun RecordingsScreen(onBack: () -> Unit) {
             title = "Delete recording?",
             message = "${item.title} will be permanently deleted from this phone.",
             onConfirm = {
-                val wasPlaying = playingPath == item.path
-                if (wasPlaying) releasePlayer()
+                if (playback.playingPath == item.path) playback.release()
                 val deleted = RecordingsRepository.delete(item)
                 recordings = RecordingsRepository.list(context)
                 Toast.makeText(
@@ -155,7 +169,7 @@ fun RecordingsScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun RecordingRow(
+internal fun RecordingRow(
     item: RecordingItem,
     playing: Boolean,
     onPlay: () -> Unit,

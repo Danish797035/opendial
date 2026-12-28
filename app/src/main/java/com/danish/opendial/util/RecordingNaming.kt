@@ -26,4 +26,27 @@ object RecordingNaming {
         val raw = match?.groupValues?.get(1) ?: withoutPrefix
         return raw.replace('_', ' ').trim().ifEmpty { "Unknown" }
     }
+
+    /** Last 10 digits, matching PhoneUtils.normalize for number comparison. */
+    private fun normalizedDigits(raw: String): String {
+        val digits = raw.filter { it.isDigit() }
+        return if (digits.length > 10) digits.takeLast(10) else digits
+    }
+
+    /**
+     * True when a saved recording's label belongs to the given number/contact.
+     * Recordings are named with the caller name when known, otherwise with the number,
+     * so both cases are checked.
+     */
+    fun matchesNumber(label: String, rawNumber: String, contactName: String? = null): Boolean {
+        val numberDigits = normalizedDigits(rawNumber)
+        if (numberDigits.length >= 3) {
+            val looksLikeNumber = label.isNotEmpty() && label.all {
+                it.isDigit() || it == '+' || it == ' ' || it == '-' || it == '(' || it == ')'
+            }
+            if (looksLikeNumber && normalizedDigits(label) == numberDigits) return true
+        }
+        if (!contactName.isNullOrBlank() && sanitizeLabel(label) == sanitizeLabel(contactName)) return true
+        return false
+    }
 }

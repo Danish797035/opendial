@@ -38,6 +38,10 @@ object RecordingsRepository {
             .orEmpty()
     }
 
+    /** Recordings whose label matches the number or the saved contact name. */
+    fun listForNumber(context: Context, rawNumber: String, contactName: String? = null): List<RecordingItem> =
+        list(context).filter { RecordingNaming.matchesNumber(it.title, rawNumber, contactName) }
+
     fun delete(item: RecordingItem): Boolean =
         try {
             item.file.delete()

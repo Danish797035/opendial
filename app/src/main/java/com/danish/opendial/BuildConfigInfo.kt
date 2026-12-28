@@ -2,6 +2,6 @@ package com.danish.opendial
 
 /** Kept in sync with versionCode / versionName in app/build.gradle.kts. */
 object BuildConfigInfo {
-    const val VERSION_NAME = "2.1.25"
-    const val VERSION_CODE = 29
+    const val VERSION_NAME = "2.1.26"
+    const val VERSION_CODE = 30
 }
