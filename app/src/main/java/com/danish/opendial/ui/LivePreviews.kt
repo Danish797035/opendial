@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
@@ -62,6 +63,10 @@ import com.danish.opendial.ui.components.ContactAvatar
 import com.danish.opendial.ui.theme.CallGreen
 import com.danish.opendial.ui.theme.CallRed
 import com.danish.opendial.ui.theme.LocalAccentColor
+import com.danish.opendial.ui.theme.PickupAnswerDeep
+import com.danish.opendial.ui.theme.PickupAnswerGreen
+import com.danish.opendial.ui.theme.PickupAnswerLight
+import com.danish.opendial.ui.theme.PickupDeclineRed
 import com.danish.opendial.util.AnswerGestureResolve
 import com.danish.opendial.util.PhoneUtils
 
@@ -156,18 +161,76 @@ private fun PreviewCircle(
 private fun GestureHintLine(text: String, color: Color, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(50)
     val baseAlpha = color.alpha
+    val readable = lerp(color, Color.White, 0.52f)
     Text(
         text = text,
-        color = color,
+        color = readable,
         fontSize = 8.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         maxLines = 1,
         modifier = modifier
+            .shadow(2.dp, shape, ambientColor = color.copy(alpha = 0.55f), spotColor = color.copy(alpha = 0.65f))
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.08f), shape)
-            .background(color.copy(alpha = baseAlpha * 0.12f), shape)
-            .border(0.8.dp, color.copy(alpha = baseAlpha * 0.55f), shape)
-            .padding(horizontal = 5.dp, vertical = 1.dp)
+            .background(
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent)),
+                shape
+            )
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        color.copy(alpha = baseAlpha * 0.34f),
+                        color.copy(alpha = baseAlpha * 0.16f)
+                    )
+                ),
+                shape
+            )
+            .border(
+                width = 0.8.dp,
+                brush = Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.50f), color.copy(alpha = baseAlpha * 0.50f))
+                ),
+                shape = shape
+            )
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    )
+}
+
+/** Direction-aware green/red Material gradient behind a mini gesture panel. */
+private fun pickupPanelBrush(gesture: String): Brush = when (gesture) {
+    "swipe_up_only" -> Brush.verticalGradient(
+        listOf(
+            PickupAnswerGreen.copy(alpha = 0.34f),
+            Color.Transparent,
+            Color.White.copy(alpha = 0.05f)
+        )
+    )
+    "swipe_right" -> Brush.horizontalGradient(
+        listOf(
+            PickupDeclineRed.copy(alpha = 0.32f),
+            Color.Transparent,
+            PickupAnswerGreen.copy(alpha = 0.32f)
+        )
+    )
+    "swipe_left" -> Brush.horizontalGradient(
+        listOf(
+            PickupAnswerGreen.copy(alpha = 0.32f),
+            Color.Transparent,
+            PickupDeclineRed.copy(alpha = 0.32f)
+        )
+    )
+    "swipe_any" -> Brush.linearGradient(
+        listOf(
+            PickupAnswerGreen.copy(alpha = 0.28f),
+            Color.Transparent,
+            PickupDeclineRed.copy(alpha = 0.28f)
+        )
+    )
+    else -> Brush.verticalGradient(
+        listOf(
+            PickupAnswerGreen.copy(alpha = 0.34f),
+            Color.Transparent,
+            PickupDeclineRed.copy(alpha = 0.34f)
+        )
     )
 }
 
@@ -175,8 +238,8 @@ private fun GestureHintLine(text: String, color: Color, modifier: Modifier = Mod
 @Composable
 private fun PreviewGestureHandle(gesture: String) {
     val density = LocalDensity.current
-    val travelX = with(density) { 22.dp.toPx() }
-    val travelY = with(density) { 8.dp.toPx() }
+    val travelX = with(density) { 24.dp.toPx() }
+    val travelY = with(density) { 9.dp.toPx() }
     val directions = remember(gesture) { AnswerGestureResolve.demoDirections(gesture) }
     val offset = remember(gesture) { Animatable(Offset.Zero, Offset.VectorConverter) }
     LaunchedEffect(gesture) {
@@ -214,33 +277,43 @@ private fun PreviewGestureHandle(gesture: String) {
             .offset { IntOffset(offset.value.x.roundToInt(), offset.value.y.roundToInt()) },
         contentAlignment = Alignment.Center
     ) {
+        // Soft halo ring + pulse ring behind the glossy knob.
         Box(
             Modifier
-                .size(26.dp)
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(PickupAnswerGreen.copy(alpha = 0.12f))
+                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+        )
+        Box(
+            Modifier
+                .size(30.dp)
                 .scale(pulseScale)
                 .clip(CircleShape)
-                .background(CallGreen.copy(alpha = pulseAlpha))
+                .background(PickupAnswerGreen.copy(alpha = pulseAlpha))
         )
         Box(
             modifier = Modifier
-                .size(26.dp)
+                .size(30.dp)
                 .shadow(
-                    elevation = 4.dp,
+                    elevation = 6.dp,
                     shape = CircleShape,
-                    ambientColor = CallGreen.copy(alpha = 0.50f),
-                    spotColor = CallGreen.copy(alpha = 0.65f)
+                    ambientColor = PickupAnswerGreen.copy(alpha = 0.60f),
+                    spotColor = PickupAnswerDeep.copy(alpha = 0.75f)
                 )
                 .clip(CircleShape)
-                .liquidColorFill(CallGreen, CircleShape, borderWidth = 1.dp)
                 .background(
                     Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.24f),
-                            Color.Transparent,
-                            Color.Transparent
-                        )
+                        listOf(PickupAnswerLight, PickupAnswerGreen, PickupAnswerDeep)
                     ),
                     CircleShape
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.80f), PickupAnswerDeep.copy(alpha = 0.45f))
+                    ),
+                    shape = CircleShape
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -248,7 +321,7 @@ private fun PreviewGestureHandle(gesture: String) {
                 painterResource(R.drawable.ic_call),
                 contentDescription = "Answer",
                 tint = Color.White,
-                modifier = Modifier.size(12.dp)
+                modifier = Modifier.size(14.dp)
             )
         }
     }
@@ -331,6 +404,7 @@ private fun PreviewCallControls(style: String, gesture: String) {
     }
     if (effective != "buttons") {
         val isHorizontal = effective == "swipe_right" || effective == "swipe_left"
+        val panelShape = RoundedCornerShape(16.dp)
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -338,28 +412,36 @@ private fun PreviewCallControls(style: String, gesture: String) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (isHorizontal) 56.dp else 76.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .liquidGlassSurface(RoundedCornerShape(14.dp), alpha = 0.15f, borderAlpha = 0.50f, borderWidth = 1.dp)
+                    .height(if (isHorizontal) 58.dp else 78.dp)
+                    .clip(panelShape)
+                    .liquidGlassSurface(panelShape, alpha = 0.16f, borderAlpha = 0.58f, borderWidth = 1.dp)
+                    .background(pickupPanelBrush(effective), panelShape)
+                    .border(
+                        width = 0.8.dp,
+                        brush = Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.38f), Color.Transparent, Color.White.copy(alpha = 0.12f))
+                        ),
+                        shape = panelShape
+                    )
             ) {
                 when (effective) {
                     "swipe_up_only" -> {
-                        GestureHintLine("↑  Slide up to answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 3.dp))
-                        GestureHintLine("↓  Swipe down does nothing", Color.White.copy(alpha = 0.65f), Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp))
+                        GestureHintLine("↑  Slide up to answer", PickupAnswerGreen, Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
+                        GestureHintLine("↓  Swipe down does nothing", Color.White.copy(alpha = 0.65f), Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp))
                     }
                     "swipe_right" -> {
-                        GestureHintLine("← Decline", CallRed, Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
-                        GestureHintLine("Answer →", CallGreen, Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
+                        GestureHintLine("← Decline", PickupDeclineRed, Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
+                        GestureHintLine("Answer →", PickupAnswerGreen, Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
                     }
                     "swipe_left" -> {
-                        GestureHintLine("← Answer", CallGreen, Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
-                        GestureHintLine("Decline →", CallRed, Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
+                        GestureHintLine("← Answer", PickupAnswerGreen, Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
+                        GestureHintLine("Decline →", PickupDeclineRed, Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
                     }
                     "swipe_any" -> {
-                        GestureHintLine("↑ Answer", CallGreen, Modifier.align(Alignment.TopCenter).padding(top = 3.dp))
-                        GestureHintLine("↓ Decline", CallRed, Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp))
-                        GestureHintLine("← Decline", CallRed, Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
-                        GestureHintLine("Answer →", CallGreen, Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
+                        GestureHintLine("↑ Answer", PickupAnswerGreen, Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
+                        GestureHintLine("↓ Decline", PickupDeclineRed, Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp))
+                        GestureHintLine("← Decline", PickupDeclineRed, Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
+                        GestureHintLine("Answer →", PickupAnswerGreen, Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
                     }
                 }
                 Box(modifier = Modifier.align(Alignment.Center)) {
@@ -368,7 +450,7 @@ private fun PreviewCallControls(style: String, gesture: String) {
             }
             if (effective == "swipe_up_only") {
                 Spacer(Modifier.height(4.dp))
-                PreviewCircle(R.drawable.ic_call_end, CallRed, 26.dp, 11.dp)
+                PreviewCircle(R.drawable.ic_call_end, PickupDeclineRed, 28.dp, 12.dp)
             }
         }
         return

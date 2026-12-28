@@ -1,6 +1,8 @@
 package com.danish.opendial.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -154,6 +157,28 @@ val AnswerGestures = listOf(
 )
 
 fun answerGestureLabel(id: String): String = AnswerGestures.firstOrNull { it.id == id }?.label ?: "Match answering style"
+
+/** Grouped Material sections shown on the Call pick gesture screen. */
+internal data class AnswerGestureGroup(val title: String, val ids: List<String>)
+
+internal val AnswerGestureGroups = listOf(
+    AnswerGestureGroup("AUTOMATIC", listOf("style")),
+    AnswerGestureGroup("TAP", listOf("buttons")),
+    AnswerGestureGroup("SWIPE GESTURES", listOf("swipe_up", "swipe_right", "swipe_left", "swipe_any")),
+    AnswerGestureGroup("HYBRID", listOf("swipe_up_only"))
+)
+
+/** Material accent colour for each call-pick gesture card (works on light and dark themes). */
+internal fun answerGestureAccent(id: String): Color = when (id) {
+    "style" -> Color(0xFF7C3AED) // violet
+    "buttons" -> Color(0xFF0D9488) // teal
+    "swipe_up" -> Color(0xFF16A34A) // green
+    "swipe_right" -> Color(0xFF2563EB) // blue
+    "swipe_left" -> Color(0xFF0891B2) // cyan
+    "swipe_any" -> Color(0xFFD97706) // amber
+    "swipe_up_only" -> Color(0xFFDB2777) // pink
+    else -> Color(0xFF6366F1)
+}
 
 fun dialPadShapeLabel(id: String): String = when (id) {
     "circle" -> "Circle"
@@ -750,10 +775,105 @@ fun AnsweringStylesScreen(vm: DialerViewModel, onBack: () -> Unit, onOpenGesture
 
 // ---- Call pick gesture ---------------------------------------------------
 
+/** Mobile-friendly Material card for one call-pick gesture option. */
+@Composable
+private fun GestureOptionCard(
+    gesture: AnswerGestureInfo,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(20.dp)
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) accent.copy(alpha = 0.95f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        animationSpec = tween(220),
+        label = "gestureOptionBorder"
+    )
+    val iconTileShape = RoundedCornerShape(15.dp)
+    val checkColor by animateColorAsState(
+        targetValue = if (selected) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+        animationSpec = tween(220),
+        label = "gestureOptionCheck"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onClick)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        accent.copy(alpha = if (selected) 0.24f else 0.08f),
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (selected) 0.72f else 0.46f)
+                    )
+                ),
+                shape
+            )
+            .border(if (selected) 1.6.dp else 1.dp, borderColor, shape)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(iconTileShape)
+                .background(Brush.linearGradient(listOf(accent, lerp(accent, Color.Black, 0.30f))))
+                .border(1.dp, Color.White.copy(alpha = 0.30f), iconTileShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painterResource(gesture.icon),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                gesture.label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                gesture.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 16.sp
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(if (selected) accent else Color.Transparent)
+                .border(1.6.dp, checkColor, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) {
+                Icon(
+                    painterResource(R.drawable.ic_check),
+                    contentDescription = "Selected",
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun AnswerGestureScreen(vm: DialerViewModel, onBack: () -> Unit) {
     val settings = vm.custom.settings
     val current = settings.answerGesture
+    val gesturesById = remember { AnswerGestures.associateBy { it.id } }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -779,19 +899,46 @@ fun AnswerGestureScreen(vm: DialerViewModel, onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
             )
-            AnswerGestures.forEach { gesture ->
-                val selected = gesture.id == current
-                SettingRow(
-                    title = gesture.label,
-                    subtitle = gesture.description,
-                    iconRes = gesture.icon,
-                    iconTint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    onClick = { vm.updateSettings { it.copy(answerGesture = gesture.id) } },
-                    trailing = {
-                        RadioButton(selected = selected, onClick = { vm.updateSettings { it.copy(answerGesture = gesture.id) } })
+            AnswerGestureGroups.forEach { group ->
+                val groupItems = group.ids.mapNotNull { gesturesById[it] }
+                if (groupItems.isNotEmpty()) {
+                    val groupAccent = answerGestureAccent(groupItems.first().id)
+                    Row(
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(groupAccent)
+                        )
+                        Text(
+                            group.title,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.4.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        groupItems.forEach { gesture ->
+                            val selected = gesture.id == current
+                            GestureOptionCard(
+                                gesture = gesture,
+                                selected = selected,
+                                accent = answerGestureAccent(gesture.id),
+                                onClick = { vm.updateSettings { it.copy(answerGesture = gesture.id) } }
+                            )
+                        }
+                    }
+                }
             }
+            Spacer(Modifier.height(12.dp))
             InfoCard("Tip: swipe gestures show a live hint on the incoming call screen. The threshold is about a third of the screen width, so accidental touches do not answer calls.")
         }
     }

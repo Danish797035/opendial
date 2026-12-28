@@ -91,6 +91,15 @@ fun accentLabel(id: String?): String = AccentPalettes.firstOrNull { it.id == id 
 // Legacy accent colours used by the call screen controls.
 val CallGreen = Color(0xFF439546)
 val CallRed = Color(0xFFE53935)
+
+// Material 3 pickup-gesture palette (beta v2.1.30-beta.5): brighter, higher-contrast
+// green/red used by the swipe-to-answer gesture panel, its knob and the live preview.
+val PickupAnswerGreen = Color(0xFF22C55E)
+val PickupAnswerLight = Color(0xFF4ADE80)
+val PickupAnswerDeep = Color(0xFF15803D)
+val PickupDeclineRed = Color(0xFFEF4444)
+val PickupDeclineLight = Color(0xFFF87171)
+val PickupDeclineDeep = Color(0xFFB91C1C)
 val StarAmber = Color(0xFFF59E0B)
 val BrandPink = Color(0xFFFF365A)
 val MissedRed = Color(0xFFE0230E)
