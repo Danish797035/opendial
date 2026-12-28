@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">OpenDial</string>
-    <string name="notification_channel_calls">Calls</string>
-    <string name="notification_channel_calls_desc">Incoming and ongoing call controls</string>
+    <string name="notification_channel_calls">Incoming calls</string>
+    <string name="notification_channel_calls_desc">Incoming call ringtone and full-screen call alerts</string>
+    <string name="notification_channel_calls_ongoing">Ongoing call</string>
+    <string name="notification_channel_calls_ongoing_desc">Ongoing call controls shown quietly in the notification panel</string>
 </resources>

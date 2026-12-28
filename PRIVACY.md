@@ -1,8 +1,8 @@
 # OpenDial Privacy Policy
 
-**Effective date:** 26 December 2026
+**Effective date:** 28 December 2026
 **App:** OpenDial (`com.danish.opendial`)
-**Version:** 2.0.0
+**Version:** 2.1.25
 
 OpenDial is designed to work entirely on your device. This policy explains — in plain language — what the app accesses and why.
 
@@ -26,19 +26,23 @@ OpenDial is designed to work entirely on your device. This policy explains — i
 | Photos, videos or audio you pick as backgrounds or ringtones | Copy the chosen file into the app's private storage and play/show it on the in-call screen. | Stays on-device; the system picker only shares the file you select. |
 | Recently deleted calls | Keep deleted call log entries in a private database so you can restore them, removed after the retention period you choose (default 30 days) or when you clear them. | Stays on-device. |
 | Notification permission | Show ongoing-call, incoming-call, auto-redial cancel and note reminder notifications and wake the in-call screen. | Local notifications only. |
+| Microphone / call recordings (optional) | When you tap **Record** during an active call, capture audio from the microphone with Android's MediaRecorder and save it as an `.m4a` file in OpenDial's private app-specific storage so you can play or delete it from the Recordings screen. | Stays on-device in OpenDial's private storage; never uploaded, not included in backups, and removed when you delete the recording or uninstall the app. Android blocks third-party apps from the direct cellular call audio stream, so recordings are microphone-based and the system may silence microphone capture during a cellular call on some devices. |
+| Foreground service (phone calls) | While a call is active, keep the ongoing-call notification tied to OpenDial's in-call service (`phoneCall` type) so the call controls stay in the notification panel. | Local Android service and notification only; no data leaves the device. |
 
-OpenDial does **not** access your location, microphone recordings, camera, SMS/MMS messages, files outside those you explicitly pick, or your accounts.
+OpenDial does **not** access your location, camera, SMS/MMS messages, files outside those you explicitly pick, or your accounts. The microphone is used only when you tap **Record** during an active call, and those recordings stay in OpenDial's private storage until you delete them or uninstall the app.
 
 ## Permissions and roles
 
 - **Contacts, Call log, Phone, Notifications, Call log write (Android 9 and older)** — requested at runtime; you can decline or revoke any of them in Android Settings → Apps → OpenDial → Permissions. Without Contacts or Call log the matching tabs show a prompt instead of data; without Phone OpenDial can still open the system dialer with the number filled in.
 - **Default dialer role** — chosen by you in Android's prompt. It enables OpenDial's full-screen call screen, blocked-number/profile rejection and call log editing/deletion.
 - **Call screening role (Android 10+)** — chosen by you in Android's prompt. It lets OpenDial reject calls from blocked numbers and from contacts covered by an active time profile's reject rule. Call details are evaluated locally and not stored.
+- **Microphone (optional)** — requested at runtime only the first time you tap **Record** during an active call; you can decline or revoke it in Android Settings → Apps → OpenDial → Permissions. Without it, recording cannot start and all other features keep working.
+- **Foreground service (phone calls)** — used only while a call is active so the ongoing-call notification stays in the notification panel; it stops when the call ends.
 - **Reboot permission** — used only to re-arm note reminder alarms you already set after your phone restarts.
 
 ## Backups
 
-The **Backup & restore** feature writes a JSON file to a location you explicitly choose through Android's system file picker (for example, your own cloud drive folder). Whether that location is synced anywhere is controlled entirely by you and the storage provider you selected. OpenDial itself does not upload the file. Backups may contain favourites, speed dial, notes and reminders, call statuses, groups, profiles, blocked numbers, app settings, recently deleted calls and a default background up to 4 MB — keep the file private as you would any personal data.
+The **Backup & restore** feature writes a JSON file to a location you explicitly choose through Android's system file picker (for example, your own cloud drive folder). Whether that location is synced anywhere is controlled entirely by you and the storage provider you selected. OpenDial itself does not upload the file. Backups may contain favourites, speed dial, notes and reminders, call statuses, groups, profiles, blocked numbers, app settings, recently deleted calls and a default background up to 4 MB — keep the file private as you would any personal data. Call recordings are not included in backups.
 
 Android's automatic cloud backup is disabled for OpenDial (`allowBackup="false"`). OpenDial contains no third-party SDKs.
 

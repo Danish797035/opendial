@@ -91,6 +91,7 @@ object InCallManager {
         if (this.service === service) this.service = null
         _pending.value = null
         _state.value = null
+        CallRecorder.stopIfRecording()
     }
 
     fun addCall(call: Call) {
@@ -140,6 +141,7 @@ object InCallManager {
             bluetoothOn = false
             _pending.value = null
             _state.value = null
+            CallRecorder.stopIfRecording()
             service?.onCallStateChanged(null)
         } else {
             publish()

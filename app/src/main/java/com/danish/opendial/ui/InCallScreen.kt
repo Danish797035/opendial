@@ -1,8 +1,10 @@
 package com.danish.opendial.ui
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -18,6 +20,8 @@ import android.widget.Toast
 import android.widget.VideoView
 import androidx.annotation.DrawableRes
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -37,6 +41,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +57,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -101,7 +107,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
 import com.danish.opendial.R
+import com.danish.opendial.call.CallRecorder
 import com.danish.opendial.call.InCallManager
 import com.danish.opendial.data.AppCustomSettings
 import com.danish.opendial.data.BackgroundType
@@ -197,6 +205,61 @@ fun InCallScreen() {
             } catch (_: Exception) {
                 null
             }
+        }
+    }
+
+    val recording by CallRecorder.state.collectAsState()
+
+    fun startRecording() {
+        val label = current.displayName ?: contact?.name ?: current.number
+        if (CallRecorder.start(context, label)) {
+            Toast.makeText(context, "Recording started", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(
+                context,
+                "Could not start recording. The microphone may be busy or blocked on this device.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    val recordPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val label = current.displayName ?: contact?.name ?: current.number
+            if (CallRecorder.start(context, label)) {
+                Toast.makeText(
+                    context,
+                    "Recording started — keep Speaker on for the best chance of capturing both sides",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                Toast.makeText(
+                    context,
+                    "Could not start recording. The microphone may be busy or blocked on this device.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        } else {
+            Toast.makeText(context, "Microphone permission is needed to record calls", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    val toggleRecording: () -> Unit = {
+        if (CallRecorder.state.value.isRecording) {
+            val saved = CallRecorder.stop()
+            Toast.makeText(
+                context,
+                if (saved != null) "Recording saved to Recordings" else "Recording could not be saved",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            startRecording()
+        } else {
+            recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -522,6 +585,10 @@ fun InCallScreen() {
                     style = MaterialTheme.typography.bodySmall
                 )
             }
+            if (recording.isRecording && !current.isRinging) {
+                Spacer(Modifier.height(8.dp))
+                RecordingIndicator(recording.startedAtMillis)
+            }
 
             Spacer(Modifier.weight(1f))
 
@@ -562,6 +629,8 @@ fun InCallScreen() {
                     current = current,
                     resolved = resolved,
                     showMore = showMoreControls,
+                    recording = recording.isRecording,
+                    onToggleRecord = toggleRecording,
                     onToggleMore = { showMoreControls = !showMoreControls },
                     onMute = { InCallManager.toggleMute() },
                     onSpeaker = { InCallManager.toggleSpeaker() },
@@ -763,6 +832,38 @@ private fun callStatusText(state: InCallManager.CallUiState, elapsedSeconds: Lon
         state.isActive -> "Ongoing call$timer"
         state.state == android.telecom.Call.STATE_DISCONNECTING -> "Ending call…"
         else -> "Call"
+    }
+}
+
+@Composable
+private fun RecordingIndicator(startedAtMillis: Long) {
+    var elapsedSeconds by remember { mutableStateOf(0L) }
+    LaunchedEffect(startedAtMillis) {
+        while (true) {
+            elapsedSeconds = ((System.currentTimeMillis() - startedAtMillis) / 1000L).coerceAtLeast(0L)
+            delay(500L)
+        }
+    }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(CallRed.copy(alpha = 0.90f))
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(Color.White)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = "Recording · ${PhoneUtils.formatDuration(elapsedSeconds)}",
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 
@@ -1363,6 +1464,7 @@ private fun CompactGlassButton(
     label: String,
     active: Boolean = false,
     enabled: Boolean = true,
+    activeTint: Color = Color(0xFF1C5FD6),
     onClick: () -> Unit
 ) {
     Column(
@@ -1383,7 +1485,7 @@ private fun CompactGlassButton(
                 contentDescription = label,
                 tint = when {
                     !enabled -> Color.White.copy(alpha = 0.35f)
-                    active -> Color(0xFF1C5FD6)
+                    active -> activeTint
                     else -> Color.White
                 },
                 modifier = Modifier.size(20.dp)
@@ -1436,6 +1538,8 @@ private fun ActiveCallControls(
     current: InCallManager.CallUiState,
     resolved: ResolvedCall,
     showMore: Boolean,
+    recording: Boolean,
+    onToggleRecord: () -> Unit,
     onToggleMore: () -> Unit,
     onMute: () -> Unit,
     onSpeaker: () -> Unit,
@@ -1458,47 +1562,60 @@ private fun ActiveCallControls(
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut()
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(bottom = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.Top
+                contentAlignment = Alignment.Center
             ) {
-                CompactGlassButton(
-                    iconRes = R.drawable.ic_pause,
-                    label = if (current.isHeld) "Resume" else "Hold",
-                    active = current.isHeld,
-                    enabled = canHold,
-                    onClick = onHold
-                )
-                CompactGlassButton(
-                    iconRes = R.drawable.ic_add_call,
-                    label = "Add call",
-                    enabled = current.canAddCall,
-                    onClick = onAddCall
-                )
-                if (resolved.showAddNotes) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
                     CompactGlassButton(
-                        iconRes = R.drawable.ic_notes,
-                        label = "Note",
-                        onClick = onNote
+                        iconRes = R.drawable.ic_pause,
+                        label = if (current.isHeld) "Resume" else "Hold",
+                        active = current.isHeld,
+                        enabled = canHold,
+                        onClick = onHold
                     )
-                }
-                if (current.callCount > 1) {
                     CompactGlassButton(
-                        iconRes = R.drawable.ic_swap_calls,
-                        label = "Swap",
-                        enabled = !current.isConference,
-                        onClick = onSwap
+                        iconRes = R.drawable.ic_add_call,
+                        label = "Add call",
+                        enabled = current.canAddCall,
+                        onClick = onAddCall
                     )
-                }
-                if (current.canMerge) {
+                    if (resolved.showAddNotes) {
+                        CompactGlassButton(
+                            iconRes = R.drawable.ic_notes,
+                            label = "Note",
+                            onClick = onNote
+                        )
+                    }
                     CompactGlassButton(
-                        iconRes = R.drawable.ic_call_merge,
-                        label = "Merge",
-                        onClick = onMerge
+                        iconRes = R.drawable.ic_record,
+                        label = if (recording) "Stop" else "Record",
+                        active = recording,
+                        enabled = recording || current.isActive,
+                        activeTint = CallRed,
+                        onClick = onToggleRecord
                     )
+                    if (current.callCount > 1) {
+                        CompactGlassButton(
+                            iconRes = R.drawable.ic_swap_calls,
+                            label = "Swap",
+                            enabled = !current.isConference,
+                            onClick = onSwap
+                        )
+                    }
+                    if (current.canMerge) {
+                        CompactGlassButton(
+                            iconRes = R.drawable.ic_call_merge,
+                            label = "Merge",
+                            onClick = onMerge
+                        )
+                    }
                 }
             }
         }

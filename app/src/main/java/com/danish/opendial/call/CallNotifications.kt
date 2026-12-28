@@ -20,13 +20,13 @@ class CallNotifications(private val context: Context) {
     private val manager = NotificationManagerCompat.from(context)
 
     init {
-        createChannel()
+        createChannels()
     }
 
-    private fun createChannel() {
+    private fun createChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val systemManager = context.getSystemService(NotificationManager::class.java)
-            val channel = NotificationChannel(
+            val ringing = NotificationChannel(
                 CHANNEL_ID,
                 context.getString(R.string.notification_channel_calls),
                 NotificationManager.IMPORTANCE_HIGH
@@ -37,60 +37,159 @@ class CallNotifications(private val context: Context) {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 setShowBadge(false)
             }
-            systemManager?.createNotificationChannel(channel)
+            // Ongoing calls use their own default-importance channel so the call card
+            // settles in the notification panel instead of interrupting as a heads-up card.
+            val ongoing = NotificationChannel(
+                CHANNEL_ID_ONGOING,
+                context.getString(R.string.notification_channel_calls_ongoing),
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = context.getString(R.string.notification_channel_calls_ongoing_desc)
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setShowBadge(false)
+            }
+            systemManager?.createNotificationChannels(listOf(ringing, ongoing))
         }
     }
 
-    fun show(state: InCallManager.CallUiState) {
-        val launchIntent = Intent(context, InCallActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    /** Ringing notification (CallStyle + full-screen intent on Android 12+, plain actions below). */
+    fun buildRinging(state: InCallManager.CallUiState): Notification {
+        val caller = callerOf(state)
+        val person = personOf(caller)
+        val contentIntent = callScreenIntent()
+        val useCallStyle = CallNotificationCopy.usesCallStyle(Build.VERSION.SDK_INT)
+        val builder = baseBuilder(CHANNEL_ID)
+            .setContentTitle("Incoming call")
+            .setContentText(caller)
+            .setFullScreenIntent(contentIntent, true)
+            .setContentIntent(contentIntent)
+        val declineIntent = broadcastAction(CallActionReceiver.ACTION_DECLINE, 2)
+        val answerIntent = broadcastAction(CallActionReceiver.ACTION_ANSWER, 1)
+        if (useCallStyle) {
+            builder.setStyle(
+                NotificationCompat.CallStyle.forIncomingCall(person, declineIntent, answerIntent)
+            )
+        } else {
+            builder.addAction(R.drawable.ic_call_end, "Decline", declineIntent)
+            builder.addAction(R.drawable.ic_call, "Answer", answerIntent)
         }
-        val contentIntent = PendingIntent.getActivity(
-            context,
-            100,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        return builder.build()
+    }
 
-        val caller = state.displayName?.takeIf { it.isNotBlank() }
-            ?: state.number.ifBlank { "Unknown number" }
-        val person = Person.Builder()
-            .setName(caller)
-            .setImportant(true)
-            .build()
-
+    /** Posts the ringing notification through NotificationManagerCompat with safe fallback. */
+    fun notifyRinging(state: InCallManager.CallUiState) {
         val useCallStyle = CallNotificationCopy.usesCallStyle(Build.VERSION.SDK_INT)
         try {
-            manager.notify(
-                NOTIFICATION_ID,
-                buildNotification(state, caller, person, contentIntent, useCallStyle)
-            )
+            manager.notify(NOTIFICATION_ID, buildRinging(state))
         } catch (_: SecurityException) {
             // Notification permission not granted; the in-call activity is still shown.
         } catch (_: RuntimeException) {
             // A notification must never crash a live call. If the platform rejected the
-            // CallStyle notification (for example a full-screen intent that was stripped
-            // because the permission is missing), retry once as a plain notification.
+            // CallStyle notification, retry once with plain Answer / Decline actions.
             if (useCallStyle) {
                 try {
-                    manager.notify(
-                        NOTIFICATION_ID,
-                        buildNotification(state, caller, person, contentIntent, useCallStyle = false)
-                    )
+                    manager.notify(NOTIFICATION_ID, buildRingingPlain(state))
                 } catch (_: RuntimeException) {
                 }
             }
         }
     }
 
-    private fun buildNotification(
+    private fun buildRingingPlain(state: InCallManager.CallUiState): Notification {
+        val caller = callerOf(state)
+        val contentIntent = callScreenIntent()
+        val declineIntent = broadcastAction(CallActionReceiver.ACTION_DECLINE, 2)
+        val answerIntent = broadcastAction(CallActionReceiver.ACTION_ANSWER, 1)
+        return baseBuilder(CHANNEL_ID)
+            .setContentTitle("Incoming call")
+            .setContentText(caller)
+            .setFullScreenIntent(contentIntent, true)
+            .setContentIntent(contentIntent)
+            .addAction(R.drawable.ic_call_end, "Decline", declineIntent)
+            .addAction(R.drawable.ic_call, "Answer", answerIntent)
+            .build()
+    }
+
+    /**
+     * Ongoing-call notification meant to be posted with Service.startForeground().
+     *
+     * On Android 12+ this uses the native CallStyle card WITHOUT a full-screen intent:
+     * the foreground service (phoneCall type) makes CallStyle valid and keeps the card
+     * in the notification panel instead of firing a heads-up overlay over the home screen.
+     */
+    fun buildOngoing(state: InCallManager.CallUiState): Notification {
+        return buildOngoingNotification(state, CallNotificationCopy.usesCallStyle(Build.VERSION.SDK_INT))
+    }
+
+    /**
+     * Fallback ongoing-call notification posted through NotificationManagerCompat when the
+     * platform does not allow starting the foreground service (for example a background
+     * start restriction). It uses the custom RemoteViews card and never needs CallStyle or
+     * a full-screen intent, so it still lands in the notification panel.
+     */
+    fun notifyOngoingPlain(state: InCallManager.CallUiState) {
+        try {
+            manager.notify(NOTIFICATION_ID, buildOngoingNotification(state, useCallStyle = false))
+        } catch (_: SecurityException) {
+            // Notification permission not granted.
+        } catch (_: RuntimeException) {
+        }
+    }
+
+    private fun buildOngoingNotification(
         state: InCallManager.CallUiState,
-        caller: String,
-        person: Person,
-        contentIntent: PendingIntent,
         useCallStyle: Boolean
     ): Notification {
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        val caller = callerOf(state)
+        val person = personOf(caller)
+        val contentIntent = callScreenIntent()
+        val status = CallNotificationCopy.statusText(
+            isConference = state.isConference,
+            isActive = state.isActive,
+            isHeld = state.isHeld,
+            isDialing = state.isDialing,
+            callCount = state.callCount
+        )
+        val builder = baseBuilder(CHANNEL_ID_ONGOING)
+            .setContentTitle(caller)
+            .setContentText(status)
+            .setContentIntent(contentIntent)
+        val speaker = CallNotificationCopy.speakerAction(state.isSpeaker)
+        val mute = CallNotificationCopy.muteAction(state.isMuted)
+        val speakerIntent = broadcastAction(CallActionReceiver.ACTION_TOGGLE_SPEAKER, 5)
+        val muteIntent = broadcastAction(CallActionReceiver.ACTION_TOGGLE_MUTE, 4)
+        val hangUpIntent = broadcastAction(CallActionReceiver.ACTION_HANGUP, 3)
+        if (useCallStyle) {
+            // Native Android 12+ CallStyle ongoing-call card: caller header with avatar
+            // and Speaker / Mute / Hang up pill buttons (the hang-up action is appended
+            // by CallStyle itself). No fullScreenIntent is attached — the notification is
+            // tied to OpenDialInCallService's phoneCall foreground service instead, so it
+            // stays anchored in the notification panel.
+            builder.setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            builder.addAction(iconRes(speaker.icon), speaker.label, speakerIntent)
+            builder.addAction(iconRes(mute.icon), mute.label, muteIntent)
+            builder.setStyle(
+                NotificationCompat.CallStyle.forOngoingCall(person, hangUpIntent)
+                    .setDeclineButtonColorHint(ContextCompat.getColor(context, R.color.call_red))
+            )
+            state.activeSinceMillis?.let { startedAt ->
+                builder.setWhen(startedAt)
+                builder.setShowWhen(true)
+                builder.setUsesChronometer(true)
+            }
+        } else {
+            // Pre-Android 12 fallback (and retry if the foreground service start is blocked):
+            // custom RemoteViews card with compact Speaker / Mute / red Hang up pills.
+            builder.setCustomContentView(ongoingRemoteViews(state, caller, status, expanded = false))
+            builder.setCustomBigContentView(ongoingRemoteViews(state, caller, status, expanded = true))
+        }
+        return builder.build()
+    }
+
+    private fun baseBuilder(channelId: String): NotificationCompat.Builder =
+        NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_call)
             .setColor(ContextCompat.getColor(context, R.color.call_green))
             .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -100,64 +199,27 @@ class CallNotifications(private val context: Context) {
             .setOnlyAlertOnce(true)
             .setAutoCancel(false)
             .setShowWhen(false)
-            .setContentIntent(contentIntent)
 
-        if (state.isRinging) {
-            builder.setContentTitle("Incoming call")
-            builder.setContentText(caller)
-            builder.setFullScreenIntent(contentIntent, true)
-            val declineIntent = broadcastAction(CallActionReceiver.ACTION_DECLINE, 2)
-            val answerIntent = broadcastAction(CallActionReceiver.ACTION_ANSWER, 1)
-            if (useCallStyle) {
-                builder.setStyle(
-                    NotificationCompat.CallStyle.forIncomingCall(person, declineIntent, answerIntent)
-                )
-            } else {
-                builder.addAction(R.drawable.ic_call_end, "Decline", declineIntent)
-                builder.addAction(R.drawable.ic_call, "Answer", answerIntent)
-            }
-        } else {
-            val status = CallNotificationCopy.statusText(
-                isConference = state.isConference,
-                isActive = state.isActive,
-                isHeld = state.isHeld,
-                isDialing = state.isDialing,
-                callCount = state.callCount
-            )
-            builder.setContentTitle(caller)
-            builder.setContentText(status)
-            val speaker = CallNotificationCopy.speakerAction(state.isSpeaker)
-            val mute = CallNotificationCopy.muteAction(state.isMuted)
-            val hangup = CallNotificationCopy.hangupAction()
-            val speakerIntent = broadcastAction(CallActionReceiver.ACTION_TOGGLE_SPEAKER, 5)
-            val muteIntent = broadcastAction(CallActionReceiver.ACTION_TOGGLE_MUTE, 4)
-            val hangUpIntent = broadcastAction(CallActionReceiver.ACTION_HANGUP, 3)
-            if (useCallStyle) {
-                // Native Android 12+ CallStyle ongoing-call card: caller header with avatar
-                // and Speaker / Mute / Hang up pill buttons (the hang-up action is appended
-                // by CallStyle itself). CallStyle requires a foreground service or a
-                // full-screen intent; attach the call-screen intent to satisfy the platform
-                // check (same pattern as the ringing notification).
-                builder.setFullScreenIntent(contentIntent, true)
-                builder.addAction(iconRes(speaker.icon), speaker.label, speakerIntent)
-                builder.addAction(iconRes(mute.icon), mute.label, muteIntent)
-                builder.setStyle(
-                    NotificationCompat.CallStyle.forOngoingCall(person, hangUpIntent)
-                        .setDeclineButtonColorHint(ContextCompat.getColor(context, R.color.call_red))
-                )
-                state.activeSinceMillis?.let { startedAt ->
-                    builder.setWhen(startedAt)
-                    builder.setShowWhen(true)
-                    builder.setUsesChronometer(true)
-                }
-            } else {
-                // Pre-Android 12 fallback (and retry if the platform rejects CallStyle):
-                // custom RemoteViews card with compact Speaker / Mute / red Hang up pills.
-                builder.setCustomContentView(ongoingRemoteViews(state, caller, status, expanded = false))
-                builder.setCustomBigContentView(ongoingRemoteViews(state, caller, status, expanded = true))
-            }
+    private fun callerOf(state: InCallManager.CallUiState): String =
+        state.displayName?.takeIf { it.isNotBlank() }
+            ?: state.number.ifBlank { "Unknown number" }
+
+    private fun personOf(caller: String): Person =
+        Person.Builder()
+            .setName(caller)
+            .setImportant(true)
+            .build()
+
+    private fun callScreenIntent(): PendingIntent {
+        val launchIntent = Intent(context, InCallActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
-        return builder.build()
+        return PendingIntent.getActivity(
+            context,
+            100,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     private fun ongoingRemoteViews(
@@ -248,7 +310,8 @@ class CallNotifications(private val context: Context) {
     }
 
     companion object {
+        const val NOTIFICATION_ID = 1001
         private const val CHANNEL_ID = "opendial_calls"
-        private const val NOTIFICATION_ID = 1001
+        private const val CHANNEL_ID_ONGOING = "opendial_calls_ongoing"
     }
 }

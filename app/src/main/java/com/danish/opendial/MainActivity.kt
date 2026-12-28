@@ -91,6 +91,7 @@ import com.danish.opendial.ui.ProfilesScreen
 import com.danish.opendial.ui.RecentFilter
 import com.danish.opendial.ui.RecentsTab
 import com.danish.opendial.ui.RecentlyDeletedScreen
+import com.danish.opendial.ui.RecordingsScreen
 import com.danish.opendial.ui.SearchResults
 import com.danish.opendial.ui.SettingsScreen
 import com.danish.opendial.ui.SpeedDialScreen
@@ -533,6 +534,7 @@ private fun DialerRoot(
                 route == "appearance" -> AppearanceScreen(vm = vm, onBack = { pop() })
                 route == "backup" -> BackupScreen(vm = vm, onBack = { pop() })
                 route == "deleted" -> RecentlyDeletedScreen(vm = vm, onBack = { pop() })
+                route == "recordings" -> RecordingsScreen(onBack = { pop() })
                 route == "privacy" -> PrivacyScreen(onBack = { pop() })
                 route == "about" -> AboutScreen(onBack = { pop() })
                 else -> {
@@ -598,6 +600,7 @@ private fun DrawerContent(
             DrawerItem(R.drawable.palette_fill_w200, "Personalize", textPrimary) { onNavigate("personalize") }
             DrawerItem(R.drawable.stream_apps_fill, "Call Status", textPrimary) { onNavigate("status") }
             DrawerItem(R.drawable.event_note_fill, "Notes", textPrimary) { onNavigate("notes") }
+            DrawerItem(R.drawable.ic_record, "Recordings", textPrimary) { onNavigate("recordings") }
             DrawerItem(R.drawable.ic_settings_phone_fill, "Manage Calls", textPrimary) { onNavigate("manage") }
             DrawerItem(R.drawable.rule_settings_fill, "After Call Options", textPrimary) { onNavigate("aftercall") }
             DrawerItem(R.drawable.settings_fill, "Settings", textPrimary) { onNavigate("settings") }

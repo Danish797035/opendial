@@ -121,6 +121,7 @@ import com.danish.opendial.ui.theme.DialpadLight
 import com.danish.opendial.ui.theme.InterFamily
 import com.danish.opendial.ui.theme.MissedRed
 import com.danish.opendial.ui.theme.OutgoingGreen
+import com.danish.opendial.util.ContactSections
 import com.danish.opendial.util.PhoneUtils
 import com.danish.opendial.util.RecentsStyle
 import com.danish.opendial.util.RecentsSwipe
@@ -798,13 +799,7 @@ fun ContactsTab(
     val context = LocalContext.current
     val cards = listCardPalette()
     val grouped = remember(vm.contacts) {
-        vm.contacts
-            .sortedBy { (it.name.ifBlank { it.number }).lowercase() }
-            .groupBy { contact ->
-                val first = contact.name.trim().firstOrNull { it.isLetter() }
-                first?.uppercase() ?: "#"
-            }
-            .toSortedMap()
+        ContactSections.grouped(vm.contacts) { it.name.ifBlank { it.number } }
     }
     Box(Modifier.fillMaxSize()) {
         if (vm.contacts.isEmpty()) {

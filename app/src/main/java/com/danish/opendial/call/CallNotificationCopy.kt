@@ -48,12 +48,14 @@ internal object CallNotificationCopy {
      * CallStyle gives the native Android 12+ call card (caller header, Speaker / Mute /
      * Hang up pill buttons). Android 12+ rejects a CallStyle notification that is neither
      * tied to a foreground service nor carries a full-screen intent
-     * (NotificationManagerService throws IllegalArgumentException straight out of notify()),
-     * so CallNotifications attaches a full-screen intent to both ringing and ongoing
-     * CallStyle notifications. If the platform still rejects the CallStyle notification,
-     * show() retries once with a plain fallback (custom RemoteViews pills for ongoing
-     * calls, plain Decline / Answer actions for ringing calls) so a live call never
-     * crashes the dialer.
+     * (NotificationManagerService throws IllegalArgumentException straight out of notify()).
+     * Ringing notifications keep their call-screen full-screen intent, while ongoing
+     * notifications are posted through OpenDialInCallService.startForeground() with the
+     * phoneCall type and intentionally carry NO full-screen intent, so the call card stays
+     * quietly in the notification panel instead of popping up as a heads-up overlay. If
+     * the platform rejects CallStyle or blocks the foreground start, a plain fallback is
+     * used (custom RemoteViews pills for ongoing calls, plain Decline / Answer actions for
+     * ringing calls) so a live call never crashes the dialer.
      */
     fun usesCallStyle(sdkInt: Int): Boolean = sdkInt >= ANDROID_12_API
 

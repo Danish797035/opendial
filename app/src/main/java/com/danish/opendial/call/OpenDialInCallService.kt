@@ -1,6 +1,8 @@
 package com.danish.opendial.call
 
+import android.app.Notification
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
@@ -18,6 +20,7 @@ class OpenDialInCallService : InCallService() {
     private lateinit var notifications: CallNotifications
     private var customPlayer: MediaPlayer? = null
     private var customRingNumber: String? = null
+    private var isForeground = false
 
     override fun onCreate() {
         super.onCreate()
@@ -69,23 +72,83 @@ class OpenDialInCallService : InCallService() {
 
     override fun onDestroy() {
         stopCustomRingtone()
-        notifications.cancel()
+        CallRecorder.stopIfRecording()
+        clearNotification()
         InCallManager.onServiceDestroyed(this)
         super.onDestroy()
     }
 
     fun onCallStateChanged(state: InCallManager.CallUiState?) {
         if (state == null) {
-            notifications.cancel()
+            clearNotification()
             stopCustomRingtone()
+            CallRecorder.stopIfRecording()
             return
         }
-        notifications.show(state)
+        updateNotification(state)
         if (state.isRinging) {
             startCustomRingtoneIfAny(state.number)
         } else {
             stopCustomRingtone()
         }
+    }
+
+    /**
+     * Ongoing calls are posted through startForeground() with the phoneCall service type,
+     * which keeps the CallStyle card in the notification panel (no full-screen intent /
+     * heads-up overlay). If the platform blocks the foreground start, the plain custom
+     * RemoteViews notification is posted instead so the call is still controllable.
+     */
+    private fun updateNotification(state: InCallManager.CallUiState) {
+        if (state.isRinging) {
+            if (isForeground) {
+                try {
+                    startForegroundCompat(notifications.buildRinging(state))
+                    return
+                } catch (_: Exception) {
+                }
+            }
+            notifications.notifyRinging(state)
+            return
+        }
+        val ongoing = try {
+            notifications.buildOngoing(state)
+        } catch (_: RuntimeException) {
+            null
+        }
+        if (ongoing != null) {
+            try {
+                startForegroundCompat(ongoing)
+                isForeground = true
+                return
+            } catch (_: Exception) {
+                // Fall through to a regular panel notification without CallStyle.
+            }
+        }
+        notifications.notifyOngoingPlain(state)
+    }
+
+    private fun startForegroundCompat(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                CallNotifications.NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+            )
+        } else {
+            startForeground(CallNotifications.NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun clearNotification() {
+        if (isForeground) {
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } catch (_: Exception) {
+            }
+            isForeground = false
+        }
+        notifications.cancel()
     }
 
     /**
