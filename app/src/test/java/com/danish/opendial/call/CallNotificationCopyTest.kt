@@ -121,6 +121,30 @@ class CallNotificationCopyTest {
         }
     }
 
+    @Test
+    fun ringingLayoutsKeepRemoteViewsIdsAndRoundActionButtons() {
+        val small = readLayout("notification_call_ringing_small.xml")
+        val big = readLayout("notification_call_ringing_big.xml")
+        for (id in listOf("notif_ring_root", "notif_ring_avatar", "notif_ring_title", "notif_ring_subtitle")) {
+            assertTrue("small layout missing $id", small.contains("@+id/$id"))
+            assertTrue("big layout missing $id", big.contains("@+id/$id"))
+        }
+        assertTrue(small.contains("@+id/notif_ring_decline_small\""))
+        assertTrue(small.contains("@+id/notif_ring_answer_small\""))
+        assertTrue(big.contains("@+id/notif_ring_decline\""))
+        assertTrue(big.contains("@+id/notif_ring_answer\""))
+        // beta.6 iPhone-style card: smoked glass background and round glossy action buttons;
+        // no legacy "INCOMING CALL" overline or ring-wave artwork.
+        assertTrue(small.contains("@drawable/notif_call_glass_bg"))
+        assertTrue(big.contains("@drawable/notif_call_glass_bg"))
+        assertTrue(small.contains("@drawable/notif_call_circle_decline_bg"))
+        assertTrue(big.contains("@drawable/notif_call_circle_decline_bg"))
+        assertTrue(small.contains("@drawable/notif_call_circle_answer_bg"))
+        assertTrue(big.contains("@drawable/notif_call_circle_answer_bg"))
+        assertFalse(big.contains("INCOMING CALL"))
+        assertFalse(big.contains("notif_call_wave_art"))
+    }
+
     private fun readLayout(name: String): String {
         val candidates = listOf(
             File("src/main/res/layout", name),

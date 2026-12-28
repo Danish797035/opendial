@@ -55,11 +55,12 @@ class CallNotifications(private val context: Context) {
     }
 
     /**
-     * Ringing notification: OpenDial's own liquid-glass RemoteViews card (avatar initial,
-     * caller name, "Incoming call" subtitle and red Decline / green Answer pills) with the
-     * full-screen call intent on all Android versions. This replaces the stock system
-     * CallStyle ringing card, which repeated the caller name as its subtext and did not
-     * match OpenDial's design; ongoing calls still keep the native CallStyle panel card.
+     * Ringing notification: OpenDial's own iPhone-style smoked-glass RemoteViews card
+     * (avatar initial, caller name, green-dot "Incoming call" subtitle and round glossy
+     * red Decline / green Answer buttons) with the full-screen call intent on all Android
+     * versions. This replaces the stock system CallStyle ringing card, which repeated the
+     * caller name as its subtext and did not match OpenDial's design; ongoing calls still
+     * keep the native CallStyle panel card.
      */
     fun buildRinging(state: InCallManager.CallUiState): Notification {
         val caller = callerOf(state)

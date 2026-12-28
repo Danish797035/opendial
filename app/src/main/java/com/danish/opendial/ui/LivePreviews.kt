@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -48,7 +49,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -66,6 +66,8 @@ import com.danish.opendial.ui.theme.LocalAccentColor
 import com.danish.opendial.ui.theme.PickupAnswerDeep
 import com.danish.opendial.ui.theme.PickupAnswerGreen
 import com.danish.opendial.ui.theme.PickupAnswerLight
+import com.danish.opendial.ui.theme.PickupDeclineDeep
+import com.danish.opendial.ui.theme.PickupDeclineLight
 import com.danish.opendial.ui.theme.PickupDeclineRed
 import com.danish.opendial.util.AnswerGestureResolve
 import com.danish.opendial.util.PhoneUtils
@@ -158,28 +160,42 @@ private fun PreviewCircle(
 }
 
 @Composable
-private fun GestureHintLine(text: String, color: Color, modifier: Modifier = Modifier) {
+private fun GestureHintLine(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    emphasis: Float = 0f,
+    alpha: Float = 1f
+) {
     val shape = RoundedCornerShape(50)
-    val baseAlpha = color.alpha
-    val readable = lerp(color, Color.White, 0.52f)
-    Text(
-        text = text,
-        color = readable,
-        fontSize = 8.sp,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
+    val e = emphasis.coerceIn(0f, 1f)
+    val deep = lerp(color, Color.Black, 0.28f)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .shadow(2.dp, shape, ambientColor = color.copy(alpha = 0.55f), spotColor = color.copy(alpha = 0.65f))
+            .graphicsLayer {
+                this.alpha = alpha
+                val s = 1f + 0.05f * e
+                scaleX = s
+                scaleY = s
+            }
+            .shadow(
+                elevation = (if (compact) 1.dp else 2.dp) + 2.dp * e,
+                shape = shape,
+                ambientColor = color.copy(alpha = 0.55f + 0.25f * e),
+                spotColor = color.copy(alpha = 0.65f + 0.25f * e)
+            )
             .clip(shape)
             .background(
-                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Transparent)),
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.Transparent)),
                 shape
             )
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        color.copy(alpha = baseAlpha * 0.34f),
-                        color.copy(alpha = baseAlpha * 0.16f)
+                        color.copy(alpha = 0.52f + 0.24f * e),
+                        deep.copy(alpha = 0.50f + 0.22f * e)
                     )
                 ),
                 shape
@@ -187,59 +203,55 @@ private fun GestureHintLine(text: String, color: Color, modifier: Modifier = Mod
             .border(
                 width = 0.8.dp,
                 brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.50f), color.copy(alpha = baseAlpha * 0.50f))
+                    listOf(
+                        Color.White.copy(alpha = 0.78f),
+                        color.copy(alpha = 0.50f + 0.35f * e),
+                        Color.White.copy(alpha = 0.22f)
+                    )
                 ),
                 shape = shape
             )
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-    )
+            .padding(horizontal = if (compact) 6.dp else 7.dp, vertical = if (compact) 2.dp else 3.dp)
+    ) {
+        if (!compact) {
+            Box(
+                Modifier
+                    .size(4.dp)
+                    .clip(CircleShape)
+                    .background(lerp(color, Color.White, 0.60f))
+            )
+            Spacer(Modifier.width(3.dp))
+        }
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = if (compact) 6.5.sp else 7.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
 }
 
-/** Direction-aware green/red Material gradient behind a mini gesture panel. */
-private fun pickupPanelBrush(gesture: String): Brush = when (gesture) {
-    "swipe_up_only" -> Brush.verticalGradient(
-        listOf(
-            PickupAnswerGreen.copy(alpha = 0.34f),
-            Color.Transparent,
-            Color.White.copy(alpha = 0.05f)
-        )
-    )
-    "swipe_right" -> Brush.horizontalGradient(
-        listOf(
-            PickupDeclineRed.copy(alpha = 0.32f),
-            Color.Transparent,
-            PickupAnswerGreen.copy(alpha = 0.32f)
-        )
-    )
-    "swipe_left" -> Brush.horizontalGradient(
-        listOf(
-            PickupAnswerGreen.copy(alpha = 0.32f),
-            Color.Transparent,
-            PickupDeclineRed.copy(alpha = 0.32f)
-        )
-    )
-    "swipe_any" -> Brush.linearGradient(
-        listOf(
-            PickupAnswerGreen.copy(alpha = 0.28f),
-            Color.Transparent,
-            PickupDeclineRed.copy(alpha = 0.28f)
-        )
-    )
-    else -> Brush.verticalGradient(
-        listOf(
-            PickupAnswerGreen.copy(alpha = 0.34f),
-            Color.Transparent,
-            PickupDeclineRed.copy(alpha = 0.34f)
-        )
-    )
-}
-
-/** Animated answer knob that repeats the chosen swipe direction like the real gesture control. */
+/**
+ * Mini open gesture stage matching the real beta.6 pickup control: no rectangular panel,
+ * floating glass chips that fade as the knob travels, radial glow and a glossy colour-shifting
+ * orb (green for answer, red while heading to decline). Slide up + Decline shows a compact red pill.
+ */
 @Composable
-private fun PreviewGestureHandle(gesture: String) {
+private fun PreviewSwipeStage(gesture: String) {
     val density = LocalDensity.current
-    val travelX = with(density) { 24.dp.toPx() }
-    val travelY = with(density) { 9.dp.toPx() }
+    val isHorizontal = gesture == "swipe_right" || gesture == "swipe_left"
+    val isAny = gesture == "swipe_any"
+    val isUpOnly = gesture == "swipe_up_only"
+    val stageHeight = when {
+        isHorizontal -> 60.dp
+        isAny -> 94.dp
+        isUpOnly -> 84.dp
+        else -> 88.dp
+    }
+    val travelX = with(density) { 20.dp.toPx() }
+    val travelY = with(density) { 8.dp.toPx() }
+    val hintFade = with(density) { 7.dp.toPx() }
     val directions = remember(gesture) { AnswerGestureResolve.demoDirections(gesture) }
     val offset = remember(gesture) { Animatable(Offset.Zero, Offset.VectorConverter) }
     LaunchedEffect(gesture) {
@@ -248,81 +260,256 @@ private fun PreviewGestureHandle(gesture: String) {
             for ((dx, dy) in directions) {
                 offset.animateTo(
                     Offset(dx * travelX, dy * travelY),
-                    animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 640, easing = FastOutSlowInEasing)
                 )
-                delay(260)
+                delay(220)
                 offset.animateTo(
                     Offset.Zero,
                     animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
                 )
-                delay(360)
+                delay(320)
             }
         }
     }
-    val pulseTransition = rememberInfiniteTransition(label = "previewGesturePulse")
+    val pulseTransition = rememberInfiniteTransition(label = "previewSwipePulse")
     val pulseScale by pulseTransition.animateFloat(
         initialValue = 1f,
-        targetValue = 1.38f,
-        animationSpec = infiniteRepeatable(animation = tween(1600), repeatMode = RepeatMode.Restart),
-        label = "previewGesturePulseScale"
+        targetValue = 1.40f,
+        animationSpec = infiniteRepeatable(animation = tween(1500), repeatMode = RepeatMode.Restart),
+        label = "previewSwipePulseScale"
     )
     val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 0.38f,
+        initialValue = 0.34f,
         targetValue = 0f,
-        animationSpec = infiniteRepeatable(animation = tween(1600), repeatMode = RepeatMode.Restart),
-        label = "previewGesturePulseAlpha"
+        animationSpec = infiniteRepeatable(animation = tween(1500), repeatMode = RepeatMode.Restart),
+        label = "previewSwipePulseAlpha"
     )
-    Box(
-        modifier = Modifier
-            .offset { IntOffset(offset.value.x.roundToInt(), offset.value.y.roundToInt()) },
-        contentAlignment = Alignment.Center
+    val drag = offset.value
+    val topEmphasis = (-drag.y / travelY).coerceIn(0f, 1f)
+    val bottomEmphasis = (drag.y / travelY).coerceIn(0f, 1f)
+    val startEmphasis = (-drag.x / travelX).coerceIn(0f, 1f)
+    val endEmphasis = (drag.x / travelX).coerceIn(0f, 1f)
+    val answerEmphasis = when (gesture) {
+        "swipe_up", "swipe_up_only" -> topEmphasis
+        "swipe_right" -> endEmphasis
+        "swipe_left" -> startEmphasis
+        "swipe_any" -> maxOf(topEmphasis, endEmphasis)
+        else -> 0f
+    }
+    val declineEmphasis = when (gesture) {
+        "swipe_up" -> bottomEmphasis
+        "swipe_right" -> startEmphasis
+        "swipe_left" -> endEmphasis
+        "swipe_any" -> maxOf(bottomEmphasis, startEmphasis)
+        else -> 0f
+    }
+    val hintAlpha = (1f - drag.getDistance() / hintFade).coerceIn(0f, 1f)
+    val knobLight = lerp(PickupAnswerLight, PickupDeclineLight, declineEmphasis)
+    val knobMain = lerp(PickupAnswerGreen, PickupDeclineRed, declineEmphasis)
+    val knobDeep = lerp(PickupAnswerDeep, PickupDeclineDeep, declineEmphasis)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Soft halo ring + pulse ring behind the glossy knob.
-        Box(
-            Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(PickupAnswerGreen.copy(alpha = 0.12f))
-                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-        )
-        Box(
-            Modifier
-                .size(30.dp)
-                .scale(pulseScale)
-                .clip(CircleShape)
-                .background(PickupAnswerGreen.copy(alpha = pulseAlpha))
-        )
         Box(
             modifier = Modifier
-                .size(30.dp)
-                .shadow(
-                    elevation = 6.dp,
-                    shape = CircleShape,
-                    ambientColor = PickupAnswerGreen.copy(alpha = 0.60f),
-                    spotColor = PickupAnswerDeep.copy(alpha = 0.75f)
-                )
-                .clip(CircleShape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(PickupAnswerLight, PickupAnswerGreen, PickupAnswerDeep)
-                    ),
-                    CircleShape
-                )
-                .border(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.80f), PickupAnswerDeep.copy(alpha = 0.45f))
-                    ),
-                    shape = CircleShape
-                ),
+                .fillMaxWidth()
+                .height(stageHeight),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                painterResource(R.drawable.ic_call),
-                contentDescription = "Answer",
-                tint = Color.White,
-                modifier = Modifier.size(14.dp)
+            Box(
+                modifier = Modifier
+                    .size(126.dp)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(
+                                knobMain.copy(alpha = 0.20f + 0.22f * maxOf(answerEmphasis, declineEmphasis)),
+                                Color.Transparent
+                            )
+                        ),
+                        CircleShape
+                    )
             )
+            when (gesture) {
+                "swipe_up" -> {
+                    GestureHintLine(
+                        "↑  Swipe up to answer",
+                        PickupAnswerGreen,
+                        Modifier.align(Alignment.TopCenter).padding(top = 2.dp),
+                        emphasis = topEmphasis,
+                        alpha = hintAlpha
+                    )
+                    GestureHintLine(
+                        "↓  Swipe down to decline",
+                        PickupDeclineRed,
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp),
+                        emphasis = bottomEmphasis,
+                        alpha = hintAlpha
+                    )
+                }
+                "swipe_up_only" -> {
+                    GestureHintLine(
+                        "↑  Slide up to answer",
+                        PickupAnswerGreen,
+                        Modifier.align(Alignment.TopCenter).padding(top = 2.dp),
+                        emphasis = topEmphasis,
+                        alpha = hintAlpha
+                    )
+                }
+                "swipe_right" -> {
+                    GestureHintLine(
+                        "←  Decline",
+                        PickupDeclineRed,
+                        Modifier.align(Alignment.CenterStart).padding(start = 6.dp),
+                        compact = true,
+                        emphasis = startEmphasis,
+                        alpha = hintAlpha
+                    )
+                    GestureHintLine(
+                        "Answer  →",
+                        PickupAnswerGreen,
+                        Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
+                        compact = true,
+                        emphasis = endEmphasis,
+                        alpha = hintAlpha
+                    )
+                }
+                "swipe_left" -> {
+                    GestureHintLine(
+                        "←  Answer",
+                        PickupAnswerGreen,
+                        Modifier.align(Alignment.CenterStart).padding(start = 6.dp),
+                        compact = true,
+                        emphasis = startEmphasis,
+                        alpha = hintAlpha
+                    )
+                    GestureHintLine(
+                        "Decline  →",
+                        PickupDeclineRed,
+                        Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
+                        compact = true,
+                        emphasis = endEmphasis,
+                        alpha = hintAlpha
+                    )
+                }
+                "swipe_any" -> {
+                    GestureHintLine(
+                        "↑  Answer",
+                        PickupAnswerGreen,
+                        Modifier.align(Alignment.TopCenter).padding(top = 2.dp),
+                        emphasis = topEmphasis,
+                        alpha = hintAlpha
+                    )
+                    GestureHintLine(
+                        "↓  Decline",
+                        PickupDeclineRed,
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp),
+                        emphasis = bottomEmphasis,
+                        alpha = hintAlpha
+                    )
+                    GestureHintLine(
+                        "←  Decline",
+                        PickupDeclineRed,
+                        Modifier.align(Alignment.CenterStart).padding(start = 6.dp),
+                        compact = true,
+                        emphasis = startEmphasis,
+                        alpha = hintAlpha
+                    )
+                    GestureHintLine(
+                        "Answer  →",
+                        PickupAnswerGreen,
+                        Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
+                        compact = true,
+                        emphasis = endEmphasis,
+                        alpha = hintAlpha
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier.offset { IntOffset(drag.x.roundToInt(), drag.y.roundToInt()) },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(knobMain.copy(alpha = 0.13f))
+                        .border(1.dp, Color.White.copy(alpha = 0.26f), CircleShape)
+                )
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .scale(pulseScale)
+                        .clip(CircleShape)
+                        .background(knobMain.copy(alpha = pulseAlpha))
+                )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .shadow(
+                            elevation = 6.dp,
+                            shape = CircleShape,
+                            ambientColor = knobMain.copy(alpha = 0.60f),
+                            spotColor = knobDeep.copy(alpha = 0.75f)
+                        )
+                        .clip(CircleShape)
+                        .background(
+                            Brush.verticalGradient(listOf(knobLight, knobMain, knobDeep)),
+                            CircleShape
+                        )
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.82f),
+                                    Color.White.copy(alpha = 0.14f),
+                                    knobDeep.copy(alpha = 0.50f)
+                                )
+                            ),
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painterResource(if (declineEmphasis >= 0.45f) R.drawable.ic_call_end else R.drawable.ic_call),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
+        }
+        if (isUpOnly) {
+            Spacer(Modifier.height(2.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .height(20.dp)
+                    .widthIn(min = 58.dp)
+                    .shadow(
+                        elevation = 2.dp,
+                        shape = RoundedCornerShape(50),
+                        ambientColor = PickupDeclineRed.copy(alpha = 0.55f),
+                        spotColor = PickupDeclineDeep.copy(alpha = 0.65f)
+                    )
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.verticalGradient(listOf(PickupDeclineLight, PickupDeclineRed, PickupDeclineDeep)),
+                        RoundedCornerShape(50)
+                    )
+                    .border(0.8.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(50))
+                    .padding(horizontal = 8.dp)
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_call_end),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(9.dp)
+                )
+                Spacer(Modifier.width(3.dp))
+                Text("Decline", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
@@ -398,61 +585,8 @@ private fun PreviewCallControls(style: String, gesture: String) {
         PreviewGlideAnswer()
         return
     }
-    if (effective == "swipe_up") {
-        PreviewMinimalSwipe()
-        return
-    }
     if (effective != "buttons") {
-        val isHorizontal = effective == "swipe_right" || effective == "swipe_left"
-        val panelShape = RoundedCornerShape(16.dp)
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (isHorizontal) 58.dp else 78.dp)
-                    .clip(panelShape)
-                    .liquidGlassSurface(panelShape, alpha = 0.16f, borderAlpha = 0.58f, borderWidth = 1.dp)
-                    .background(pickupPanelBrush(effective), panelShape)
-                    .border(
-                        width = 0.8.dp,
-                        brush = Brush.verticalGradient(
-                            listOf(Color.White.copy(alpha = 0.38f), Color.Transparent, Color.White.copy(alpha = 0.12f))
-                        ),
-                        shape = panelShape
-                    )
-            ) {
-                when (effective) {
-                    "swipe_up_only" -> {
-                        GestureHintLine("↑  Slide up to answer", PickupAnswerGreen, Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
-                        GestureHintLine("↓  Swipe down does nothing", Color.White.copy(alpha = 0.65f), Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp))
-                    }
-                    "swipe_right" -> {
-                        GestureHintLine("← Decline", PickupDeclineRed, Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
-                        GestureHintLine("Answer →", PickupAnswerGreen, Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
-                    }
-                    "swipe_left" -> {
-                        GestureHintLine("← Answer", PickupAnswerGreen, Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
-                        GestureHintLine("Decline →", PickupDeclineRed, Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
-                    }
-                    "swipe_any" -> {
-                        GestureHintLine("↑ Answer", PickupAnswerGreen, Modifier.align(Alignment.TopCenter).padding(top = 4.dp))
-                        GestureHintLine("↓ Decline", PickupDeclineRed, Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp))
-                        GestureHintLine("← Decline", PickupDeclineRed, Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
-                        GestureHintLine("Answer →", PickupAnswerGreen, Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
-                    }
-                }
-                Box(modifier = Modifier.align(Alignment.Center)) {
-                    PreviewGestureHandle(gesture = effective)
-                }
-            }
-            if (effective == "swipe_up_only") {
-                Spacer(Modifier.height(4.dp))
-                PreviewCircle(R.drawable.ic_call_end, PickupDeclineRed, 28.dp, 12.dp)
-            }
-        }
+        PreviewSwipeStage(effective)
         return
     }
 
@@ -577,93 +711,6 @@ private fun PreviewGlideAnswer() {
                 Text("Decline", color = CallRed, fontSize = 7.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-    }
-}
-
-/** Mini white minimal swipe-up control with italic hints and a Message pill. */
-@Composable
-private fun PreviewMinimalSwipe() {
-    val density = LocalDensity.current
-    val transition = rememberInfiniteTransition(label = "previewMinimalSwipe")
-    val bob by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "previewMinimalBob"
-    )
-    val pulseScale by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.22f,
-        animationSpec = infiniteRepeatable(animation = tween(1500), repeatMode = RepeatMode.Restart),
-        label = "previewMinimalPulseScale"
-    )
-    val pulseAlpha by transition.animateFloat(
-        initialValue = 0.26f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(animation = tween(1500), repeatMode = RepeatMode.Restart),
-        label = "previewMinimalPulseAlpha"
-    )
-    val travelPx = with(density) { 7.dp.toPx() }
-    val knobSize = 28.dp
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .liquidGlassSurface(RoundedCornerShape(50), alpha = 0.18f, borderAlpha = 0.55f, borderWidth = 0.8.dp)
-                .padding(horizontal = 7.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(painterResource(R.drawable.ic_chat), null, tint = Color.White, modifier = Modifier.size(8.dp))
-            Spacer(Modifier.width(2.dp))
-            Text("Message", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            "↑  Swipe up to answer",
-            color = Color.White,
-            fontSize = 8.sp,
-            fontStyle = FontStyle.Italic,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1
-        )
-        Box(modifier = Modifier.fillMaxWidth().height(34.dp), contentAlignment = Alignment.Center) {
-            Box(
-                modifier = Modifier.offset { IntOffset(0, (-travelPx * bob).roundToInt()) },
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    Modifier
-                        .size(knobSize)
-                        .scale(pulseScale)
-                        .clip(CircleShape)
-                        .background(CallGreen.copy(alpha = pulseAlpha))
-                )
-                Box(
-                    modifier = Modifier
-                        .size(knobSize)
-                        .shadow(4.dp, CircleShape, ambientColor = CallGreen.copy(alpha = 0.45f), spotColor = Color.Black.copy(alpha = 0.30f))
-                        .clip(CircleShape)
-                        .background(Color.White, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(painterResource(R.drawable.ic_call), null, tint = CallGreen, modifier = Modifier.size(12.dp))
-                }
-            }
-        }
-        Text(
-            "↓  Swipe down to decline",
-            color = Color.White.copy(alpha = 0.68f),
-            fontSize = 8.sp,
-            fontStyle = FontStyle.Italic,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1
-        )
     }
 }
 

@@ -1,17 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- iPhone-style smoked frosted glass: translucent charcoal card, hairline white rim and soft top sheen. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="315"
-                android:centerColor="#FF162A45"
-                android:endColor="#FF0A1322"
-                android:startColor="#FF274873"
+                android:centerColor="#CC26262B"
+                android:endColor="#CC18181B"
+                android:startColor="#CC3C3C44"
                 android:type="linear" />
             <corners android:radius="26dp" />
             <stroke
                 android:width="1dp"
-                android:color="#FF4A6E9E" />
+                android:color="#38FFFFFF" />
         </shape>
     </item>
     <item
@@ -20,10 +21,13 @@
         android:right="1dp"
         android:top="1dp">
         <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:centerColor="#08FFFFFF"
+                android:endColor="#00FFFFFF"
+                android:startColor="#1FFFFFFF"
+                android:type="linear" />
             <corners android:radius="25dp" />
-            <stroke
-                android:width="1dp"
-                android:color="#33FFFFFF" />
         </shape>
     </item>
 </layer-list>
