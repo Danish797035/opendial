@@ -625,7 +625,7 @@ private fun PreviewCallControls(style: String, gesture: String) {
             PreviewCircle(R.drawable.ic_call_end, CallRed, 30.dp, 13.dp)
             PreviewCircle(R.drawable.ic_call, CallGreen, 30.dp, 13.dp)
         }
-        "google", "fullscreen" -> Row(
+        "fullscreen" -> Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
@@ -1042,6 +1042,12 @@ fun IncomingCallPreview(
     statusText: String = "",
     modifier: Modifier = Modifier
 ) {
+    // Beta v2.1.30-beta.7: OEM styles draw their own miniature pickup screen while the
+    // style's pickup layout is active (Match answering style).
+    if (gesture == AnswerGestureResolve.STYLE_PICK_GESTURE && style in OEM_ANSWER_STYLES) {
+        OemIncomingPreview(style = style, callerName = callerName, modifier = modifier)
+        return
+    }
     Box(
         modifier = modifier
             .fillMaxSize()

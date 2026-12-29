@@ -452,7 +452,7 @@ class CustomizationStore(context: Context) {
         val ANSWER_STYLES = listOf(
             "two_button", "swipe_up", "glide", "glow", "aura", "simple_you",
             "classic", "material", "compact", "banner", "fullscreen", "google",
-            "liquid_glass", "slider"
+            "liquid_glass", "slider", "iphone", "infinix", "nothing"
         )
         val PROFILE_ACTIONS = listOf("none", "reject_unknown", "reject_all")
         val ANSWER_GESTURES = listOf("style", "buttons", "swipe_up", "swipe_right", "swipe_left", "swipe_any", "swipe_up_only")

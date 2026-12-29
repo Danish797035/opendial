@@ -168,6 +168,21 @@ class CustomizationStoreTest {
     }
 
     @Test
+    fun oemAnswerStylesNormalizeAndRoundTrip() {
+        listOf("google", "iphone", "infinix", "nothing").forEach { style ->
+            assertTrue(style in CustomizationStore.ANSWER_STYLES)
+            assertEquals(
+                style,
+                CustomizationStore.normalizeSettings(AppCustomSettings(answerStyle = style)).answerStyle
+            )
+        }
+        val json = CustomizationStore.dataToJson(
+            CustomizationData(settings = AppCustomSettings(answerStyle = "nothing"))
+        )
+        assertEquals("nothing", CustomizationStore.parseData(JSONObject(json.toString())).settings.answerStyle)
+    }
+
+    @Test
     fun settingsJsonRoundTripPreservesEveryField() {
         val settings = AppCustomSettings(
             autoRedial = true,

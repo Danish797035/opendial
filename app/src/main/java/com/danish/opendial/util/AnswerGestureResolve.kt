@@ -35,7 +35,14 @@ object AnswerGestureResolve {
         "swipe_left" -> "Swipe left to answer · right to decline"
         "swipe_any" -> "Swipe right / up to answer · left / down to decline"
         "glide" -> "Slide right to answer"
-        else -> if (style == "slider") "Slide right to answer · left to decline" else "Decline and answer buttons"
+        else -> when {
+            gesture != STYLE_PICK_GESTURE -> "Decline and answer buttons"
+            style == "slider" || style == "google" -> "Slide right to answer · left to decline"
+            style == "iphone" -> "Slide right to answer"
+            style == "nothing" -> "Swipe up to answer · red decline button"
+            style == "infinix" -> "Frosted glass Decline and Answer buttons"
+            else -> "Decline and answer buttons"
+        }
     }
 
     /**

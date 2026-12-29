@@ -104,9 +104,12 @@ val AnswerStyles = listOf(
     AnswerStyleInfo("compact", "Compact", "Small controls for one-hand use", R.drawable.ic_call_made),
     AnswerStyleInfo("banner", "Banner", "Glass pill with Decline, answer circle and quick replies", R.drawable.ic_grid_view),
     AnswerStyleInfo("fullscreen", "Fullscreen", "Edge-to-edge controls over the background", R.drawable.ic_wallpaper),
-    AnswerStyleInfo("google", "Google", "Google-style answer controls", R.drawable.ic_apps),
+    AnswerStyleInfo("google", "Google Dialer", "Material 3 Expressive screen · drag the white knob right to answer, left to decline", R.drawable.ic_apps),
     AnswerStyleInfo("liquid_glass", "Liquid Glass", "Shimmering glass Answer and Decline pills", R.drawable.ic_auto_awesome),
-    AnswerStyleInfo("slider", "Slider", "Slide the glass bar right to answer, left to decline", R.drawable.ic_call_made)
+    AnswerStyleInfo("slider", "Slider", "Slide the glass bar right to answer, left to decline", R.drawable.ic_call_made),
+    AnswerStyleInfo("iphone", "iPhone", "Blurred wallpaper, Remind Me / Message and slide to answer", R.drawable.ic_call),
+    AnswerStyleInfo("infinix", "Infinix XOS", "Glow Space bokeh blur with frosted glass Decline and Answer circles", R.drawable.ic_auto_awesome),
+    AnswerStyleInfo("nothing", "Nothing OS", "Black monochrome screen, dot-matrix name and swipe up to answer", R.drawable.ic_call_received)
 )
 
 fun answerStyleLabel(id: String): String = AnswerStyles.firstOrNull { it.id == id }?.label ?: "Two button"
@@ -710,7 +713,7 @@ fun AnsweringStylesScreen(vm: DialerViewModel, onBack: () -> Unit, onOpenGesture
             }
             Text(
                 "Choose how incoming calls look and how you answer them. Picking a style applies its own " +
-                    "pickup layout and resets Call pick gesture to Match answering style. All 14 styles are " +
+                    "pickup layout and resets Call pick gesture to Match answering style. All ${AnswerStyles.size} styles are " +
                     "free and unlocked.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

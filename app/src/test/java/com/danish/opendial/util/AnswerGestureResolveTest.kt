@@ -64,6 +64,26 @@ class AnswerGestureResolveTest {
     }
 
     @Test
+    fun oemStylesHaveOwnPickupLabels() {
+        assertEquals("buttons", AnswerGestureResolve.resolve("style", "google"))
+        assertEquals("buttons", AnswerGestureResolve.resolve("style", "iphone"))
+        assertEquals("buttons", AnswerGestureResolve.resolve("style", "infinix"))
+        assertEquals("buttons", AnswerGestureResolve.resolve("style", "nothing"))
+        assertEquals("Slide right to answer · left to decline", AnswerGestureResolve.label("style", "google"))
+        assertEquals("Slide right to answer", AnswerGestureResolve.label("style", "iphone"))
+        assertEquals("Frosted glass Decline and Answer buttons", AnswerGestureResolve.label("style", "infinix"))
+        assertEquals("Swipe up to answer · red decline button", AnswerGestureResolve.label("style", "nothing"))
+        assertEquals("Decline and answer buttons", AnswerGestureResolve.label("buttons", "google"))
+        // Explicit gesture overrides still win over an OEM style layout.
+        assertEquals("swipe_up", AnswerGestureResolve.resolve("swipe_up", "nothing"))
+        assertEquals("swipe_any", AnswerGestureResolve.resolve("swipe_any", "iphone"))
+        assertEquals(
+            "Swipe right / up to answer · left / down to decline",
+            AnswerGestureResolve.label("swipe_any", "nothing")
+        )
+    }
+
+    @Test
     fun previewDemoDirectionsFollowEachGesture() {
         assertEquals(listOf(0f to -1f), AnswerGestureResolve.demoDirections("swipe_up"))
         assertEquals(listOf(0f to -1f), AnswerGestureResolve.demoDirections("swipe_up_only"))

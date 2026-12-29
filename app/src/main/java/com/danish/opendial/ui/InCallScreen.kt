@@ -472,345 +472,375 @@ fun InCallScreen() {
         activity?.finish()
     }
 
+    val remindMeAction: () -> Unit = {
+        val id = 10_000 + (kotlin.math.abs(current.number.hashCode()) % 50_000)
+        val name = current.displayName ?: current.number
+        NoteReminders.schedule(
+            context,
+            id.toLong(),
+            "Call back $name",
+            current.number,
+            System.currentTimeMillis() + 10 * 60 * 1000L
+        )
+        Toast.makeText(context, "Reminder set for 10 minutes from now", Toast.LENGTH_SHORT).show()
+    }
+    // Beta v2.1.30-beta.7: clean-room OEM pickup screens replace the whole ringing page
+    // when a style is matched with "Match answering style"; an explicit gesture override
+    // keeps the generic gesture/button layout below.
+    val oemRingingStyle = if (
+        current.isRinging &&
+        resolved.answerGesture == com.danish.opendial.util.AnswerGestureResolve.STYLE_PICK_GESTURE &&
+        resolved.answerStyle in OEM_ANSWER_STYLES
+    ) {
+        resolved.answerStyle
+    } else {
+        null
+    }
+
     Box(Modifier.fillMaxSize()) {
-        val bgImage = contactImage
-        if (resolved.backgroundType == BackgroundType.NONE) {
-            if (bgImage != null) {
-                Image(
-                    bitmap = bgImage,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0x4D0A2A66), Color(0x00000000), Color(0x800A2A66))
-                            )
-                        )
-                )
-            } else {
-                // Reference-style azure gradient used when no custom background is assigned.
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color(0xFF1C76FF),
-                                    Color(0xFF3B8BFF),
-                                    Color(0xFF6DA7FF),
-                                    Color(0xFF8FBCFF)
+        if (oemRingingStyle != null) {
+            OemIncomingScreen(
+                style = oemRingingStyle,
+                callerName = current.displayName ?: contact?.name,
+                number = current.number,
+                simLabel = current.simLabel,
+                contactId = contact?.contactId ?: -1L,
+                showRemindMe = resolved.showRemindMe,
+                silencedFeedback = silencedFeedback,
+                onAnswer = { InCallManager.answer() },
+                onDecline = { InCallManager.reject() },
+                onRemindMe = remindMeAction,
+                onMessage = { showRejectMessages = true }
+            )
+        } else {
+            val bgImage = contactImage
+            if (resolved.backgroundType == BackgroundType.NONE) {
+                if (bgImage != null) {
+                    Image(
+                        bitmap = bgImage,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0x4D0A2A66), Color(0x00000000), Color(0x800A2A66))
                                 )
                             )
-                        )
-                )
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color(0x00000000),
-                                0.55f to Color(0x00000000),
-                                1f to Color(0x33103060)
+                    )
+                } else {
+                    // Reference-style azure gradient used when no custom background is assigned.
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color(0xFF1C76FF),
+                                        Color(0xFF3B8BFF),
+                                        Color(0xFF6DA7FF),
+                                        Color(0xFF8FBCFF)
+                                    )
+                                )
                             )
-                        )
-                )
-            }
-        } else {
-            CallBackgroundView(
-                path = resolved.backgroundPath,
-                type = resolved.backgroundType,
-                modifier = Modifier.fillMaxSize(),
-                allowVideo = true,
-                blurRadius = resolved.blurRadius,
-                tintPercent = resolved.tintPercent,
-                wallpaperId = if (resolved.backgroundType == BackgroundType.GRADIENT) resolved.backgroundPath else null
-            )
-            if (resolved.backgroundType == BackgroundType.GRADIENT) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0x33000000), Color(0x00000000), Color(0x88000000))
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color(0x00000000),
+                                    0.55f to Color(0x00000000),
+                                    1f to Color(0x33103060)
+                                )
                             )
-                        )
+                    )
+                }
+            } else {
+                CallBackgroundView(
+                    path = resolved.backgroundPath,
+                    type = resolved.backgroundType,
+                    modifier = Modifier.fillMaxSize(),
+                    allowVideo = true,
+                    blurRadius = resolved.blurRadius,
+                    tintPercent = resolved.tintPercent,
+                    wallpaperId = if (resolved.backgroundType == BackgroundType.GRADIENT) resolved.backgroundPath else null
                 )
+                if (resolved.backgroundType == BackgroundType.GRADIENT) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0x33000000), Color(0x00000000), Color(0x88000000))
+                                )
+                            )
+                    )
+                }
             }
-        }
 
-        val videoRingtone = resolved.videoRingtonePath
-        val showVideoRingtone = current.isRinging && !videoRingtone.isNullOrBlank() && File(videoRingtone).exists()
-        if (showVideoRingtone && videoRingtone != null) {
-            VideoRingtoneView(
-                path = videoRingtone,
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
-        }
+            val videoRingtone = resolved.videoRingtonePath
+            val showVideoRingtone = current.isRinging && !videoRingtone.isNullOrBlank() && File(videoRingtone).exists()
+            if (showVideoRingtone && videoRingtone != null) {
+                VideoRingtoneView(
+                    path = videoRingtone,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
+            }
 
-        // Flash alerts: pulse a white overlay while the phone is ringing.
-        if (uiPrefs.flashAlerts && current.isRinging) {
-            val flashTransition = rememberInfiniteTransition(label = "flashAlerts")
-            val flashAlpha by flashTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 0.55f,
-                animationSpec = infiniteRepeatable(animation = tween(420), repeatMode = RepeatMode.Reverse),
-                label = "flashAlpha"
-            )
-            Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = flashAlpha)))
-        }
+            // Flash alerts: pulse a white overlay while the phone is ringing.
+            if (uiPrefs.flashAlerts && current.isRinging) {
+                val flashTransition = rememberInfiniteTransition(label = "flashAlerts")
+                val flashAlpha by flashTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 0.55f,
+                    animationSpec = infiniteRepeatable(animation = tween(420), repeatMode = RepeatMode.Reverse),
+                    label = "flashAlpha"
+                )
+                Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = flashAlpha)))
+            }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Spacer(Modifier.height(if (current.isRinging) 10.dp else 4.dp))
-            CallPhotoRing(
-                name = current.displayName ?: contact?.name,
-                number = current.number,
-                contactId = contact?.contactId ?: -1L,
-                size = if (current.isRinging) 86.dp else 112.dp,
-                pulse = current.isRinging
-            )
-            val callerTitle = current.displayName ?: contact?.name ?: current.number
-            val hasStatus = resolved.statusEmoji.isNotBlank() || resolved.statusText.isNotBlank()
-            if (current.isRinging) {
-                // Beta v2.1.30-beta.1: upgraded caller card — name plus number, SIM/account
-                // and call-status pills grouped inside one liquid-glass card while ringing.
-                val showNumber = callerTitle != current.number
-                val sim = current.simLabel
-                val hasSim = !sim.isNullOrBlank()
-                Spacer(Modifier.height(6.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(26.dp))
-                        .liquidGlassSurface(RoundedCornerShape(26.dp), alpha = 0.13f, borderAlpha = 0.42f, borderWidth = 1.2.dp)
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Spacer(Modifier.height(if (current.isRinging) 10.dp else 4.dp))
+                CallPhotoRing(
+                    name = current.displayName ?: contact?.name,
+                    number = current.number,
+                    contactId = contact?.contactId ?: -1L,
+                    size = if (current.isRinging) 86.dp else 112.dp,
+                    pulse = current.isRinging
+                )
+                val callerTitle = current.displayName ?: contact?.name ?: current.number
+                val hasStatus = resolved.statusEmoji.isNotBlank() || resolved.statusText.isNotBlank()
+                if (current.isRinging) {
+                    // Beta v2.1.30-beta.1: upgraded caller card — name plus number, SIM/account
+                    // and call-status pills grouped inside one liquid-glass card while ringing.
+                    val showNumber = callerTitle != current.number
+                    val sim = current.simLabel
+                    val hasSim = !sim.isNullOrBlank()
+                    Spacer(Modifier.height(6.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(26.dp))
+                            .liquidGlassSurface(RoundedCornerShape(26.dp), alpha = 0.13f, borderAlpha = 0.42f, borderWidth = 1.2.dp)
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = callerTitle,
+                            color = Color.White,
+                            fontSize = 25.sp,
+                            lineHeight = 29.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (showNumber || hasSim || hasStatus) {
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (showNumber) {
+                                    CallerPill(
+                                        iconRes = R.drawable.ic_call,
+                                        text = current.number,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                }
+                                if (hasSim && sim != null) {
+                                    if (showNumber) Spacer(Modifier.width(6.dp))
+                                    CallerPill(iconRes = R.drawable.sim_card_2_fill, text = sim)
+                                }
+                                if (hasStatus) {
+                                    if (showNumber || hasSim) Spacer(Modifier.width(6.dp))
+                                    val statusLabel = listOf(resolved.statusEmoji, resolved.statusText)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" ")
+                                    CallerPill(iconRes = R.drawable.ic_mood, text = statusLabel)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.height(10.dp))
                     Text(
                         text = callerTitle,
                         color = Color.White,
                         fontSize = 25.sp,
-                        lineHeight = 29.sp,
+                        lineHeight = 30.sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (showNumber || hasSim || hasStatus) {
-                        Spacer(Modifier.height(6.dp))
+                    val hasName = current.displayName != null
+                    if (hasName || !current.isRinging) {
+                        Spacer(Modifier.height(8.dp))
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.16f))
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (showNumber) {
-                                CallerPill(
-                                    iconRes = R.drawable.ic_call,
-                                    text = current.number,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                            }
-                            if (hasSim && sim != null) {
-                                if (showNumber) Spacer(Modifier.width(6.dp))
-                                CallerPill(iconRes = R.drawable.sim_card_2_fill, text = sim)
-                            }
-                            if (hasStatus) {
-                                if (showNumber || hasSim) Spacer(Modifier.width(6.dp))
-                                val statusLabel = listOf(resolved.statusEmoji, resolved.statusText)
-                                    .filter { it.isNotBlank() }
-                                    .joinToString(" ")
-                                CallerPill(iconRes = R.drawable.ic_mood, text = statusLabel)
-                            }
+                            Icon(
+                                painterResource(R.drawable.ic_call),
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.9f),
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = current.number,
+                                color = Color.White.copy(alpha = 0.95f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (hasStatus) {
+                        Spacer(Modifier.height(8.dp))
+                        StatusChip(emoji = resolved.statusEmoji, text = resolved.statusText)
+                    }
+                }
+                Spacer(Modifier.height(if (current.isRinging) 6.dp else 8.dp))
+                CallStatusLine(state = current, elapsedSeconds = elapsedSeconds)
+                AnimatedVisibility(visible = current.isRinging && silencedFeedback) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .clip(RoundedCornerShape(50))
+                            .liquidGlassSurface(RoundedCornerShape(50), alpha = 0.22f, borderAlpha = 0.60f, borderWidth = 1.dp)
+                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                painterResource(R.drawable.ic_volume_off),
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "Silenced · flipped face down",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
-            } else {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = callerTitle,
-                    color = Color.White,
-                    fontSize = 25.sp,
-                    lineHeight = 30.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val hasName = current.displayName != null
-                if (hasName || !current.isRinging) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = 0.16f))
-                            .padding(horizontal = 12.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ic_call),
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.9f),
-                            modifier = Modifier.size(11.dp)
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = current.number,
-                            color = Color.White.copy(alpha = 0.95f),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                if (!current.isRinging && current.callCount > 1) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (current.isConference) "Conference · ${current.callCount} calls"
+                        else "${current.callCount} calls${if (current.isHeld) " · on hold" else ""}",
+                        color = Color.White.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
-                if (hasStatus) {
+                if (recording.isRecording && !current.isRinging) {
                     Spacer(Modifier.height(8.dp))
-                    StatusChip(emoji = resolved.statusEmoji, text = resolved.statusText)
+                    RecordingIndicator(recording.startedAtMillis)
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                if (current.isRinging) {
+                    IncomingCallControls(
+                        style = resolved.answerStyle,
+                        gesture = resolved.answerGesture,
+                        showRemindMe = resolved.showRemindMe,
+                        onAnswer = { InCallManager.answer() },
+                        onDecline = { InCallManager.reject() },
+                        onRemindMe = remindMeAction,
+                        onRejectMessage = { showRejectMessages = true }
+                    )
+                    Spacer(Modifier.height(14.dp))
+                } else if (isPending) {
+                    PendingCallControls(
+                        onEnd = {
+                            InCallManager.cancelPendingOutgoing(context)
+                            activity?.finish()
+                        }
+                    )
+                    Spacer(Modifier.height(10.dp))
+                } else {
+                    ActiveCallControls(
+                        current = current,
+                        resolved = resolved,
+                        showMore = showMoreControls,
+                        recording = recording.isRecording,
+                        onToggleRecord = toggleRecording,
+                        onToggleMore = { showMoreControls = !showMoreControls },
+                        onMute = { InCallManager.toggleMute() },
+                        onSpeaker = { InCallManager.toggleSpeaker() },
+                        onHold = { InCallManager.toggleHold() },
+                        onAddCall = {
+                            addCallNumber = ""
+                            showAddCall = true
+                        },
+                        onDtmf = {
+                            dtmfDigits = ""
+                            showDtmf = true
+                        },
+                        onNote = { showNoteDialog = true },
+                        onMerge = { InCallManager.mergeCalls() },
+                        onSwap = { InCallManager.swapCalls() },
+                        onEnd = { InCallManager.hangup() },
+                        onEndAll = { InCallManager.hangupAll() }
+                    )
+                    Spacer(Modifier.height(10.dp))
                 }
             }
-            Spacer(Modifier.height(if (current.isRinging) 6.dp else 8.dp))
-            CallStatusLine(state = current, elapsedSeconds = elapsedSeconds)
-            AnimatedVisibility(visible = current.isRinging && silencedFeedback) {
+
+            // In-call dial pad sheet (reference-style white bottom sheet).
+            if (showDtmf) {
+                val scrimInteraction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
-                        .padding(top = 8.dp)
-                        .clip(RoundedCornerShape(50))
-                        .liquidGlassSurface(RoundedCornerShape(50), alpha = 0.22f, borderAlpha = 0.60f, borderWidth = 1.dp)
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            painterResource(R.drawable.ic_volume_off),
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "Silenced · flipped face down",
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-            if (!current.isRinging && current.callCount > 1) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = if (current.isConference) "Conference · ${current.callCount} calls"
-                    else "${current.callCount} calls${if (current.isHeld) " · on hold" else ""}",
-                    color = Color.White.copy(alpha = 0.8f),
-                    style = MaterialTheme.typography.bodySmall
+                        .matchParentSize()
+                        .clickable(interactionSource = scrimInteraction, indication = null) { showDtmf = false }
                 )
-            }
-            if (recording.isRecording && !current.isRinging) {
-                Spacer(Modifier.height(8.dp))
-                RecordingIndicator(recording.startedAtMillis)
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            if (current.isRinging) {
-                IncomingCallControls(
-                    style = resolved.answerStyle,
-                    gesture = resolved.answerGesture,
-                    showRemindMe = resolved.showRemindMe,
-                    onAnswer = { InCallManager.answer() },
-                    onDecline = { InCallManager.reject() },
-                    onRemindMe = {
-                        val id = 10_000 + (kotlin.math.abs(current.number.hashCode()) % 50_000)
-                        val name = current.displayName ?: current.number
-                        NoteReminders.schedule(
-                            context,
-                            id.toLong(),
-                            "Call back $name",
-                            current.number,
-                            System.currentTimeMillis() + 10 * 60 * 1000L
-                        )
-                        Toast.makeText(context, "Reminder set for 10 minutes from now", Toast.LENGTH_SHORT).show()
+                InCallKeypadSheet(
+                    displayNumber = dtmfDigits.ifBlank { current.number },
+                    onDigit = { key ->
+                        dtmfDigits = (dtmfDigits + key).takeLast(24)
+                        val ch = key[0]
+                        InCallManager.playDtmf(ch)
+                        scope.launch {
+                            delay(150)
+                            InCallManager.stopDtmf()
+                        }
                     },
-                    onRejectMessage = { showRejectMessages = true }
-                )
-                Spacer(Modifier.height(14.dp))
-            } else if (isPending) {
-                PendingCallControls(
+                    onBackspace = { dtmfDigits = dtmfDigits.dropLast(1) },
+                    onClose = { showDtmf = false },
                     onEnd = {
-                        InCallManager.cancelPendingOutgoing(context)
-                        activity?.finish()
-                    }
-                )
-                Spacer(Modifier.height(10.dp))
-            } else {
-                ActiveCallControls(
-                    current = current,
-                    resolved = resolved,
-                    showMore = showMoreControls,
-                    recording = recording.isRecording,
-                    onToggleRecord = toggleRecording,
-                    onToggleMore = { showMoreControls = !showMoreControls },
-                    onMute = { InCallManager.toggleMute() },
+                        InCallManager.hangup()
+                        showDtmf = false
+                    },
                     onSpeaker = { InCallManager.toggleSpeaker() },
-                    onHold = { InCallManager.toggleHold() },
-                    onAddCall = {
-                        addCallNumber = ""
-                        showAddCall = true
-                    },
-                    onDtmf = {
-                        dtmfDigits = ""
-                        showDtmf = true
-                    },
-                    onNote = { showNoteDialog = true },
-                    onMerge = { InCallManager.mergeCalls() },
-                    onSwap = { InCallManager.swapCalls() },
-                    onEnd = { InCallManager.hangup() },
-                    onEndAll = { InCallManager.hangupAll() }
+                    speakerOn = current.isSpeaker,
+                    pad = settings,
+                    modifier = Modifier.align(Alignment.BottomCenter)
                 )
-                Spacer(Modifier.height(10.dp))
             }
-        }
-
-        // In-call dial pad sheet (reference-style white bottom sheet).
-        if (showDtmf) {
-            val scrimInteraction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .clickable(interactionSource = scrimInteraction, indication = null) { showDtmf = false }
-            )
-            InCallKeypadSheet(
-                displayNumber = dtmfDigits.ifBlank { current.number },
-                onDigit = { key ->
-                    dtmfDigits = (dtmfDigits + key).takeLast(24)
-                    val ch = key[0]
-                    InCallManager.playDtmf(ch)
-                    scope.launch {
-                        delay(150)
-                        InCallManager.stopDtmf()
-                    }
-                },
-                onBackspace = { dtmfDigits = dtmfDigits.dropLast(1) },
-                onClose = { showDtmf = false },
-                onEnd = {
-                    InCallManager.hangup()
-                    showDtmf = false
-                },
-                onSpeaker = { InCallManager.toggleSpeaker() },
-                speakerOn = current.isSpeaker,
-                pad = settings,
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
         }
     }
 
@@ -1455,7 +1485,6 @@ private fun AnswerButtonsByStyle(
             }
         }
         else -> {
-            val isGoogle = style == "google"
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1465,14 +1494,14 @@ private fun AnswerButtonsByStyle(
                     iconRes = R.drawable.ic_call_end,
                     label = "Decline",
                     background = CallRed,
-                    size = if (style == "fullscreen" || isGoogle) 72.dp else 68.dp,
+                    size = if (style == "fullscreen") 72.dp else 68.dp,
                     onClick = onDecline
                 )
                 CallCircleButton(
                     iconRes = R.drawable.ic_call,
                     label = "Answer",
                     background = CallGreen,
-                    size = if (style == "fullscreen" || isGoogle) 72.dp else 68.dp,
+                    size = if (style == "fullscreen") 72.dp else 68.dp,
                     onClick = onAnswer
                 )
             }
