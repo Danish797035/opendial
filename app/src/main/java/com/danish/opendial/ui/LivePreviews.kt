@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -49,11 +48,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -130,13 +131,24 @@ private fun PhonePreviewStage(
             .clip(phoneShape)
             .background(Color.Black)
     ) {
+        // Beta v2.1.30-beta.10: measure the preview content at the full 360 x 760 dp phone
+        // size, place it at the frame origin and scale the whole layer down to fit. The
+        // previous requiredSize(...) + graphicsLayer order let requiredSize centre the
+        // oversized child (negative placement offset), so only the bottom-right slice was
+        // visible inside the frame. The outer graphicsLayer owns the scale; the inner
+        // layout modifier fixes the logical measurement size and places at (0, 0).
         Box(
             modifier = Modifier
-                .requiredSize(PHONE_LOGICAL_WIDTH, PHONE_LOGICAL_HEIGHT)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
                     transformOrigin = TransformOrigin(0f, 0f)
+                }
+                .layout { measurable, _ ->
+                    val logicalWidth = PHONE_LOGICAL_WIDTH.roundToPx()
+                    val logicalHeight = PHONE_LOGICAL_HEIGHT.roundToPx()
+                    val placeable = measurable.measure(Constraints.fixed(logicalWidth, logicalHeight))
+                    layout(logicalWidth, logicalHeight) { placeable.place(0, 0) }
                 },
             content = content
         )
