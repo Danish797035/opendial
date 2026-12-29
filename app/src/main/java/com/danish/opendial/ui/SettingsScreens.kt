@@ -1315,8 +1315,7 @@ fun AppearanceScreen(vm: DialerViewModel, onBack: () -> Unit) {
         }
         LivePreviewCard(
             label = "Live preview · $themeSummary · ${accentLabel(vm.uiPrefs.accentColor)}",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            height = 168.dp
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             ThemeLivePreview()
         }

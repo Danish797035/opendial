@@ -15,6 +15,12 @@ object RecentsStyle {
         else -> "Call"
     }
 
+    /** Subtitle for a grouped Recents row: "Missed call" for one call, "Missed call · 3 calls" for many. */
+    fun callTypeSummary(type: Int, count: Int): String {
+        val label = callTypeLabel(type)
+        return if (count > 1) "$label · $count calls" else label
+    }
+
     /** Digits (unsaved numbers) use the blue gradient avatar; letters (named callers) use pink. */
     fun avatarGradient(initial: String): String =
         if (initial.firstOrNull()?.isDigit() == true) "blue" else "pink"

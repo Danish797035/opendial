@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -45,11 +46,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -73,18 +76,19 @@ import com.danish.opendial.util.AnswerGestureResolve
 import com.danish.opendial.util.PhoneUtils
 
 /**
- * Shared "live preview" card used by every customization screen. The [label] sits above
- * the rounded preview surface and [content] draws the miniature UI that reacts to the
- * current controls.
+ * Shared "live preview" card used by every customization screen. The [label] sits above a
+ * portrait phone-shaped frame. Since v2.1.30-beta.9 previews render at a real phone layout
+ * (360 x 760 dp) inside the frame and are scaled down as a whole, instead of a squashed
+ * landscape sample card.
  */
 @Composable
 fun LivePreviewCard(
     label: String,
     modifier: Modifier = Modifier,
-    height: Dp = 190.dp,
+    frameWidth: Dp = 204.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
@@ -92,16 +96,55 @@ fun LivePreviewCard(
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-        )
-        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(height)
-                .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
+                .padding(start = 4.dp, bottom = 6.dp)
+        )
+        PhonePreviewStage(frameWidth = frameWidth, content = content)
+    }
+}
+
+private val PHONE_LOGICAL_WIDTH = 360.dp
+private val PHONE_LOGICAL_HEIGHT = 760.dp
+
+/** Portrait phone mockup: lays out [content] on a 360 x 760 dp screen and scales it into [frameWidth]. */
+@Composable
+private fun PhonePreviewStage(
+    frameWidth: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val phoneShape = RoundedCornerShape(32.dp)
+    val frameHeight = frameWidth * (760f / 360f)
+    val scale = frameWidth / PHONE_LOGICAL_WIDTH
+    Box(
+        modifier = modifier
+            .width(frameWidth)
+            .height(frameHeight)
+            .shadow(
+                elevation = 14.dp,
+                shape = phoneShape,
+                ambientColor = Color.Black.copy(alpha = 0.32f),
+                spotColor = Color.Black.copy(alpha = 0.40f)
+            )
+            .clip(phoneShape)
+            .background(Color.Black)
+    ) {
+        Box(
+            modifier = Modifier
+                .requiredSize(PHONE_LOGICAL_WIDTH, PHONE_LOGICAL_HEIGHT)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0f, 0f)
+                },
             content = content
+        )
+        // Bezel overlay above the scaled screen.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .border(4.dp, Color(0xFF14161A), phoneShape)
         )
     }
 }
@@ -121,13 +164,13 @@ private fun PreviewCircle(
             modifier = Modifier
                 .size(size)
                 .shadow(
-                    elevation = 6.dp,
+                    elevation = 8.dp,
                     shape = CircleShape,
                     ambientColor = bg.copy(alpha = 0.50f),
                     spotColor = bg.copy(alpha = 0.65f)
                 )
                 .clip(CircleShape)
-                .liquidColorFill(bg, CircleShape, borderWidth = 1.dp)
+                .liquidColorFill(bg, CircleShape, borderWidth = 1.5.dp)
                 .background(
                     Brush.verticalGradient(
                         listOf(
@@ -148,10 +191,11 @@ private fun PreviewCircle(
             )
         }
         if (label != null) {
+            Spacer(Modifier.height(8.dp))
             Text(
                 label,
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 9.sp,
+                color = Color.White.copy(alpha = 0.90f),
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1
             )
@@ -181,7 +225,7 @@ private fun GestureHintLine(
                 scaleY = s
             }
             .shadow(
-                elevation = (if (compact) 1.dp else 2.dp) + 2.dp * e,
+                elevation = (if (compact) 2.dp else 3.dp) + 3.dp * e,
                 shape = shape,
                 ambientColor = color.copy(alpha = 0.55f + 0.25f * e),
                 spotColor = color.copy(alpha = 0.65f + 0.25f * e)
@@ -201,7 +245,7 @@ private fun GestureHintLine(
                 shape
             )
             .border(
-                width = 0.8.dp,
+                width = 1.dp,
                 brush = Brush.verticalGradient(
                     listOf(
                         Color.White.copy(alpha = 0.78f),
@@ -211,21 +255,21 @@ private fun GestureHintLine(
                 ),
                 shape = shape
             )
-            .padding(horizontal = if (compact) 6.dp else 7.dp, vertical = if (compact) 2.dp else 3.dp)
+            .padding(horizontal = if (compact) 10.dp else 13.dp, vertical = if (compact) 5.dp else 7.dp)
     ) {
         if (!compact) {
             Box(
                 Modifier
-                    .size(4.dp)
+                    .size(7.dp)
                     .clip(CircleShape)
                     .background(lerp(color, Color.White, 0.60f))
             )
-            Spacer(Modifier.width(3.dp))
+            Spacer(Modifier.width(6.dp))
         }
         Text(
             text = text,
             color = Color.White,
-            fontSize = if (compact) 6.5.sp else 7.sp,
+            fontSize = if (compact) 11.sp else 12.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1
         )
@@ -233,9 +277,9 @@ private fun GestureHintLine(
 }
 
 /**
- * Mini open gesture stage matching the real beta.6 pickup control: no rectangular panel,
- * floating glass chips that fade as the knob travels, radial glow and a glossy colour-shifting
- * orb (green for answer, red while heading to decline). Slide up + Decline shows a compact red pill.
+ * Open gesture stage matching the real beta.6 pickup control, sized for the portrait phone
+ * preview: floating glass chips that fade as the knob travels, radial glow and a glossy
+ * colour-shifting orb (green for answer, red while heading to decline).
  */
 @Composable
 private fun PreviewSwipeStage(gesture: String) {
@@ -244,14 +288,14 @@ private fun PreviewSwipeStage(gesture: String) {
     val isAny = gesture == "swipe_any"
     val isUpOnly = gesture == "swipe_up_only"
     val stageHeight = when {
-        isHorizontal -> 60.dp
-        isAny -> 94.dp
-        isUpOnly -> 84.dp
-        else -> 88.dp
+        isHorizontal -> 132.dp
+        isAny -> 202.dp
+        isUpOnly -> 188.dp
+        else -> 192.dp
     }
-    val travelX = with(density) { 20.dp.toPx() }
-    val travelY = with(density) { 8.dp.toPx() }
-    val hintFade = with(density) { 7.dp.toPx() }
+    val travelX = with(density) { (if (isHorizontal) 30.dp else 34.dp).toPx() }
+    val travelY = with(density) { 18.dp.toPx() }
+    val hintFade = with(density) { 14.dp.toPx() }
     val directions = remember(gesture) { AnswerGestureResolve.demoDirections(gesture) }
     val offset = remember(gesture) { Animatable(Offset.Zero, Offset.VectorConverter) }
     LaunchedEffect(gesture) {
@@ -267,6 +311,7 @@ private fun PreviewSwipeStage(gesture: String) {
                     Offset.Zero,
                     animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
                 )
+                delay(320)
                 delay(320)
             }
         }
@@ -319,7 +364,7 @@ private fun PreviewSwipeStage(gesture: String) {
         ) {
             Box(
                 modifier = Modifier
-                    .size(126.dp)
+                    .size(230.dp)
                     .background(
                         Brush.radialGradient(
                             listOf(
@@ -360,7 +405,7 @@ private fun PreviewSwipeStage(gesture: String) {
                     GestureHintLine(
                         "←  Decline",
                         PickupDeclineRed,
-                        Modifier.align(Alignment.CenterStart).padding(start = 6.dp),
+                        Modifier.align(Alignment.CenterStart).padding(start = 4.dp),
                         compact = true,
                         emphasis = startEmphasis,
                         alpha = hintAlpha
@@ -368,7 +413,7 @@ private fun PreviewSwipeStage(gesture: String) {
                     GestureHintLine(
                         "Answer  →",
                         PickupAnswerGreen,
-                        Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
+                        Modifier.align(Alignment.CenterEnd).padding(end = 4.dp),
                         compact = true,
                         emphasis = endEmphasis,
                         alpha = hintAlpha
@@ -378,7 +423,7 @@ private fun PreviewSwipeStage(gesture: String) {
                     GestureHintLine(
                         "←  Answer",
                         PickupAnswerGreen,
-                        Modifier.align(Alignment.CenterStart).padding(start = 6.dp),
+                        Modifier.align(Alignment.CenterStart).padding(start = 4.dp),
                         compact = true,
                         emphasis = startEmphasis,
                         alpha = hintAlpha
@@ -386,7 +431,7 @@ private fun PreviewSwipeStage(gesture: String) {
                     GestureHintLine(
                         "Decline  →",
                         PickupDeclineRed,
-                        Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
+                        Modifier.align(Alignment.CenterEnd).padding(end = 4.dp),
                         compact = true,
                         emphasis = endEmphasis,
                         alpha = hintAlpha
@@ -396,21 +441,21 @@ private fun PreviewSwipeStage(gesture: String) {
                     GestureHintLine(
                         "↑  Answer",
                         PickupAnswerGreen,
-                        Modifier.align(Alignment.TopCenter).padding(top = 2.dp),
+                        Modifier.align(Alignment.TopCenter).padding(top = 4.dp),
                         emphasis = topEmphasis,
                         alpha = hintAlpha
                     )
                     GestureHintLine(
                         "↓  Decline",
                         PickupDeclineRed,
-                        Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp),
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
                         emphasis = bottomEmphasis,
                         alpha = hintAlpha
                     )
                     GestureHintLine(
                         "←  Decline",
                         PickupDeclineRed,
-                        Modifier.align(Alignment.CenterStart).padding(start = 6.dp),
+                        Modifier.align(Alignment.CenterStart).padding(start = 4.dp),
                         compact = true,
                         emphasis = startEmphasis,
                         alpha = hintAlpha
@@ -418,7 +463,7 @@ private fun PreviewSwipeStage(gesture: String) {
                     GestureHintLine(
                         "Answer  →",
                         PickupAnswerGreen,
-                        Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
+                        Modifier.align(Alignment.CenterEnd).padding(end = 4.dp),
                         compact = true,
                         emphasis = endEmphasis,
                         alpha = hintAlpha
@@ -431,23 +476,23 @@ private fun PreviewSwipeStage(gesture: String) {
             ) {
                 Box(
                     Modifier
-                        .size(44.dp)
+                        .size(82.dp)
                         .clip(CircleShape)
                         .background(knobMain.copy(alpha = 0.13f))
-                        .border(1.dp, Color.White.copy(alpha = 0.26f), CircleShape)
+                        .border(1.5.dp, Color.White.copy(alpha = 0.26f), CircleShape)
                 )
                 Box(
                     Modifier
-                        .size(34.dp)
+                        .size(64.dp)
                         .scale(pulseScale)
                         .clip(CircleShape)
                         .background(knobMain.copy(alpha = pulseAlpha))
                 )
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(64.dp)
                         .shadow(
-                            elevation = 6.dp,
+                            elevation = 10.dp,
                             shape = CircleShape,
                             ambientColor = knobMain.copy(alpha = 0.60f),
                             spotColor = knobDeep.copy(alpha = 0.75f)
@@ -458,7 +503,7 @@ private fun PreviewSwipeStage(gesture: String) {
                             CircleShape
                         )
                         .border(
-                            width = 1.dp,
+                            width = 1.5.dp,
                             brush = Brush.verticalGradient(
                                 listOf(
                                     Color.White.copy(alpha = 0.82f),
@@ -474,21 +519,21 @@ private fun PreviewSwipeStage(gesture: String) {
                         painterResource(if (declineEmphasis >= 0.45f) R.drawable.ic_call_end else R.drawable.ic_call),
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(26.dp)
                     )
                 }
             }
         }
         if (isUpOnly) {
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(4.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
                 modifier = Modifier
-                    .height(20.dp)
-                    .widthIn(min = 58.dp)
+                    .height(44.dp)
+                    .widthIn(min = 116.dp)
                     .shadow(
-                        elevation = 2.dp,
+                        elevation = 4.dp,
                         shape = RoundedCornerShape(50),
                         ambientColor = PickupDeclineRed.copy(alpha = 0.55f),
                         spotColor = PickupDeclineDeep.copy(alpha = 0.65f)
@@ -498,17 +543,17 @@ private fun PreviewSwipeStage(gesture: String) {
                         Brush.verticalGradient(listOf(PickupDeclineLight, PickupDeclineRed, PickupDeclineDeep)),
                         RoundedCornerShape(50)
                     )
-                    .border(0.8.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(50))
-                    .padding(horizontal = 8.dp)
+                    .border(1.dp, Color.White.copy(alpha = 0.50f), RoundedCornerShape(50))
+                    .padding(horizontal = 18.dp)
             ) {
                 Icon(
                     painterResource(R.drawable.ic_call_end),
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(9.dp)
+                    modifier = Modifier.size(18.dp)
                 )
-                Spacer(Modifier.width(3.dp))
-                Text("Decline", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(7.dp))
+                Text("Decline", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -537,7 +582,7 @@ private fun PreviewAuraButton(
         Box(contentAlignment = Alignment.Center) {
             Box(
                 Modifier
-                    .size(58.dp)
+                    .size(96.dp)
                     .graphicsLayer {
                         scaleX = haloScale
                         scaleY = haloScale
@@ -547,9 +592,9 @@ private fun PreviewAuraButton(
             )
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(68.dp)
                     .shadow(
-                        elevation = 6.dp,
+                        elevation = 8.dp,
                         shape = CircleShape,
                         ambientColor = color.copy(alpha = 0.50f),
                         spotColor = color.copy(alpha = 0.65f)
@@ -558,7 +603,7 @@ private fun PreviewAuraButton(
                     .background(color.copy(alpha = 0.24f), CircleShape)
                     .background(Color.White.copy(alpha = 0.08f), CircleShape)
                     .border(
-                        width = 1.dp,
+                        width = 1.5.dp,
                         brush = Brush.verticalGradient(
                             listOf(
                                 Color.White.copy(alpha = 0.62f),
@@ -570,14 +615,15 @@ private fun PreviewAuraButton(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(painterResource(iconRes), null, tint = color, modifier = Modifier.size(17.dp))
+                Icon(painterResource(iconRes), null, tint = color, modifier = Modifier.size(28.dp))
             }
         }
-        Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 9.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(8.dp))
+        Text(label, color = Color.White.copy(alpha = 0.90f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }
 
-/** Miniature incoming-call controls matching the real in-call screen for the chosen style and gesture. */
+/** Incoming-call controls matching the real in-call screen for the chosen style and gesture. */
 @Composable
 private fun PreviewCallControls(style: String, gesture: String) {
     val effective = AnswerGestureResolve.resolve(gesture, style)
@@ -622,38 +668,38 @@ private fun PreviewCallControls(style: String, gesture: String) {
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PreviewCircle(R.drawable.ic_call_end, CallRed, 30.dp, 13.dp)
-            PreviewCircle(R.drawable.ic_call, CallGreen, 30.dp, 13.dp)
+            PreviewCircle(R.drawable.ic_call_end, CallRed, 52.dp, 23.dp)
+            PreviewCircle(R.drawable.ic_call, CallGreen, 52.dp, 23.dp)
         }
         "fullscreen" -> Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PreviewCircle(R.drawable.ic_call_end, CallRed, 44.dp, 19.dp, "Decline")
-            PreviewCircle(R.drawable.ic_call, CallGreen, 44.dp, 19.dp, "Answer")
+            PreviewCircle(R.drawable.ic_call_end, CallRed, 68.dp, 29.dp, "Decline")
+            PreviewCircle(R.drawable.ic_call, CallGreen, 68.dp, 29.dp, "Answer")
         }
         else -> Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PreviewCircle(R.drawable.ic_call_end, CallRed, 38.dp, 16.dp, "Decline")
-            PreviewCircle(R.drawable.ic_call, CallGreen, 38.dp, 16.dp, "Answer")
+            PreviewCircle(R.drawable.ic_call_end, CallRed, 62.dp, 26.dp, "Decline")
+            PreviewCircle(R.drawable.ic_call, CallGreen, 62.dp, 26.dp, "Answer")
         }
     }
 }
 
-/** Mini glass "slide to answer" bar with a white knob and green phone icon. */
+/** Glass "slide to answer" bar with a white knob and green phone icon. */
 @Composable
 private fun PreviewGlideAnswer() {
     val density = LocalDensity.current
-    val knobSize = 26.dp
+    val knobSize = 46.dp
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
-        val limit = (maxWidth - knobSize - 10.dp).coerceAtLeast(40.dp)
+        val limit = (maxWidth - knobSize - 20.dp).coerceAtLeast(40.dp)
         val limitPx = with(density) { limit.toPx() }
         val transition = rememberInfiniteTransition(label = "previewGlide")
         val progress by transition.animateFloat(
@@ -665,7 +711,7 @@ private fun PreviewGlideAnswer() {
             ),
             label = "previewGlideProgress"
         )
-        val shape = RoundedCornerShape(18.dp)
+        val shape = RoundedCornerShape(30.dp)
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -673,9 +719,9 @@ private fun PreviewGlideAnswer() {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
+                    .height(64.dp)
                     .clip(shape)
-                    .liquidGlassSurface(shape, alpha = 0.16f, borderAlpha = 0.55f, borderWidth = 1.dp)
+                    .liquidGlassSurface(shape, alpha = 0.16f, borderAlpha = 0.55f, borderWidth = 1.5.dp)
                     .background(
                         Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.04f))),
                         shape
@@ -685,45 +731,45 @@ private fun PreviewGlideAnswer() {
                 Text(
                     "slide to answer",
                     color = Color.White.copy(alpha = (0.82f - 0.56f * progress).coerceAtLeast(0.24f)),
-                    fontSize = 8.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
-                    modifier = Modifier.padding(start = 16.dp)
+                    modifier = Modifier.padding(start = 28.dp)
                 )
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .padding(start = 5.dp)
+                        .padding(start = 9.dp)
                         .offset { IntOffset((progress * limitPx).roundToInt(), 0) }
                         .size(knobSize)
-                        .shadow(4.dp, CircleShape, ambientColor = Color.White.copy(alpha = 0.45f))
+                        .shadow(5.dp, CircleShape, ambientColor = Color.White.copy(alpha = 0.45f))
                         .clip(CircleShape)
                         .background(Color.White, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(painterResource(R.drawable.ic_call), null, tint = CallGreen, modifier = Modifier.size(11.dp))
+                    Icon(painterResource(R.drawable.ic_call), null, tint = CallGreen, modifier = Modifier.size(20.dp))
                 }
             }
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.ic_call_end), null, tint = CallRed, modifier = Modifier.size(8.dp))
-                Spacer(Modifier.width(2.dp))
-                Text("Decline", color = CallRed, fontSize = 7.sp, fontWeight = FontWeight.SemiBold)
+                Icon(painterResource(R.drawable.ic_call_end), null, tint = CallRed, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Decline", color = CallRed, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
 }
 
-/** Mini grey glass slider pill with a centre knob switching red ↔ green. */
+/** Grey glass slider pill with a centre knob switching red ↔ green. */
 @Composable
 private fun PreviewSlider() {
     val density = LocalDensity.current
-    val knobSize = 30.dp
+    val knobSize = 54.dp
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
-        val limit = ((maxWidth - knobSize) / 2 - 4.dp).coerceAtLeast(30.dp)
+        val limit = ((maxWidth - knobSize) / 2 - 8.dp).coerceAtLeast(30.dp)
         val limitPx = with(density) { limit.toPx() }
         val transition = rememberInfiniteTransition(label = "previewSlider")
         val knob by transition.animateFloat(
@@ -740,13 +786,13 @@ private fun PreviewSlider() {
             knob > 0.15f -> CallGreen
             else -> Color(0xFF5D5E68)
         }
-        val shape = RoundedCornerShape(22.dp)
+        val shape = RoundedCornerShape(38.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .height(76.dp)
                 .clip(shape)
-                .shadow(4.dp, shape, ambientColor = Color.Black.copy(alpha = 0.30f))
+                .shadow(6.dp, shape, ambientColor = Color.Black.copy(alpha = 0.30f))
                 .background(
                     Brush.verticalGradient(
                         listOf(
@@ -757,40 +803,40 @@ private fun PreviewSlider() {
                     ),
                     shape
                 )
-                .liquidGlassSurface(shape, alpha = 0.12f, borderAlpha = 0.55f, borderWidth = 1.dp),
+                .liquidGlassSurface(shape, alpha = 0.12f, borderAlpha = 0.55f, borderWidth = 1.5.dp),
             contentAlignment = Alignment.Center
         ) {
             val declineAlpha = ((0.72f + 0.28f * (-knob).coerceAtLeast(0f)) * (1f - 0.90f * knob.coerceAtLeast(0f))).coerceIn(0.10f, 1f)
             val answerAlpha = ((0.72f + 0.28f * knob.coerceAtLeast(0f)) * (1f - 0.90f * (-knob).coerceAtLeast(0f))).coerceIn(0.10f, 1f)
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Decline", color = CallRed.copy(alpha = declineAlpha), fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                Text("Answer", color = CallGreen.copy(alpha = answerAlpha), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                Text("Decline", color = CallRed.copy(alpha = declineAlpha), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("Answer", color = CallGreen.copy(alpha = answerAlpha), fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
             Box(
                 modifier = Modifier
                     .offset { IntOffset((knob * limitPx).roundToInt(), 0) }
                     .size(knobSize)
-                    .shadow(4.dp, CircleShape, ambientColor = accent.copy(alpha = 0.55f))
+                    .shadow(5.dp, CircleShape, ambientColor = accent.copy(alpha = 0.55f))
                     .clip(CircleShape)
-                    .liquidColorFill(accent, CircleShape, borderWidth = 1.dp),
+                    .liquidColorFill(accent, CircleShape, borderWidth = 1.5.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     painterResource(if (knob < -0.15f) R.drawable.ic_call_end else R.drawable.ic_call),
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(12.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
     }
 }
 
-/** Mini dark concentric glow rings with white phone button and red Decline pill. */
+/** Dark concentric glow rings with white phone button and red Decline pill. */
 @Composable
 private fun PreviewGlowLight() {
     val transition = rememberInfiniteTransition(label = "previewGlowRings")
@@ -819,10 +865,10 @@ private fun PreviewGlowLight() {
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(modifier = Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.size(96.dp), contentAlignment = Alignment.Center) {
             Box(
                 Modifier
-                    .size(50.dp)
+                    .size(88.dp)
                     .graphicsLayer {
                         scaleX = haloScale
                         scaleY = haloScale
@@ -833,7 +879,7 @@ private fun PreviewGlowLight() {
             )
             Box(
                 Modifier
-                    .size(50.dp)
+                    .size(88.dp)
                     .graphicsLayer {
                         val s = 1f + 0.035f * pulse
                         scaleX = s
@@ -841,49 +887,49 @@ private fun PreviewGlowLight() {
                     }
                     .clip(CircleShape)
                     .background(Color(0xFF070B18).copy(alpha = 0.56f))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.12f + 0.08f * pulse), CircleShape)
+                    .border(1.2.dp, Color.White.copy(alpha = 0.12f + 0.08f * pulse), CircleShape)
             )
             Box(
                 Modifier
-                    .size(38.dp)
+                    .size(66.dp)
                     .clip(CircleShape)
                     .background(Color(0xFF090E1D).copy(alpha = 0.68f))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                    .border(1.2.dp, Color.White.copy(alpha = 0.14f), CircleShape)
             )
             Box(
                 Modifier
-                    .size(29.dp)
+                    .size(50.dp)
                     .clip(CircleShape)
                     .background(Color(0xFF0D1224).copy(alpha = 0.80f))
-                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                    .border(1.5.dp, Color.White.copy(alpha = 0.18f), CircleShape)
             )
             Box(
                 modifier = Modifier
-                    .size(23.dp)
-                    .shadow(4.dp, CircleShape, ambientColor = Color.White.copy(alpha = 0.45f))
+                    .size(42.dp)
+                    .shadow(5.dp, CircleShape, ambientColor = Color.White.copy(alpha = 0.45f))
                     .clip(CircleShape)
                     .background(Color.White, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(painterResource(R.drawable.ic_call), null, tint = CallGreen, modifier = Modifier.size(11.dp))
+                Icon(painterResource(R.drawable.ic_call), null, tint = CallGreen, modifier = Modifier.size(21.dp))
             }
         }
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(12.dp))
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
-                .liquidColorFill(CallRed, RoundedCornerShape(50), borderWidth = 0.8.dp)
-                .padding(horizontal = 8.dp, vertical = 2.dp),
+                .liquidColorFill(CallRed, RoundedCornerShape(50), borderWidth = 1.2.dp)
+                .padding(horizontal = 18.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(painterResource(R.drawable.ic_call_end), null, tint = Color.White, modifier = Modifier.size(8.dp))
-            Spacer(Modifier.width(2.dp))
-            Text("Decline", color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.SemiBold)
+            Icon(painterResource(R.drawable.ic_call_end), null, tint = Color.White, modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(7.dp))
+            Text("Decline", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
-/** Mini Message / Urgent? chips above the glass banner pill with Decline · answer · Answer. */
+/** Message / Urgent? chips above the glass banner pill with Decline · answer · Answer. */
 @Composable
 private fun PreviewBanner() {
     val transition = rememberInfiniteTransition(label = "previewBannerPulse")
@@ -900,63 +946,63 @@ private fun PreviewBanner() {
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             PreviewMiniChip(iconRes = R.drawable.ic_chat, label = "Message")
             PreviewMiniChip(iconRes = R.drawable.ic_bell, label = "Urgent?")
         }
-        Spacer(Modifier.height(3.dp))
-        val pillShape = RoundedCornerShape(20.dp)
+        Spacer(Modifier.height(12.dp))
+        val pillShape = RoundedCornerShape(36.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(40.dp)
+                .height(72.dp)
                 .clip(pillShape)
-                .liquidGlassSurface(pillShape, alpha = 0.22f, borderAlpha = 0.60f, borderWidth = 1.dp)
-                .padding(horizontal = 6.dp),
+                .liquidGlassSurface(pillShape, alpha = 0.22f, borderAlpha = 0.60f, borderWidth = 1.5.dp)
+                .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(17.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(CallRed.copy(alpha = 0.22f), CircleShape)
-                        .border(0.6.dp, CallRed.copy(alpha = 0.55f), CircleShape),
+                        .border(1.dp, CallRed.copy(alpha = 0.55f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(painterResource(R.drawable.ic_call_end), null, tint = CallRed, modifier = Modifier.size(8.dp))
+                    Icon(painterResource(R.drawable.ic_call_end), null, tint = CallRed, modifier = Modifier.size(16.dp))
                 }
-                Spacer(Modifier.width(3.dp))
-                Text("Decline", color = CallRed, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(6.dp))
+                Text("Decline", color = CallRed, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(52.dp)
                     .graphicsLayer {
                         val s = 1f + 0.04f * pulse
                         scaleX = s
                         scaleY = s
                     }
-                    .shadow(4.dp, CircleShape, ambientColor = CallGreen.copy(alpha = 0.55f))
+                    .shadow(5.dp, CircleShape, ambientColor = CallGreen.copy(alpha = 0.55f))
                     .clip(CircleShape)
-                    .liquidColorFill(CallGreen, CircleShape, borderWidth = 0.8.dp),
+                    .liquidColorFill(CallGreen, CircleShape, borderWidth = 1.2.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(painterResource(R.drawable.ic_call), null, tint = Color.White, modifier = Modifier.size(13.dp))
+                Icon(painterResource(R.drawable.ic_call), null, tint = Color.White, modifier = Modifier.size(22.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Answer", color = CallGreen, fontSize = 7.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(3.dp))
+                Text("Answer", color = CallGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(6.dp))
                 Box(
                     modifier = Modifier
-                        .size(17.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(CallGreen.copy(alpha = 0.22f), CircleShape)
-                        .border(0.6.dp, CallGreen.copy(alpha = 0.55f), CircleShape),
+                        .border(1.dp, CallGreen.copy(alpha = 0.55f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(painterResource(R.drawable.ic_call), null, tint = CallGreen, modifier = Modifier.size(8.dp))
+                    Icon(painterResource(R.drawable.ic_call), null, tint = CallGreen, modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -971,17 +1017,17 @@ private fun PreviewMiniChip(
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .liquidGlassSurface(RoundedCornerShape(50), alpha = 0.18f, borderAlpha = 0.55f, borderWidth = 0.8.dp)
-            .padding(horizontal = 7.dp, vertical = 2.dp),
+            .liquidGlassSurface(RoundedCornerShape(50), alpha = 0.18f, borderAlpha = 0.55f, borderWidth = 1.2.dp)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(painterResource(iconRes), null, tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(8.dp))
-        Spacer(Modifier.width(2.dp))
-        Text(label, color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Icon(painterResource(iconRes), null, tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
-/** Miniature Liquid Glass answer/decline pill with the same moving highlight as the call screen. */
+/** Liquid Glass answer/decline pill with the same moving highlight as the call screen. */
 @Composable
 private fun PreviewGlassPill(
     @DrawableRes iconRes: Int,
@@ -989,11 +1035,11 @@ private fun PreviewGlassPill(
     color: Color,
     shimmer: Float
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(26.dp)
     Box(
         modifier = Modifier
-            .width(68.dp)
-            .height(32.dp)
+            .width(122.dp)
+            .height(56.dp)
             .clip(shape)
             .background(
                 Brush.verticalGradient(
@@ -1005,7 +1051,7 @@ private fun PreviewGlassPill(
                 ),
                 shape
             )
-            .liquidGlassSurface(shape, alpha = 0.16f, borderAlpha = 0.65f, borderWidth = 1.dp)
+            .liquidGlassSurface(shape, alpha = 0.16f, borderAlpha = 0.65f, borderWidth = 1.5.dp)
             .drawWithContent {
                 val w = size.width
                 val centerX = shimmer * w
@@ -1022,16 +1068,17 @@ private fun PreviewGlassPill(
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(iconRes), null, tint = Color.White, modifier = Modifier.size(13.dp))
-            Spacer(Modifier.width(3.dp))
-            Text(label, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Icon(painterResource(iconRes), null, tint = Color.White, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(7.dp))
+            Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
 
 /**
- * Live preview of the incoming call screen: caller, optional call status and the actual
- * answer controls produced by the selected answering style and call-pick gesture.
+ * Live preview of the incoming call screen laid out for a real 360 x 760 dp phone: caller,
+ * optional call status and the actual answer controls produced by the selected answering
+ * style and call-pick gesture. OEM styles render their real full-screen pickup layout.
  */
 @Composable
 fun IncomingCallPreview(
@@ -1042,8 +1089,6 @@ fun IncomingCallPreview(
     statusText: String = "",
     modifier: Modifier = Modifier
 ) {
-    // Beta v2.1.30-beta.7: OEM styles draw their own miniature pickup screen while the
-    // style's pickup layout is active (Match answering style).
     if (gesture == AnswerGestureResolve.STYLE_PICK_GESTURE && style in OEM_ANSWER_STYLES) {
         OemIncomingPreview(style = style, callerName = callerName, modifier = modifier)
         return
@@ -1060,13 +1105,13 @@ fun IncomingCallPreview(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 24.dp, vertical = 36.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             val ringTransition = rememberInfiniteTransition(label = "previewPhotoRing")
             val ringScale by ringTransition.animateFloat(
                 initialValue = 1f,
-                targetValue = 1.18f,
+                targetValue = 1.12f,
                 animationSpec = infiniteRepeatable(
                     animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
                     repeatMode = RepeatMode.Reverse
@@ -1079,10 +1124,11 @@ fun IncomingCallPreview(
                 animationSpec = infiniteRepeatable(animation = tween(2200), repeatMode = RepeatMode.Reverse),
                 label = "previewRingAlpha"
             )
+            Spacer(Modifier.height(28.dp))
             Box(contentAlignment = Alignment.Center) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(124.dp)
                         .graphicsLayer {
                             scaleX = ringScale
                             scaleY = ringScale
@@ -1090,58 +1136,62 @@ fun IncomingCallPreview(
                         }
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.07f))
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                        .border(1.5.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                 )
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(104.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.20f)),
+                        .background(
+                            Brush.verticalGradient(listOf(Color(0xFF5C6BC0), Color(0xFF303F9F)))
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         callerName.trim().take(1).uppercase().ifEmpty { "?" },
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp
+                        fontSize = 42.sp
                     )
                 }
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(18.dp))
             Text(
                 callerName,
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
+                fontSize = 28.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            Spacer(Modifier.height(3.dp))
             Text(
                 "Incoming call…",
                 color = Color.White.copy(alpha = 0.75f),
-                fontSize = 10.sp
+                fontSize = 15.sp
             )
             val statusLabel = listOf(statusEmoji, statusText).filter { it.isNotBlank() }.joinToString(" ")
             if (statusLabel.isNotBlank()) {
                 Box(
                     modifier = Modifier
-                        .padding(top = 3.dp)
-                        .clip(RoundedCornerShape(20.dp))
+                        .padding(top = 12.dp)
+                        .clip(RoundedCornerShape(26.dp))
                         .background(Color.Black.copy(alpha = 0.28f))
-                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                        .padding(horizontal = 18.dp, vertical = 8.dp)
                 ) {
                     Text(
                         statusLabel,
                         color = Color.White,
-                        fontSize = 11.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
             Spacer(Modifier.weight(1f))
             PreviewCallControls(style = style, gesture = gesture)
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -1156,12 +1206,12 @@ fun ThemeLivePreview(modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxSize()
             .background(scheme.background)
-            .padding(10.dp)
+            .padding(horizontal = 20.dp, vertical = 26.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(accent),
                 contentAlignment = Alignment.Center
@@ -1170,85 +1220,151 @@ fun ThemeLivePreview(modifier: Modifier = Modifier) {
                     painterResource(R.drawable.ic_call),
                     contentDescription = null,
                     tint = scheme.onPrimary,
-                    modifier = Modifier.size(12.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "OpenDial",
-                color = scheme.onSurface,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
-            )
-            Spacer(Modifier.weight(1f))
-            Box(
-                Modifier
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(scheme.primaryContainer)
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(scheme.surface)
-                .padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.20f))
-            )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Mom", color = scheme.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                Text("Mobile · 2 min ago", color = scheme.onSurfaceVariant, fontSize = 9.sp)
+                Text(
+                    "OpenDial",
+                    color = scheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 22.sp
+                )
+                Text(
+                    "Theme preview",
+                    color = scheme.onSurfaceVariant,
+                    fontSize = 13.sp
+                )
             }
             Box(
                 Modifier
-                    .size(16.dp)
+                    .size(34.dp)
                     .clip(CircleShape)
-                    .background(CallGreen)
+                    .background(scheme.primaryContainer)
             )
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(18.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(scheme.surfaceVariant)
-                .padding(8.dp),
+                .clip(RoundedCornerShape(22.dp))
+                .background(scheme.surface)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_search),
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Text("Search contacts", color = scheme.onSurfaceVariant, fontSize = 14.sp)
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(scheme.surface)
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 Modifier
-                    .size(24.dp)
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.20f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("M", color = accent, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Mom", color = scheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                Text("Mobile · 2 min ago", color = scheme.onSurfaceVariant, fontSize = 12.sp)
+            }
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(CallGreen),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_call),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(scheme.surfaceVariant)
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .size(46.dp)
                     .clip(CircleShape)
                     .background(scheme.primaryContainer)
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(12.dp))
             Text(
                 "Accent colour",
                 color = scheme.onSurfaceVariant,
-                fontSize = 10.sp,
+                fontSize = 15.sp,
                 modifier = Modifier.weight(1f)
             )
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(accent)
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Text(
                     "Call",
                     color = scheme.onPrimary,
-                    fontSize = 9.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            verticalArrangement = Arrangement.Center
+        ) {
+            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9").chunked(3).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    row.forEach { key ->
+                        Box(
+                            modifier = Modifier
+                                .size(60.dp)
+                                .clip(CircleShape)
+                                .background(scheme.surface),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                key,
+                                color = scheme.onSurface,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
             }
         }
     }
@@ -1268,8 +1384,8 @@ fun AppIconLivePreview(iconId: String, label: String, modifier: Modifier = Modif
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .size(120.dp)
+                    .clip(RoundedCornerShape(34.dp))
                     .background(Brush.linearGradient(colors)),
                 contentAlignment = Alignment.Center
             ) {
@@ -1277,17 +1393,23 @@ fun AppIconLivePreview(iconId: String, label: String, modifier: Modifier = Modif
                     painterResource(IconGlyphRes[iconId] ?: R.drawable.ic_icon_glyph_default),
                     contentDescription = null,
                     tint = Color.Unspecified,
-                    modifier = Modifier.size(46.dp)
+                    modifier = Modifier.size(86.dp)
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(16.dp))
             Text(
                 "OpenDial · $label",
                 color = Color.White,
-                fontSize = 11.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Home screen icon",
+                color = Color.White.copy(alpha = 0.62f),
+                fontSize = 13.sp
             )
         }
     }
@@ -1303,39 +1425,87 @@ fun CallStatusLivePreview(emoji: String, text: String, modifier: Modifier = Modi
             .background(Brush.verticalGradient(listOf(Color(0xFF3949AB), Color(0xFF1A237E)))),
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp, vertical = 36.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(Modifier.height(64.dp))
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(104.dp)
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.20f)),
                 contentAlignment = Alignment.Center
             ) {
-                Text("M", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("M", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 42.sp)
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(18.dp))
             Text(
-                "Mom · Incoming call",
+                "Mom",
                 color = Color.White,
-                fontSize = 11.sp,
+                fontSize = 28.sp,
                 fontWeight = FontWeight.SemiBold
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Incoming call…",
+                color = Color.White.copy(alpha = 0.75f),
+                fontSize = 15.sp
+            )
+            Spacer(Modifier.height(16.dp))
             val label = listOf(emoji, text).filter { it.isNotBlank() }.joinToString(" ")
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(28.dp))
                     .background(Color.Black.copy(alpha = 0.28f))
-                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                    .padding(horizontal = 20.dp, vertical = 11.dp)
             ) {
                 Text(
                     label.ifBlank { "Your status appears here" },
                     color = if (label.isBlank()) Color.White.copy(alpha = 0.60f) else Color.White,
-                    fontSize = 12.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 2,
+                    maxLines = 3,
+                    textAlign = TextAlign.Center,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+            Spacer(Modifier.weight(1f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(CallRed),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_call_end),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(CallGreen),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_call),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
             }
         }
     }
@@ -1347,14 +1517,15 @@ fun CallStatusLivePreview(emoji: String, text: String, modifier: Modifier = Modi
 private fun PreviewChip(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = 14.dp, vertical = 7.dp)
     )
 }
 
@@ -1377,13 +1548,13 @@ fun ProfileLivePreview(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(12.dp),
+            .padding(24.dp),
         verticalArrangement = Arrangement.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(64.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
@@ -1392,42 +1563,44 @@ fun ProfileLivePreview(
                     painterResource(R.drawable.ic_schedule),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(32.dp)
                 )
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     name.trim().ifEmpty { "Profile" },
-                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.height(2.dp))
                 Text(
                     window,
-                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 15.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(18.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             PreviewChip(PhoneUtils.daysSummary(daysMask), Modifier.weight(1f, fill = false))
             if (vibrate) PreviewChip("Vibrate")
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(14.dp))
         val reject = action != "none"
         Text(
             profileActionLabel(action),
-            style = MaterialTheme.typography.labelMedium,
             color = if (reject) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -1447,13 +1620,13 @@ fun GroupLivePreview(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(12.dp),
+            .padding(24.dp),
         verticalArrangement = Arrangement.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(64.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
@@ -1462,47 +1635,49 @@ fun GroupLivePreview(
                     painterResource(R.drawable.ic_groups),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(32.dp)
                 )
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     name.trim().ifEmpty { "Group" },
-                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.height(2.dp))
                 Text(
                     "${members.size} member" + if (members.size == 1) "" else "s",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 15.sp
                 )
             }
         }
         if (members.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(18.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 members.take(5).forEach { (memberName, memberNumber) ->
-                    ContactAvatar(memberName.ifBlank { memberNumber }, memberNumber, -1L, 28.dp)
+                    ContactAvatar(memberName.ifBlank { memberNumber }, memberNumber, -1L, 44.dp)
                 }
                 if (members.size > 5) {
                     Text(
                         "+${members.size - 5}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 14.sp
                     )
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(16.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             PreviewChip("Background: $backgroundLabel", Modifier.weight(1f, fill = false))
             PreviewChip("Ringtone: $ringtoneLabel", Modifier.weight(1f, fill = false))
@@ -1534,15 +1709,15 @@ fun AutoRedialLivePreview(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(26.dp))
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(12.dp),
+                .padding(18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(56.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
@@ -1551,34 +1726,38 @@ fun AutoRedialLivePreview(
                     painterResource(R.drawable.ic_redial),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(30.dp)
                 )
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     "Auto redial",
-                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold
                 )
+                Spacer(Modifier.height(2.dp))
                 Text(
                     if (enabled) "Busy · redialing in $intervalLabel" else "Auto redial is off",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 14.sp
                 )
                 if (enabled) {
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         "Attempt 1 of $maxCount",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp
                     )
                 }
             }
             if (enabled) {
+                Spacer(Modifier.width(8.dp))
                 Text(
                     "Cancel",
-                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.error,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -1596,21 +1775,21 @@ fun AfterCallLivePreview(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 20.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.Center
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val accent = if (summaryEnabled) MaterialTheme.colorScheme.primary else CallGreen
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(accent.copy(alpha = 0.15f)),
                 contentAlignment = Alignment.Center
@@ -1619,32 +1798,35 @@ fun AfterCallLivePreview(
                     painterResource(if (summaryEnabled) R.drawable.ic_history else R.drawable.ic_check_circle),
                     contentDescription = null,
                     tint = accent,
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(28.dp)
                 )
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     if (summaryEnabled) "Call-ended summary is ON" else "Call screen closes after a call",
-                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(Modifier.height(2.dp))
                 Text(
                     if (summaryEnabled) "Duration · recording status · Call back / Note / Done"
                     else "You go straight back to Home when the call ends",
-                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    fontSize = 13.sp,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
         if (summaryEnabled) {
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(12.dp))
             Row(
-                modifier = Modifier.padding(horizontal = 2.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 listOf(
@@ -1656,54 +1838,53 @@ fun AfterCallLivePreview(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(tint.copy(alpha = 0.12f))
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             painterResource(icon),
                             contentDescription = null,
                             tint = tint,
-                            modifier = Modifier.size(9.dp)
+                            modifier = Modifier.size(16.dp)
                         )
-                        Spacer(Modifier.width(2.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text(
                             label,
-                            fontSize = 8.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = tint
                         )
                     }
-                    Spacer(Modifier.width(5.dp))
                 }
             }
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(14.dp))
         } else {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(14.dp))
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 2.dp)
+            modifier = Modifier.padding(horizontal = 4.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(18.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     "1",
-                    fontSize = 9.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(10.dp))
             Text(
                 "Long-press 1 · Voicemail: ${voicemail.ifBlank { "Not set" }}",
-                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
+                fontSize = 13.sp,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -1720,13 +1901,26 @@ fun SpeedDialLivePreview(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.SpaceEvenly
+            .padding(horizontal = 20.dp, vertical = 30.dp),
+        verticalArrangement = Arrangement.Center
     ) {
+        Text(
+            "Speed dial",
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Long-press a key 2–9 to assign",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp
+        )
+        Spacer(Modifier.height(20.dp))
         listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9)).forEach { rowKeys ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 rowKeys.forEach { key ->
                     val fav = speedDial[key]
@@ -1739,30 +1933,35 @@ fun SpeedDialLivePreview(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
+                            .height(118.dp)
+                            .clip(RoundedCornerShape(22.dp))
                             .background(
                                 if (isHighlight) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surface
                             )
-                            .padding(vertical = 4.dp, horizontal = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .padding(vertical = 12.dp, horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
                         Text(
                             key.toString(),
-                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 30.sp,
                             fontWeight = FontWeight.Bold
                         )
+                        Spacer(Modifier.height(6.dp))
                         Text(
                             label,
-                            style = MaterialTheme.typography.labelSmall,
                             color = if (key == 1 || fav != null) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }

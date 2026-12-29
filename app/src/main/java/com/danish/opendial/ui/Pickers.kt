@@ -251,7 +251,7 @@ fun EmojiStatusDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(10.dp))
-                LivePreviewCard(label = "Live preview", height = 112.dp) {
+                LivePreviewCard(label = "Live preview", frameWidth = 108.dp) {
                     CallStatusLivePreview(emoji = emoji, text = text)
                 }
                 Spacer(Modifier.height(10.dp))

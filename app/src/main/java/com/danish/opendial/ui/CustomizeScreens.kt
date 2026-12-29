@@ -558,8 +558,7 @@ fun PersonalizeScreen(
         TopBar(title = "Personalize", onBack = onBack)
         LivePreviewCard(
             label = "Live preview · ${answerStyleLabel(settings.answerStyle)} · ${AnswerGestureResolve.label(settings.answerGesture, settings.answerStyle)}",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            height = 204.dp
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             IncomingCallPreview(style = settings.answerStyle, gesture = settings.answerGesture)
         }
@@ -682,8 +681,7 @@ fun AnsweringStylesScreen(vm: DialerViewModel, onBack: () -> Unit, onOpenGesture
         TopBar(title = "Answering style", onBack = onBack)
         LivePreviewCard(
             label = "Live preview · ${answerStyleLabel(current)} · ${AnswerGestureResolve.label(settings.answerGesture, current)}",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            height = 204.dp
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             IncomingCallPreview(style = current, gesture = settings.answerGesture)
         }
@@ -885,8 +883,7 @@ fun AnswerGestureScreen(vm: DialerViewModel, onBack: () -> Unit) {
         TopBar(title = "Call pick gesture", onBack = onBack)
         LivePreviewCard(
             label = "Live preview · ${answerGestureLabel(current)} · ${AnswerGestureResolve.label(current, settings.answerStyle)}",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            height = 204.dp
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             IncomingCallPreview(style = settings.answerStyle, gesture = current)
         }
@@ -991,8 +988,7 @@ fun AppIconScreen(vm: DialerViewModel, onBack: () -> Unit) {
         val currentOption = AppIcons.option(current)
         LivePreviewCard(
             label = "Live preview · ${currentOption.label}",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            height = 112.dp
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             AppIconLivePreview(iconId = current, label = currentOption.label)
         }
@@ -1096,8 +1092,7 @@ fun CallStatusScreen(vm: DialerViewModel, onBack: () -> Unit) {
             } else {
                 "Live preview · a contact's status on the call screen"
             },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            height = 112.dp
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             CallStatusLivePreview(emoji = sample?.statusEmoji.orEmpty(), text = sample?.statusText.orEmpty())
         }
@@ -1428,8 +1423,7 @@ fun ProfileEditorScreen(
         )
         LivePreviewCard(
             label = "Live preview · ${name.trim().ifEmpty { "Profile" }}",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            height = 132.dp
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             ProfileLivePreview(
                 name = name,
@@ -1777,8 +1771,7 @@ fun GroupEditorScreen(vm: DialerViewModel, groupId: String, onBack: () -> Unit) 
         )
         LivePreviewCard(
             label = "Live preview · ${group.name}",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            height = 148.dp
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             GroupLivePreview(
                 name = group.name,
@@ -2050,8 +2043,7 @@ fun AutoRedialScreen(vm: DialerViewModel, onBack: () -> Unit) {
         TopBar(title = "Auto redial", onBack = onBack)
         LivePreviewCard(
             label = "Live preview · notification",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            height = 112.dp
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             AutoRedialLivePreview(
                 enabled = settings.autoRedial,
@@ -2106,8 +2098,7 @@ fun SpeedDialScreen(vm: DialerViewModel, onBack: () -> Unit) {
         TopBar(title = "Speed dial", onBack = onBack)
         LivePreviewCard(
             label = "Live preview · long-press a key 2–9 to call",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            height = 186.dp
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             SpeedDialLivePreview(speedDial = vm.speedDial, highlightKey = pickForKey)
         }
@@ -2201,8 +2192,7 @@ fun AfterCallSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
         val effectiveVoicemail = settings.voicemailNumber.ifBlank { systemVoicemail.orEmpty() }
         LivePreviewCard(
             label = "Live preview · after-call behaviour & voicemail",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            height = 132.dp
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             AfterCallLivePreview(voicemail = effectiveVoicemail, summaryEnabled = settings.callEndedSummary)
         }

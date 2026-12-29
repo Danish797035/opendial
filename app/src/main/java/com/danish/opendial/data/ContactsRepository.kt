@@ -3,6 +3,7 @@ package com.danish.opendial.data
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.ContactsContract
@@ -111,19 +112,39 @@ object ContactsRepository {
                 ContactsContract.Contacts.CONTENT_URI,
                 contactId
             )
+            // Beta v2.1.30-beta.9: preferHighRes = true returns the full-size contact photo
+            // (or the largest available) instead of the tiny thumbnail that looked blurry.
             ContactsContract.Contacts.openContactPhotoInputStream(
                 context.contentResolver,
                 contactUri,
-                false
+                true
             )?.use { stream ->
-                val bitmap = BitmapFactory.decodeStream(stream) ?: return null
-                val image = bitmap.asImageBitmap()
+                val image = decodeAvatar(stream.readBytes()) ?: return null
                 avatarCache.put(contactId, image)
                 image
             }
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** Largest decoded avatar edge kept in memory; big enough for HD caller/contact rings at 3x. */
+    private const val AVATAR_MAX_DIM = 1024
+
+    /** Decodes a contact photo scaled down by power-of-two sampling so huge originals stay HD but safe. */
+    private fun decodeAvatar(bytes: ByteArray): ImageBitmap? {
+        if (bytes.isEmpty()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val maxEdge = maxOf(bounds.outWidth, bounds.outHeight)
+        if (maxEdge <= 0) return null
+        var sample = 1
+        while (maxEdge / sample > AVATAR_MAX_DIM) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
     }
 
     fun clearAvatarCache() = avatarCache.evictAll()

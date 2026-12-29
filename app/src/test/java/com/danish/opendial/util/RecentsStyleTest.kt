@@ -26,6 +26,13 @@ class RecentsStyleTest {
     }
 
     @Test
+    fun groupedCallTypeSummaryAddsCountOnlyForRepeats() {
+        assertEquals("Missed call", RecentsStyle.callTypeSummary(CallLog.Calls.MISSED_TYPE, 1))
+        assertEquals("Missed call · 3 calls", RecentsStyle.callTypeSummary(CallLog.Calls.MISSED_TYPE, 3))
+        assertEquals("Outgoing call · 2 calls", RecentsStyle.callTypeSummary(CallLog.Calls.OUTGOING_TYPE, 2))
+    }
+
+    @Test
     fun digitInitialsUseBlueGradient() {
         assertEquals("blue", RecentsStyle.avatarGradient("1"))
         assertEquals("blue", RecentsStyle.avatarGradient("198"))

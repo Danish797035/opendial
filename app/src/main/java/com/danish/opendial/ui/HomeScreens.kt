@@ -132,6 +132,7 @@ import com.danish.opendial.ui.theme.MissedRed
 import com.danish.opendial.ui.theme.OutgoingGreen
 import com.danish.opendial.util.ContactSections
 import com.danish.opendial.util.PhoneUtils
+import com.danish.opendial.util.RecentsGrouping
 import com.danish.opendial.util.RecentsStyle
 import com.danish.opendial.util.RecentsSwipe
 import com.danish.opendial.util.RecentsSwipeAction
@@ -373,14 +374,17 @@ fun RecentsTab(
             RecentFilter.OUTGOING -> vm.callLog.filter { it.type == CallLog.Calls.OUTGOING_TYPE }
         }
     }
-    val grouped = remember(filtered) {
-        filtered.groupBy { PhoneUtils.formatDay(it.date) }
+    // Beta v2.1.30-beta.9: collapse repeated calls from the same number into one row,
+    // Google Dialer style, with a count badge instead of filling the page with duplicates.
+    val groups = remember(filtered) { RecentsGrouping.group(filtered) }
+    val grouped = remember(groups) {
+        groups.groupBy { PhoneUtils.formatDay(it.latest.date) }
     }
 
     val cards = listCardPalette()
 
     var selection by remember { mutableStateOf(setOf<Long>()) }
-    var expanded by remember { mutableStateOf<Long?>(null) }
+    var expanded by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<List<CallLogItem>?>(null) }
 
     Box(Modifier.fillMaxSize()) {
@@ -452,18 +456,23 @@ fun RecentsTab(
                         }
                     }
                 }
-                grouped.forEach { (day, calls) ->
+                grouped.forEach { (day, dayGroups) ->
                     item(key = "day_$day") {
                         ListPill(day)
                     }
-                    items(calls, key = { it.id }) { item ->
+                    items(dayGroups, key = { it.key }) { group ->
+                        val item = group.latest
                         val contact = vm.findContact(item.number)
                         val displayName = contact?.name ?: item.cachedName?.takeIf { it.isNotBlank() } ?: item.number.ifBlank { "Unknown" }
-                        val isExpanded = expanded == item.id
+                        val isExpanded = expanded == group.key
                         val selecting = selection.isNotEmpty()
-                        val checked = item.id in selection
+                        val groupIds = group.items.map { it.id }
+                        val checked = groupIds.all { it in selection }
                         val swipeEnabled = vm.uiPrefs.swipeToCall
                         val cardShape = RoundedCornerShape(18.dp)
+                        fun toggleGroup() {
+                            selection = if (checked) selection - groupIds.toSet() else selection + groupIds
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -472,7 +481,7 @@ fun RecentsTab(
                                 .background(cards.card)
                                 .border(1.dp, cards.border, cardShape)
                                 .then(
-                                    if (swipeEnabled) Modifier.pointerInput(item.id, selecting) {
+                                    if (swipeEnabled) Modifier.pointerInput(group.key, selecting) {
                                         if (selecting) return@pointerInput
                                         var dragged = 0f
                                         detectHorizontalDragGestures(
@@ -482,7 +491,7 @@ fun RecentsTab(
                                                 val threshold = 105.dp.toPx()
                                                 when (RecentsSwipe.resolve(dragged, threshold)) {
                                                     RecentsSwipeAction.CALL -> PhoneUtils.call(context, item.number)
-                                                    RecentsSwipeAction.DELETE -> vm.deleteCallLogEntries(listOf(item))
+                                                    RecentsSwipeAction.DELETE -> vm.deleteCallLogEntries(group.items)
                                                     RecentsSwipeAction.NONE -> Unit
                                                 }
                                                 dragged = 0f
@@ -496,15 +505,10 @@ fun RecentsTab(
                                 )
                                 .combinedClickable(
                                     onClick = {
-                                        if (selecting) {
-                                            selection = if (checked) selection - item.id else selection + item.id
-                                        } else {
-                                            expanded = if (isExpanded) null else item.id
-                                        }
+                                        if (selecting) toggleGroup()
+                                        else expanded = if (isExpanded) null else group.key
                                     },
-                                    onLongClick = {
-                                        selection = if (checked) selection - item.id else selection + item.id
-                                    }
+                                    onLongClick = { toggleGroup() }
                                 )
                         ) {
                             Row(
@@ -517,7 +521,7 @@ fun RecentsTab(
                                     Checkbox(
                                         checked = checked,
                                         onCheckedChange = { value ->
-                                            selection = if (value) selection + item.id else selection - item.id
+                                            selection = if (value) selection + groupIds else selection - groupIds.toSet()
                                         }
                                     )
                                     Spacer(Modifier.width(4.dp))
@@ -531,23 +535,26 @@ fun RecentsTab(
                                     modifier = Modifier
                                         .clip(CircleShape)
                                         .clickable {
-                                            if (selecting) {
-                                                selection = if (checked) selection - item.id else selection + item.id
-                                            } else {
-                                                onOpenContact(item.number)
-                                            }
+                                            if (selecting) toggleGroup() else onOpenContact(item.number)
                                         }
                                 )
                                 Spacer(Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = displayName,
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = cards.title,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = displayName,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = cards.title,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (group.count > 1) {
+                                            Spacer(Modifier.width(6.dp))
+                                            RecentCountBadge(count = group.count, cards = cards)
+                                        }
+                                    }
                                     Spacer(Modifier.height(3.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
@@ -558,7 +565,7 @@ fun RecentsTab(
                                         )
                                         Spacer(Modifier.width(5.dp))
                                         Text(
-                                            text = RecentsStyle.callTypeLabel(item.type),
+                                            text = RecentsStyle.callTypeSummary(item.type, group.count),
                                             fontSize = 13.sp,
                                             color = cards.subtitle,
                                             maxLines = 1,
@@ -586,11 +593,7 @@ fun RecentsTab(
                                 ListCallButton(
                                     contentDescription = "Call $displayName",
                                     onClick = {
-                                        if (selecting) {
-                                            selection = if (checked) selection - item.id else selection + item.id
-                                        } else {
-                                            PhoneUtils.call(context, item.number)
-                                        }
+                                        if (selecting) toggleGroup() else PhoneUtils.call(context, item.number)
                                     }
                                 )
                             }
@@ -668,6 +671,25 @@ fun RecentsTab(
                 pendingDelete = null
             },
             onDismiss = { pendingDelete = null }
+        )
+    }
+}
+
+@Composable
+private fun RecentCountBadge(count: Int, cards: ListCardPalette) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(cards.subtitle.copy(alpha = 0.18f))
+            .padding(horizontal = 7.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = count.toString(),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = cards.title,
+            maxLines = 1
         )
     }
 }
