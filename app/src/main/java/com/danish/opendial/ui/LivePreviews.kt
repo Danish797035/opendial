@@ -131,12 +131,16 @@ private fun PhonePreviewStage(
             .clip(phoneShape)
             .background(Color.Black)
     ) {
-        // Beta v2.1.30-beta.10: measure the preview content at the full 360 x 760 dp phone
-        // size, place it at the frame origin and scale the whole layer down to fit. The
-        // previous requiredSize(...) + graphicsLayer order let requiredSize centre the
-        // oversized child (negative placement offset), so only the bottom-right slice was
-        // visible inside the frame. The outer graphicsLayer owns the scale; the inner
-        // layout modifier fixes the logical measurement size and places at (0, 0).
+        // Beta v2.1.30-beta.11: measure the preview content at the full 360 x 760 dp phone
+        // size, place it at the frame origin and scale the whole layer down to fit.
+        // Important Compose detail found on device in beta.10: a layout modifier that
+        // REPORTS a size larger than its incoming constraints (360 x 760 dp inside the
+        // 204 dp frame) is coerced by Compose and its overflowing content is centred inside
+        // the coerced bounds, shifting the preview by (-78, -165) dp so only a clipped corner
+        // shows. Reporting the constrained frame size instead (and placing the 360 x 760 dp
+        // content at (0, 0) ourselves) avoids that centring completely. The outer
+        // graphicsLayer owns the scale from the top-left corner; the outer frame clip crops
+        // anything outside the phone mockup.
         Box(
             modifier = Modifier
                 .graphicsLayer {
@@ -144,11 +148,13 @@ private fun PhonePreviewStage(
                     scaleY = scale
                     transformOrigin = TransformOrigin(0f, 0f)
                 }
-                .layout { measurable, _ ->
+                .layout { measurable, constraints ->
                     val logicalWidth = PHONE_LOGICAL_WIDTH.roundToPx()
                     val logicalHeight = PHONE_LOGICAL_HEIGHT.roundToPx()
                     val placeable = measurable.measure(Constraints.fixed(logicalWidth, logicalHeight))
-                    layout(logicalWidth, logicalHeight) { placeable.place(0, 0) }
+                    val stageWidth = logicalWidth.coerceIn(constraints.minWidth, constraints.maxWidth)
+                    val stageHeight = logicalHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
+                    layout(stageWidth, stageHeight) { placeable.place(0, 0) }
                 },
             content = content
         )
