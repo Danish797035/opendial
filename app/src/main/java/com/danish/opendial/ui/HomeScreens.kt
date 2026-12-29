@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -37,6 +38,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.shape.CircleShape
@@ -74,14 +76,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -895,7 +904,44 @@ fun FavouritesTab(
     var pendingRemove by remember { mutableStateOf<Favourite?>(null) }
     var actionFor by remember { mutableStateOf<Favourite?>(null) }
 
+    val dark = isSystemInDarkTheme()
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val surfaceTop = MaterialTheme.colorScheme.surface
+    val surfaceMid = MaterialTheme.colorScheme.surfaceContainerLow
+
     Box(Modifier.fillMaxSize()) {
+        // Beta v2.1.30-beta.8: soft colour field behind the Liquid Glass cards (Favourites tab only).
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    drawRect(Brush.verticalGradient(listOf(surfaceTop, surfaceMid, surfaceTop)))
+                    fun blob(cx: Float, cy: Float, r: Float, color: Color, alpha: Float) {
+                        val center = Offset(size.width * cx, size.height * cy)
+                        val radius = size.width * r
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    color.copy(alpha = alpha),
+                                    color.copy(alpha = alpha * 0.45f),
+                                    Color.Transparent
+                                ),
+                                center = center,
+                                radius = radius
+                            ),
+                            radius = radius,
+                            center = center
+                        )
+                    }
+                    val boost = if (dark) 0.34f else 0.20f
+                    blob(0.12f, 0.08f, 0.86f, primary, boost)
+                    blob(0.94f, 0.24f, 0.76f, tertiary, boost * 0.9f)
+                    blob(0.16f, 0.60f, 0.80f, secondary, boost * 0.72f)
+                    blob(0.90f, 0.90f, 0.86f, primary, boost * 0.62f)
+                }
+        )
         if (vm.favourites.isEmpty()) {
             EmptyState(
                 iconRes = R.drawable.ic_star,
@@ -908,107 +954,42 @@ fun FavouritesTab(
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    start = 10.dp, end = 10.dp, top = 20.dp, bottom = 96.dp
-                )
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 104.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                item(key = "fav_header", span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        text = "${vm.favourites.size} favourite${if (vm.favourites.size == 1) "" else "s"}" +
+                            " · tap to open, hold for options",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 2.dp)
+                    )
+                }
                 item(key = "add_fav") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showPicker = true }
-                            .padding(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(100.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_person_add),
-                                contentDescription = "Add favourite",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            "Add favourite",
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    FavouriteAddGlassCard(onClick = { showPicker = true })
                 }
                 itemsIndexed(
                     vm.favourites,
                     key = { _, f -> PhoneUtils.normalize(f.number) + f.number }
-                ) { index, favourite ->
+                ) { _, favourite ->
                     val normalized = PhoneUtils.normalize(favourite.number)
                     val contact = vm.findContact(favourite.number)
                     val speedKey = vm.speedDial.entries.firstOrNull {
                         PhoneUtils.normalize(it.value.number) == normalized
                     }?.key
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .combinedClickable(
-                                onClick = { onOpenContact(favourite.number) },
-                                onLongClick = { actionFor = favourite }
-                            )
-                            .padding(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box {
-                            ContactAvatar(
-                                name = contact?.name ?: favourite.name,
-                                number = favourite.number,
-                                contactId = contact?.contactId ?: favourite.contactId,
-                                size = 100.dp
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .border(1.dp, MaterialTheme.colorScheme.surfaceVariant, CircleShape)
-                                    .clickable { actionFor = favourite },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    painterResource(R.drawable.ic_drag_indicator),
-                                    contentDescription = "Favourite options",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            contact?.name ?: favourite.name,
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            if (speedKey != null) "Speed dial $speedKey · ${favourite.number}" else favourite.number,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                    val displayName = contact?.name ?: favourite.name
+                    FavouriteGlassCard(
+                        name = displayName,
+                        number = favourite.number,
+                        contactId = contact?.contactId ?: favourite.contactId,
+                        speedKey = speedKey,
+                        onClick = { onOpenContact(favourite.number) },
+                        onLongClick = { actionFor = favourite },
+                        onCall = { PhoneUtils.call(context, favourite.number) },
+                        onOptions = { actionFor = favourite }
+                    )
                 }
             }
         }
@@ -1109,6 +1090,287 @@ fun FavouritesTab(
                 pendingRemove = null
             },
             onDismiss = { pendingRemove = null }
+        )
+    }
+}
+
+// ---- Favourites Liquid Glass cards (beta v2.1.30-beta.8) -----------------
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FavouriteGlassCard(
+    name: String,
+    number: String,
+    contactId: Long,
+    speedKey: Int?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onCall: () -> Unit,
+    onOptions: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = isSystemInDarkTheme()
+    val shape = RoundedCornerShape(26.dp)
+    val glassTop = scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.62f else 0.80f)
+    val glassBottom = scheme.surfaceContainer.copy(alpha = if (dark) 0.46f else 0.64f)
+    val hairline = if (dark) 0.52f else 0.86f
+    val pillShape = RoundedCornerShape(50)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(176.dp)
+            .shadow(
+                elevation = 12.dp,
+                shape = shape,
+                ambientColor = scheme.primary.copy(alpha = 0.16f),
+                spotColor = scheme.primary.copy(alpha = 0.22f)
+            )
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(glassTop, glassBottom)), shape)
+            .liquidGlassSurface(
+                shape = shape,
+                alpha = if (dark) 0.12f else 0.20f,
+                borderAlpha = hairline,
+                borderWidth = 1.2.dp
+            )
+            .drawBehind {
+                // Soft top-left sheen so the card reads as curved glass.
+                val radius = size.width * 0.95f
+                val center = Offset(size.width * 0.18f, 0f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (dark) 0.16f else 0.42f),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = radius
+                    ),
+                    radius = radius,
+                    center = center
+                )
+            }
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .border(
+                        width = 1.5.dp,
+                        brush = Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = if (dark) 0.70f else 0.95f),
+                                Color.White.copy(alpha = if (dark) 0.16f else 0.40f)
+                            )
+                        ),
+                        shape = CircleShape
+                    )
+                    .padding(3.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                ContactAvatar(
+                    name = name,
+                    number = number,
+                    contactId = contactId,
+                    size = 52.dp,
+                    gradient = true
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Color.White.copy(alpha = if (dark) 0.10f else 0.34f),
+                        CircleShape
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = if (dark) 0.24f else 0.60f),
+                        shape = CircleShape
+                    )
+                    .clickable(onClick = onOptions),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_more_horiz),
+                    contentDescription = "Favourite options",
+                    tint = scheme.onSurface.copy(alpha = 0.85f),
+                    modifier = Modifier.size(17.dp)
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .shadow(
+                        elevation = 6.dp,
+                        shape = CircleShape,
+                        ambientColor = CallButtonGreen.copy(alpha = 0.35f),
+                        spotColor = CallButtonGreen.copy(alpha = 0.42f)
+                    )
+                    .clip(CircleShape)
+                    .liquidColorFill(CallButtonGreen, CircleShape, borderAlpha = 0.72f, borderWidth = 1.2.dp)
+                    .clickable(onClick = onCall),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_call),
+                    contentDescription = "Call $name",
+                    tint = Color.White,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+        }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = name,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = number,
+                fontSize = 12.sp,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Row(
+            modifier = Modifier
+                .clip(pillShape)
+                .background(
+                    Color.White.copy(alpha = if (dark) 0.10f else 0.32f),
+                    pillShape
+                )
+                .border(
+                    width = 1.dp,
+                    color = Color.White.copy(alpha = if (dark) 0.20f else 0.55f),
+                    shape = pillShape
+                )
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                painterResource(if (speedKey != null) R.drawable.ic_star_fill else R.drawable.ic_star_outline),
+                contentDescription = null,
+                tint = if (speedKey != null) scheme.primary else scheme.onSurfaceVariant,
+                modifier = Modifier.size(12.dp)
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = if (speedKey != null) "Speed dial $speedKey" else "Favourite",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun FavouriteAddGlassCard(onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = isSystemInDarkTheme()
+    val shape = RoundedCornerShape(26.dp)
+    val borderColor = scheme.onSurface.copy(alpha = if (dark) 0.34f else 0.30f)
+    val sheenCenter = Offset(0f, 0f)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(176.dp)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.42f else 0.58f),
+                        scheme.surfaceContainer.copy(alpha = if (dark) 0.26f else 0.42f)
+                    )
+                ),
+                shape
+            )
+            .drawBehind {
+                val stroke = 1.4.dp.toPx()
+                val inset = stroke / 2f
+                val corner = CornerRadius(26.dp.toPx() - inset, 26.dp.toPx() - inset)
+                val path = Path().apply {
+                    addRoundRect(
+                        RoundRect(
+                            left = inset,
+                            top = inset,
+                            right = size.width - inset,
+                            bottom = size.height - inset,
+                            cornerRadius = corner
+                        )
+                    )
+                }
+                drawPath(
+                    path = path,
+                    color = borderColor,
+                    style = Stroke(
+                        width = stroke,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 12f), 0f)
+                    )
+                )
+                val radius = size.width * 0.85f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (dark) 0.10f else 0.30f),
+                            Color.Transparent
+                        ),
+                        center = sheenCenter,
+                        radius = radius
+                    ),
+                    radius = radius,
+                    center = sheenCenter
+                )
+            }
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(scheme.primary.copy(alpha = if (dark) 0.24f else 0.16f), CircleShape)
+                .liquidGlassSurface(
+                    shape = CircleShape,
+                    alpha = if (dark) 0.14f else 0.24f,
+                    borderAlpha = if (dark) 0.55f else 0.85f,
+                    borderWidth = 1.2.dp
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_person_add),
+                contentDescription = "Add favourite",
+                tint = scheme.primary,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "Add favourite",
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = scheme.onSurface,
+            maxLines = 1
         )
     }
 }

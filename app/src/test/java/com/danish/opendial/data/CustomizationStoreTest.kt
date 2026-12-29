@@ -169,6 +169,11 @@ class CustomizationStoreTest {
 
     @Test
     fun oemAnswerStylesNormalizeAndRoundTrip() {
+        assertEquals(17, CustomizationStore.ANSWER_STYLES.size)
+        assertEquals(
+            CustomizationStore.ANSWER_STYLES.size,
+            CustomizationStore.ANSWER_STYLES.toSet().size
+        )
         listOf("google", "iphone", "infinix", "nothing").forEach { style ->
             assertTrue(style in CustomizationStore.ANSWER_STYLES)
             assertEquals(
