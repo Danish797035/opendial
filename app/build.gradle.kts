@@ -11,14 +11,19 @@ android {
         applicationId = "com.danish.opendial"
         minSdk = 24
         targetSdk = 37
-        versionCode = 45
-        versionName = "2.1.30-beta.12"
+        versionCode = 46
+        versionName = "2.2.0-pro"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            // Signed with the debug key so the release APK installs too; use your own key to publish
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            // Signed with the debug key so the release APK installs locally; use your own key to publish
             signingConfig = signingConfigs.getByName("debug")
         }
     }

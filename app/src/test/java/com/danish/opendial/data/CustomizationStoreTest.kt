@@ -250,7 +250,8 @@ class CustomizationStoreTest {
             "dialPadShowLetters", "dialPadHaptic", "dialPadLetterSize", "dialPadColumnGap",
             "dialPadSidePadding", "dialPadTopPadding", "dialPadBottomPadding", "dialPadCorner",
             "dialPadKeyStyle", "dialPadBackground", "dialPadFont", "dialPadShowNumberCard",
-            "dialPadShowSuggestion", "dialPadVerticalPosition"
+            "dialPadShowSuggestion", "dialPadVerticalPosition",
+            "blockPrivateNumbers", "vipBypassSpamShield", "quickRejectMessages"
         )
         expectedKeys.forEach { key ->
             assertTrue("Missing settings key: $key", settings.has(key))
@@ -259,7 +260,10 @@ class CustomizationStoreTest {
         assertEquals("dock", settings.getString("dialPadLook"))
         assertEquals("inter", settings.getString("dialPadFont"))
         assertTrue(settings.getBoolean("dialPadShowNumberCard"))
-        assertFalse(settings.getBoolean("dialPadShowSuggestion"))
+        assertTrue(settings.getBoolean("dialPadShowSuggestion"))
+        assertFalse(settings.getBoolean("blockPrivateNumbers"))
+        assertTrue(settings.getBoolean("vipBypassSpamShield"))
+        assertTrue(json.has("blockedPrefixes"))
     }
 
     @Test
@@ -270,7 +274,11 @@ class CustomizationStoreTest {
         assertEquals("dock", parsed.settings.dialPadLook)
         assertEquals("inter", parsed.settings.dialPadFont)
         assertTrue(parsed.settings.dialPadShowNumberCard)
-        assertFalse(parsed.settings.dialPadShowSuggestion)
+        assertTrue(parsed.settings.dialPadShowSuggestion)
+        assertFalse(parsed.settings.blockPrivateNumbers)
+        assertTrue(parsed.settings.vipBypassSpamShield)
+        assertTrue(parsed.settings.quickRejectMessages.isEmpty())
+        assertTrue(parsed.blockedPrefixes.isEmpty())
         assertEquals(100, parsed.settings.dialPadVerticalPosition)
         assertEquals(34, parsed.settings.dialPadCorner)
     }

@@ -148,9 +148,15 @@ data class AppCustomSettings(
     /** inter | regular | bold | mono | serif | sans | pixel */
     val dialPadFont: String = "inter",
     val dialPadShowNumberCard: Boolean = true,
-    val dialPadShowSuggestion: Boolean = false,
+    val dialPadShowSuggestion: Boolean = true,
     /** 0 = top … 100 = bottom (default), shares free space above / below the pad block. */
-    val dialPadVerticalPosition: Int = 100
+    val dialPadVerticalPosition: Int = 100,
+    /** Offline Spam Shield: reject hidden/private numbers without caller ID. */
+    val blockPrivateNumbers: Boolean = false,
+    /** Offline Spam Shield: allow favourites to bypass prefix rules & profile rejects. */
+    val vipBypassSpamShield: Boolean = true,
+    /** Editable quick-reply SMS templates for declining calls (empty = use built-in defaults). */
+    val quickRejectMessages: List<String> = emptyList()
 )
 
 data class CustomizationData(
@@ -158,7 +164,9 @@ data class CustomizationData(
     val contacts: List<ContactCustom> = emptyList(),
     val groups: List<CallGroup> = emptyList(),
     val profiles: List<CallProfile> = emptyList(),
-    val blockedNumbers: List<String> = emptyList()
+    val blockedNumbers: List<String> = emptyList(),
+    /** Offline prefix/wildcard spam rules such as "140*", "1600*". */
+    val blockedPrefixes: List<String> = emptyList()
 )
 
 /** Everything needed to draw the call screen for one call, after precedence rules. */

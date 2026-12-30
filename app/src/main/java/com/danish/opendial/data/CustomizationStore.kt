@@ -2,6 +2,7 @@ package com.danish.opendial.data
 
 import android.content.Context
 import com.danish.opendial.util.PhoneUtils
+import com.danish.opendial.util.SpamShield
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -75,6 +76,37 @@ class CustomizationStore(context: Context) {
             data.copy(blockedNumbers = next)
         }
     }
+
+    fun addBlockedPrefix(rawRule: String): CustomizationData {
+        val rule = SpamShield.normalizeRule(rawRule)
+        if (rule.isEmpty()) return load()
+        return mutate { data ->
+            val next = if (rule in data.blockedPrefixes) data.blockedPrefixes else data.blockedPrefixes + rule
+            data.copy(blockedPrefixes = next)
+        }
+    }
+
+    fun removeBlockedPrefix(rule: String): CustomizationData =
+        mutate { data ->
+            data.copy(blockedPrefixes = data.blockedPrefixes.filterNot { it == rule })
+        }
+
+    fun setBlockPrivateNumbers(enabled: Boolean): CustomizationData =
+        updateSettings { it.copy(blockPrivateNumbers = enabled) }
+
+    fun setVipBypassSpamShield(enabled: Boolean): CustomizationData =
+        updateSettings { it.copy(vipBypassSpamShield = enabled) }
+
+    fun setQuickRejectMessages(messages: List<String>): CustomizationData =
+        updateSettings {
+            it.copy(
+                quickRejectMessages = messages
+                    .map { msg -> msg.trim() }
+                    .filter { msg -> msg.isNotEmpty() }
+                    .distinct()
+                    .take(10)
+            )
+        }
 
     // ---- contact overrides ---------------------------------------------
 
@@ -449,6 +481,17 @@ class CustomizationStore(context: Context) {
     }
 
     companion object {
+        val DEFAULT_QUICK_REJECT_MESSAGES = listOf(
+            "Can't talk now. Call me later.",
+            "I'm busy right now.",
+            "On my way.",
+            "Please call me back.",
+            "I'll call you later."
+        )
+
+        fun resolveQuickRejectMessages(saved: List<String>): List<String> =
+            saved.map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { DEFAULT_QUICK_REJECT_MESSAGES }
+
         val ANSWER_STYLES = listOf(
             "two_button", "swipe_up", "glide", "glow", "aura", "simple_you",
             "classic", "material", "compact", "banner", "fullscreen", "google",
@@ -581,6 +624,9 @@ class CustomizationStore(context: Context) {
                     .put("dialPadShape", s.dialPadShape)
                     .put("dialPadShowLetters", s.dialPadShowLetters)
                     .put("dialPadHaptic", s.dialPadHaptic)
+                    .put("blockPrivateNumbers", s.blockPrivateNumbers)
+                    .put("vipBypassSpamShield", s.vipBypassSpamShield)
+                    .put("quickRejectMessages", JSONArray(s.quickRejectMessages))
             )
             val contacts = JSONArray()
             data.contacts.forEach { c ->
@@ -629,6 +675,7 @@ class CustomizationStore(context: Context) {
             }
             root.put("profiles", profiles)
             root.put("blockedNumbers", JSONArray(data.blockedNumbers))
+            root.put("blockedPrefixes", JSONArray(data.blockedPrefixes))
             return root
         }
 
@@ -674,8 +721,17 @@ class CustomizationStore(context: Context) {
                 dialPadBackground = o.optString("dialPadBackground", "auto").ifBlank { "auto" },
                 dialPadFont = o.optString("dialPadFont", "inter").ifBlank { "inter" },
                 dialPadShowNumberCard = o.optBoolean("dialPadShowNumberCard", true),
-                dialPadShowSuggestion = o.optBoolean("dialPadShowSuggestion", false),
-                dialPadVerticalPosition = o.optInt("dialPadVerticalPosition", 100)
+                dialPadShowSuggestion = o.optBoolean("dialPadShowSuggestion", true),
+                dialPadVerticalPosition = o.optInt("dialPadVerticalPosition", 100),
+                blockPrivateNumbers = o.optBoolean("blockPrivateNumbers", false),
+                vipBypassSpamShield = o.optBoolean("vipBypassSpamShield", true),
+                quickRejectMessages = buildList {
+                    val arr = o.optJSONArray("quickRejectMessages") ?: JSONArray()
+                    for (i in 0 until minOf(arr.length(), 10)) {
+                        val m = arr.optString(i).trim()
+                        if (m.isNotEmpty()) add(m)
+                    }
+                }.distinct()
             )
 
             val contacts = mutableListOf<ContactCustom>()
@@ -761,12 +817,20 @@ class CustomizationStore(context: Context) {
                 if (n.isNotEmpty()) blocked.add(n)
             }
 
+            val prefixes = mutableListOf<String>()
+            val prefixesArray = root.optJSONArray("blockedPrefixes") ?: JSONArray()
+            for (i in 0 until minOf(prefixesArray.length(), 500)) {
+                val r = SpamShield.normalizeRule(prefixesArray.optString(i))
+                if (r.isNotEmpty()) prefixes.add(r)
+            }
+
             return CustomizationData(
                 settings = normalizeSettings(rawSettings),
                 contacts = contacts,
                 groups = groups,
                 profiles = profiles,
-                blockedNumbers = blocked.distinct()
+                blockedNumbers = blocked.distinct(),
+                blockedPrefixes = prefixes.distinct()
             )
         }
     }

@@ -1924,13 +1924,16 @@ fun GroupEditorScreen(vm: DialerViewModel, groupId: String, onBack: () -> Unit) 
 @Composable
 fun BlockedNumbersScreen(vm: DialerViewModel, onBack: () -> Unit, onRequestCallScreening: () -> Unit) {
     var showAdd by remember { mutableStateOf(false) }
+    var showAddPrefix by remember { mutableStateOf(false) }
     var showPick by remember { mutableStateOf(false) }
+    val settings = vm.custom.settings
+    val prefixes = vm.custom.blockedPrefixes
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        TopBar(title = "Blocked numbers", onBack = onBack)
+        TopBar(title = "Spam Shield & Blocked", onBack = onBack)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1954,7 +1957,7 @@ fun BlockedNumbersScreen(vm: DialerViewModel, onBack: () -> Unit, onRequestCallS
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "OpenDial needs the call screening role on Android 10+ to reject blocked numbers automatically.",
+                            "OpenDial needs the call screening role on Android 10+ to reject blocked numbers and spam prefixes automatically.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -1963,6 +1966,95 @@ fun BlockedNumbersScreen(vm: DialerViewModel, onBack: () -> Unit, onRequestCallS
                     }
                 }
             }
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    Text(
+                        "Offline Spam Shield",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                    SwitchRow(
+                        title = "Block private / hidden numbers",
+                        subtitle = "Silently reject calls with no caller ID",
+                        checked = settings.blockPrivateNumbers,
+                        onCheckedChange = { vm.setBlockPrivateNumbers(it) }
+                    )
+                    SwitchRow(
+                        title = "VIP favourites bypass",
+                        subtitle = "Always let starred favourites through prefix & profile rules",
+                        checked = settings.vipBypassSpamShield,
+                        onCheckedChange = { vm.setVipBypassSpamShield(it) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Prefix rules (wildcards)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = { showAddPrefix = true }) { Text("+ Add prefix") }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                com.danish.opendial.util.SpamShield.PRESET_RULES.forEach { (rule, label) ->
+                    val active = rule in prefixes
+                    androidx.compose.material3.FilterChip(
+                        selected = active,
+                        onClick = {
+                            if (active) vm.removeBlockedPrefix(rule) else vm.addBlockedPrefix(rule)
+                        },
+                        label = {
+                            Text(
+                                rule,
+                                maxLines = 1,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    )
+                }
+            }
+            if (prefixes.isNotEmpty()) {
+                prefixes.forEach { rule ->
+                    SettingRow(
+                        title = rule,
+                        subtitle = "Blocks numbers starting with ${rule.trimEnd('*')}",
+                        iconRes = R.drawable.ic_shield,
+                        iconTint = MaterialTheme.colorScheme.error,
+                        onClick = null,
+                        trailing = {
+                            TextButton(onClick = { vm.removeBlockedPrefix(rule) }) { Text("Remove") }
+                        }
+                    )
+                }
+            } else {
+                Text(
+                    "Tap 140*, 1600*, or 1800* above to block common telemarketers offline.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2002,7 +2094,7 @@ fun BlockedNumbersScreen(vm: DialerViewModel, onBack: () -> Unit, onRequestCallS
                     )
                 }
             }
-            InfoCard("Blocked callers are rejected silently by OpenDial's call screening service. Blocks are stored only on this phone.")
+            InfoCard("Blocked callers, prefix rules, and private numbers are rejected silently by OpenDial's call screening service. Everything runs 100% locally with zero internet access.")
         }
     }
     if (showAdd) {
@@ -2015,6 +2107,18 @@ fun BlockedNumbersScreen(vm: DialerViewModel, onBack: () -> Unit, onRequestCallS
                 showAdd = false
             },
             onDismiss = { showAdd = false }
+        )
+    }
+    if (showAddPrefix) {
+        TextEntryDialog(
+            title = "Block a prefix rule",
+            label = "Prefix (e.g. 140 or +91140*)",
+            confirmLabel = "Add rule",
+            onConfirm = { raw ->
+                if (raw.isNotBlank()) vm.addBlockedPrefix(raw)
+                showAddPrefix = false
+            },
+            onDismiss = { showAddPrefix = false }
         )
     }
     if (showPick) {

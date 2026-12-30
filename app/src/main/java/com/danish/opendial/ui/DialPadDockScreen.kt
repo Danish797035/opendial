@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +67,7 @@ import com.danish.opendial.ui.components.ContactAvatar
 import com.danish.opendial.util.DialPadLayout
 import com.danish.opendial.util.DialPadResize
 import com.danish.opendial.util.PhoneUtils
+import com.danish.opendial.util.T9Matcher
 import kotlin.math.roundToInt
 
 /**
@@ -122,11 +124,20 @@ fun DialPadDockScreen(
     }
 
     val draft = vm.dialDraft
-    val normalizedDraft = PhoneUtils.normalize(draft)
-    val matched = remember(draft, vm.contacts) {
-        if (normalizedDraft.length < 3) null
-        else vm.contacts.firstOrNull { it.normalized == normalizedDraft }
-            ?: vm.contacts.firstOrNull { it.normalized.endsWith(normalizedDraft) || it.normalized.contains(normalizedDraft) }
+    val t9Matches = remember(draft, vm.contacts) {
+        T9Matcher.search(draft, vm.contacts, limit = 5)
+    }
+    val matched = t9Matches.firstOrNull()?.contact
+    val matchedTag = t9Matches.firstOrNull()?.matchReason?.let {
+        when (it) {
+            T9Matcher.Reason.NAME_PREFIX,
+            T9Matcher.Reason.NAME_INITIALS,
+            T9Matcher.Reason.NAME_WORD_PREFIX -> "T9"
+            else -> null
+        }
+    }
+    val extraMatches = remember(t9Matches) {
+        if (t9Matches.size > 1) t9Matches.drop(1).map { it.contact } else emptyList()
     }
 
     fun dialVoicemail() {
@@ -517,6 +528,13 @@ fun DialPadDockScreen(
                                         onBack()
                                     },
                                     onAddContact = { PhoneUtils.addToContacts(context, draft) },
+                                    matchTag = matchedTag,
+                                    extraMatches = extraMatches,
+                                    onCallContact = { contact ->
+                                        PhoneUtils.call(context, contact.number)
+                                        vm.dialDraft = ""
+                                        onBack()
+                                    },
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 1.dp)
                                 )
                             }
@@ -671,13 +689,15 @@ internal fun DialPadSuggestionRow(
     accent: Color,
     onCallMatched: () -> Unit,
     onAddContact: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    matchTag: String? = null,
+    extraMatches: List<ContactItem> = emptyList(),
+    onCallContact: ((ContactItem) -> Unit)? = null
 ) {
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 40.dp),
-        contentAlignment = Alignment.CenterStart
+            .heightIn(min = 40.dp)
     ) {
         when {
             matched != null -> {
@@ -703,7 +723,23 @@ internal fun DialPadSuggestionRow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.width(8.dp))
+                        if (matchTag != null) {
+                            Spacer(Modifier.width(5.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(accent.copy(alpha = 0.14f))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    matchTag,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             matched.number,
                             fontSize = 12.sp,
@@ -727,6 +763,34 @@ internal fun DialPadSuggestionRow(
                             tint = accent,
                             modifier = Modifier.size(16.dp)
                         )
+                    }
+                }
+                if (extraMatches.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(top = 2.dp, bottom = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        extraMatches.forEach { contact ->
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(subtleText.copy(alpha = 0.10f))
+                                    .clickable { onCallContact?.invoke(contact) ?: onCallMatched() }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    contact.name,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = digitColor,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }

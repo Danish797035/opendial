@@ -4060,13 +4060,15 @@ private fun InCallKeypadSheet(
 
 @Composable
 private fun RejectMessageDialog(onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    val messages = listOf(
-        "Can't talk now. Call me later.",
-        "I'm busy right now.",
-        "On my way.",
-        "Please call me back.",
-        "I'll call you later."
-    )
+    val context = LocalContext.current
+    val messages = remember {
+        try {
+            val saved = CustomizationStore(context).load().settings.quickRejectMessages
+            CustomizationStore.resolveQuickRejectMessages(saved)
+        } catch (_: Exception) {
+            CustomizationStore.DEFAULT_QUICK_REJECT_MESSAGES
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Decline with message") },

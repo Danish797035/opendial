@@ -71,6 +71,7 @@ import com.danish.opendial.ui.components.ContactAvatar
 import com.danish.opendial.util.DialPadLayout
 import com.danish.opendial.util.DialPadResize
 import com.danish.opendial.util.PhoneUtils
+import com.danish.opendial.util.T9Matcher
 import kotlin.math.roundToInt
 
 /**
@@ -145,11 +146,20 @@ private fun ClassicDialPadScreen(
     }
 
     val draft = vm.dialDraft
-    val normalizedDraft = PhoneUtils.normalize(draft)
-    val matched = remember(draft, vm.contacts) {
-        if (normalizedDraft.length < 3) null
-        else vm.contacts.firstOrNull { it.normalized == normalizedDraft }
-            ?: vm.contacts.firstOrNull { it.normalized.endsWith(normalizedDraft) || it.normalized.contains(normalizedDraft) }
+    val t9Matches = remember(draft, vm.contacts) {
+        T9Matcher.search(draft, vm.contacts, limit = 5)
+    }
+    val matched = t9Matches.firstOrNull()?.contact
+    val matchedTag = t9Matches.firstOrNull()?.matchReason?.let {
+        when (it) {
+            T9Matcher.Reason.NAME_PREFIX,
+            T9Matcher.Reason.NAME_INITIALS,
+            T9Matcher.Reason.NAME_WORD_PREFIX -> "T9"
+            else -> null
+        }
+    }
+    val extraMatches = remember(t9Matches) {
+        if (t9Matches.size > 1) t9Matches.drop(1).map { it.contact } else emptyList()
     }
 
     fun dialVoicemail() {
@@ -503,6 +513,13 @@ private fun ClassicDialPadScreen(
                                     onBack()
                                 },
                                 onAddContact = { PhoneUtils.addToContacts(context, draft) },
+                                matchTag = matchedTag,
+                                extraMatches = extraMatches,
+                                onCallContact = { contact ->
+                                    PhoneUtils.call(context, contact.number)
+                                    vm.dialDraft = ""
+                                    onBack()
+                                },
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 1.dp)
                             )
                         }

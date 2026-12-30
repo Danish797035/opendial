@@ -533,6 +533,39 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
         toast(if (blocked) "Number blocked" else "Number unblocked")
     }
 
+    fun isBlocked(number: String): Boolean {
+        val key = CustomizationStore.keyOf(number)
+        return key.isNotEmpty() && key in custom.blockedNumbers
+    }
+
+    fun addBlockedPrefix(rawRule: String) {
+        val normalized = com.danish.opendial.util.SpamShield.normalizeRule(rawRule)
+        if (normalized.isEmpty()) {
+            toast("Enter at least 3 digits (e.g. 140*)")
+            return
+        }
+        syncCustomAfter { customStore.addBlockedPrefix(normalized) }
+        toast("Blocked prefix $normalized")
+    }
+
+    fun removeBlockedPrefix(rule: String) {
+        syncCustomAfter { customStore.removeBlockedPrefix(rule) }
+        toast("Removed prefix $rule")
+    }
+
+    fun setBlockPrivateNumbers(enabled: Boolean) {
+        syncCustomAfter { customStore.setBlockPrivateNumbers(enabled) }
+    }
+
+    fun setVipBypassSpamShield(enabled: Boolean) {
+        syncCustomAfter { customStore.setVipBypassSpamShield(enabled) }
+    }
+
+    fun saveQuickRejectMessages(messages: List<String>) {
+        syncCustomAfter { customStore.setQuickRejectMessages(messages) }
+        toast(if (messages.isEmpty()) "Reset to default quick replies" else "Quick replies saved")
+    }
+
     fun setGroupBackground(groupId: String, uri: Uri, type: BackgroundType) {
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {

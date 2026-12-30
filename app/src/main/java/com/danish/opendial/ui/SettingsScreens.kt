@@ -123,6 +123,106 @@ private fun SettingsPickerDialog(
     )
 }
 
+@Composable
+private fun QuickResponsesEditorDialog(
+    initial: List<String>,
+    onSave: (List<String>) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var items by remember { mutableStateOf(initial) }
+    var draft by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Quick responses") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    "Templates shown when you decline an incoming call with a message. Stored locally only.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                items.forEachIndexed { index, msg ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        IconButton(
+                            onClick = { items = items.filterIndexed { i, _ -> i != index } },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_delete),
+                                contentDescription = "Remove template",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                if (items.size < 10) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = draft,
+                            onValueChange = { if (it.length <= 120) draft = it },
+                            placeholder = { Text("Add a reply...") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        TextButton(
+                            enabled = draft.trim().isNotEmpty(),
+                            onClick = {
+                                val cleaned = draft.trim()
+                                if (cleaned.isNotEmpty() && cleaned !in items) {
+                                    items = items + cleaned
+                                }
+                                draft = ""
+                            }
+                        ) { Text("Add") }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                TextButton(onClick = onReset) { Text("Reset defaults") }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val pending = draft.trim()
+                    val finalList = if (pending.isNotEmpty() && pending !in items && items.size < 10) {
+                        items + pending
+                    } else {
+                        items
+                    }
+                    onSave(finalList)
+                }
+            ) { Text("Save") }
+        }
+    )
+}
+
 private data class SettingsEntry(
     val title: String,
     val subtitle: String?,
@@ -1222,15 +1322,19 @@ fun SettingsScreen(
         )
     }
     if (quickResponsesDialog) {
-        AlertDialog(
-            onDismissRequest = { quickResponsesDialog = false },
-            title = { Text("Quick responses") },
-            text = {
-                Text("Quick replies for rejecting a call with a message are not editable in this offline build.")
+        QuickResponsesEditorDialog(
+            initial = com.danish.opendial.data.CustomizationStore.resolveQuickRejectMessages(
+                vm.custom.settings.quickRejectMessages
+            ),
+            onSave = { updated ->
+                vm.saveQuickRejectMessages(updated)
+                quickResponsesDialog = false
             },
-            confirmButton = {
-                TextButton(onClick = { quickResponsesDialog = false }) { Text("OK") }
-            }
+            onReset = {
+                vm.saveQuickRejectMessages(emptyList())
+                quickResponsesDialog = false
+            },
+            onDismiss = { quickResponsesDialog = false }
         )
     }
     if (bubbleDialog) {
