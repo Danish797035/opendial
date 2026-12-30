@@ -35,6 +35,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
@@ -102,8 +103,9 @@ fun ContactDetailScreen(
         } else null
     }
 
-    val history = remember(vm.callLog, normalized) {
-        vm.callLog.filter { PhoneUtils.normalize(it.number) == normalized }
+    val callLog by vm.callLog.collectAsState()
+    val history = remember(callLog, normalized) {
+        callLog.filter { PhoneUtils.normalize(it.number) == normalized }
     }
 
     Column(
@@ -537,8 +539,9 @@ fun ContactHistoryScreen(
     val context = LocalContext.current
     val normalized = PhoneUtils.normalize(rawNumber)
     val contact = vm.findContact(rawNumber)
-    val items = remember(vm.callLog, normalized) {
-        vm.callLog.filter { PhoneUtils.normalize(it.number) == normalized }
+    val callLog by vm.callLog.collectAsState()
+    val items = remember(callLog, normalized) {
+        callLog.filter { PhoneUtils.normalize(it.number) == normalized }
     }
     var recordings by remember(rawNumber, contact?.name) {
         mutableStateOf(RecordingsRepository.listForNumber(context, rawNumber, contact?.name))
@@ -700,7 +703,7 @@ private fun HistoryCallCard(
                 )
                 Spacer(Modifier.width(5.dp))
                 Text(
-                    text = RecentsStyle.callTypeLabel(item.type),
+                    text = RecentsStyle.callTypeWithDuration(item.type, item.durationSec),
                     fontSize = 13.sp,
                     color = cards.subtitle,
                     maxLines = 1,

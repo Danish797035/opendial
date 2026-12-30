@@ -68,6 +68,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -353,6 +354,8 @@ fun RecentsTab(
     onRequestDefaultDialer: () -> Unit
 ) {
     val context = LocalContext.current
+    val callLog by vm.callLog.collectAsState()
+    val groupedCallLog by vm.groupedCallLog.collectAsState()
     if (!vm.hasCallLogPermission) {
         PermissionPrompt(
             iconRes = R.drawable.ic_history,
@@ -363,20 +366,39 @@ fun RecentsTab(
         )
         return
     }
+    if (vm.callLogRestricted) {
+        val restrictedAction: () -> Unit =
+            if (!vm.isDefaultDialer) onRequestDefaultDialer else ({ vm.reloadCallLog() })
+        PermissionPrompt(
+            iconRes = R.drawable.ic_history,
+            title = "Call history unavailable",
+            message = if (!vm.isDefaultDialer) {
+                "Android could not read the call log. Make OpenDial your default dialer or check call-log permission in system settings."
+            } else {
+                "Android could not read the call log right now. Check call-log permission in system settings and try again."
+            },
+            buttonText = if (!vm.isDefaultDialer) "Set default dialer" else "Retry",
+            onButtonClick = restrictedAction
+        )
+        return
+    }
 
-    val filtered = remember(vm.callLog, filter) {
+    val filtered = remember(callLog, filter) {
         when (filter) {
-            RecentFilter.ALL -> vm.callLog
-            RecentFilter.MISSED -> vm.callLog.filter {
+            RecentFilter.ALL -> callLog
+            RecentFilter.MISSED -> callLog.filter {
                 it.type == CallLog.Calls.MISSED_TYPE || it.type == CallLog.Calls.REJECTED_TYPE
             }
-            RecentFilter.INCOMING -> vm.callLog.filter { it.type == CallLog.Calls.INCOMING_TYPE }
-            RecentFilter.OUTGOING -> vm.callLog.filter { it.type == CallLog.Calls.OUTGOING_TYPE }
+            RecentFilter.INCOMING -> callLog.filter { it.type == CallLog.Calls.INCOMING_TYPE }
+            RecentFilter.OUTGOING -> callLog.filter { it.type == CallLog.Calls.OUTGOING_TYPE }
         }
     }
-    // Beta v2.1.30-beta.9: collapse repeated calls from the same number into one row,
-    // Google Dialer style, with a count badge instead of filling the page with duplicates.
-    val groups = remember(filtered) { RecentsGrouping.group(filtered) }
+    // Collapse repeated calls from the same number into one row, Google Dialer style,
+    // with count badges instead of filling the page with duplicates. The unfiltered list
+    // comes from the ViewModel's grouped StateFlow; filters regroup their matching items.
+    val groups = remember(filter, filtered, groupedCallLog) {
+        if (filter == RecentFilter.ALL) groupedCallLog else RecentsGrouping.group(filtered)
+    }
     val grouped = remember(groups) {
         groups.groupBy { PhoneUtils.formatDay(it.latest.date) }
     }
@@ -550,9 +572,11 @@ fun RecentsTab(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false)
                                         )
-                                        if (group.count > 1) {
-                                            Spacer(Modifier.width(6.dp))
-                                            RecentCountBadge(count = group.count, cards = cards)
+                                        Spacer(Modifier.width(6.dp))
+                                        RecentCountBadge(count = group.count, cards = cards)
+                                        if (group.counts.missed > 0) {
+                                            Spacer(Modifier.width(4.dp))
+                                            RecentMissedBadge(count = group.counts.missed)
                                         }
                                     }
                                     Spacer(Modifier.height(3.dp))
@@ -605,22 +629,50 @@ fun RecentsTab(
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp, vertical = 4.dp)
                                 ) {
-                                    Row(
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(vertical = 12.dp),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
+                                            .padding(vertical = 6.dp)
                                     ) {
-                                        if (contact != null) {
-                                            RecentAction(R.drawable.ic_view_contact, "Profile") { onOpenContact(item.number) }
-                                        } else {
-                                            RecentAction(R.drawable.ic_person_add, "Profile") { onOpenContact(item.number) }
+                                        Text(
+                                            text = RecentsStyle.countsSummary(group.counts),
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)
+                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (contact != null) {
+                                                RecentAction(R.drawable.ic_view_contact, "Profile") { onOpenContact(item.number) }
+                                            } else {
+                                                RecentAction(R.drawable.ic_person_add, "Profile") { onOpenContact(item.number) }
+                                            }
+                                            Spacer(Modifier.width(30.dp))
+                                            RecentAction(R.drawable.ic_chat, "Message") { PhoneUtils.sendSms(context, item.number) }
+                                            Spacer(Modifier.width(30.dp))
+                                            RecentAction(R.drawable.ic_history, "History") { onOpenHistory(item.number) }
                                         }
-                                        Spacer(Modifier.width(30.dp))
-                                        RecentAction(R.drawable.ic_chat, "Message") { PhoneUtils.sendSms(context, item.number) }
-                                        Spacer(Modifier.width(30.dp))
-                                        RecentAction(R.drawable.ic_history, "History") { onOpenHistory(item.number) }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp)
+                                                .height(1.dp)
+                                                .background(MaterialTheme.colorScheme.outlineVariant)
+                                        )
+                                        group.items.forEach { record ->
+                                            RecentGroupCallRow(
+                                                item = record,
+                                                callerName = displayName,
+                                                onCall = {
+                                                    PhoneUtils.call(context, record.number.ifBlank { group.number })
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -691,6 +743,75 @@ private fun RecentCountBadge(count: Int, cards: ListCardPalette) {
             color = cards.title,
             maxLines = 1
         )
+    }
+}
+
+@Composable
+private fun RecentMissedBadge(count: Int) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(MissedRed.copy(alpha = 0.18f))
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = RecentsStyle.missedBadgeLabel(count),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MissedRed,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun RecentGroupCallRow(
+    item: CallLogItem,
+    callerName: String,
+    onCall: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painterResource(callTypeIcon(item.type)),
+            contentDescription = RecentsStyle.callDirectionLabel(item.type),
+            tint = callTypeColor(item.type),
+            modifier = Modifier.size(17.dp)
+        )
+        Spacer(Modifier.width(9.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = RecentsStyle.callRecordSummary(item.type, item.durationSec),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = PhoneUtils.formatCallDate(item.date),
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(
+            onClick = onCall,
+            modifier = Modifier.size(38.dp)
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_call),
+                contentDescription = "Call back $callerName",
+                tint = CallGreen,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 
@@ -1774,6 +1895,7 @@ fun SearchResults(
     onCall: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val callLog by vm.callLog.collectAsState()
     val q = query.trim()
     val digits = q.filter { it.isDigit() }
     val contacts = remember(q, vm.contacts) {
@@ -1790,9 +1912,9 @@ fun SearchResults(
                 (digits.length >= 2 && PhoneUtils.normalize(n.number).contains(digits))
         }.take(20)
     }
-    val recentNumbers = remember(q, digits, vm.callLog) {
+    val recentNumbers = remember(q, digits, callLog) {
         if (digits.length < 3) emptyList()
-        else vm.callLog.map { it.number }.distinct()
+        else callLog.map { it.number }.distinct()
             .filter { it.isNotBlank() && PhoneUtils.normalize(it).contains(digits) }
             .take(10)
     }

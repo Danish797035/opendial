@@ -15,11 +15,39 @@ object RecentsStyle {
         else -> "Call"
     }
 
+    /** Single-word direction label used in the expanded history, e.g. "Incoming". */
+    fun callDirectionLabel(type: Int): String = when (type) {
+        CallLog.Calls.INCOMING_TYPE -> "Incoming"
+        CallLog.Calls.OUTGOING_TYPE -> "Outgoing"
+        CallLog.Calls.MISSED_TYPE -> "Missed"
+        CallLog.Calls.REJECTED_TYPE -> "Rejected"
+        CallLog.Calls.VOICEMAIL_TYPE -> "Voicemail"
+        CallLog.Calls.BLOCKED_TYPE -> "Blocked"
+        else -> "Call"
+    }
+
     /** Subtitle for a grouped Recents row: "Missed call" for one call, "Missed call · 3 calls" for many. */
     fun callTypeSummary(type: Int, count: Int): String {
         val label = callTypeLabel(type)
         return if (count > 1) "$label · $count calls" else label
     }
+
+    /** Call type plus duration, e.g. "Incoming call · 2:15". */
+    fun callTypeWithDuration(type: Int, durationSec: Long): String =
+        "${callTypeLabel(type)} · ${PhoneUtils.formatDuration(durationSec)}"
+
+    /** One individual call in an expanded group, e.g. "Incoming · 2:15". */
+    fun callRecordSummary(type: Int, durationSec: Long): String =
+        "${callDirectionLabel(type)} · ${PhoneUtils.formatDuration(durationSec)}"
+
+    /** Direction breakdown shown at the top of an expanded group. */
+    fun countsSummary(counts: RecentCallCounts): String {
+        val base = "Incoming ${counts.incoming} · Outgoing ${counts.outgoing} · Missed ${counts.missed}"
+        return if (counts.other > 0) "$base · Other ${counts.other}" else base
+    }
+
+    /** Compact missed-call badge label, e.g. "2 missed". */
+    fun missedBadgeLabel(count: Int): String = "$count missed"
 
     /** Digits (unsaved numbers) use the blue gradient avatar; letters (named callers) use pink. */
     fun avatarGradient(initial: String): String =

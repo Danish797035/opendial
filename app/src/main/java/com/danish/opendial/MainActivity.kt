@@ -137,9 +137,19 @@ class MainActivity : ComponentActivity() {
         handleOpenIntent(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        viewModel.startCallLogObserver()
+    }
+
     override fun onResume() {
         super.onResume()
         viewModel.refreshOnResume(this)
+    }
+
+    override fun onStop() {
+        viewModel.stopCallLogObserver()
+        super.onStop()
     }
 
     private fun handleDialIntent(intent: Intent?) {

@@ -1,8 +1,8 @@
 # OpenDial Privacy Policy
 
-**Effective date:** 28 December 2026
+**Effective date:** 30 December 2026
 **App:** OpenDial (`com.danish.opendial`)
-**Version:** 2.1.30-beta.11
+**Version:** 2.1.30-beta.12
 
 OpenDial is designed to work entirely on your device. This policy explains — in plain language — what the app accesses and why.
 

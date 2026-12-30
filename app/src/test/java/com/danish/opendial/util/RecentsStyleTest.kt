@@ -44,4 +44,32 @@ class RecentsStyleTest {
         assertEquals("pink", RecentsStyle.avatarGradient("T"))
         assertEquals("pink", RecentsStyle.avatarGradient(""))
     }
+
+    @Test
+    fun individualCallSummaryShowsDirectionAndDuration() {
+        assertEquals("Incoming · 2:15", RecentsStyle.callRecordSummary(CallLog.Calls.INCOMING_TYPE, 135))
+        assertEquals("Outgoing · 0:07", RecentsStyle.callRecordSummary(CallLog.Calls.OUTGOING_TYPE, 7))
+        assertEquals("Missed · 0:00", RecentsStyle.callRecordSummary(CallLog.Calls.MISSED_TYPE, 0))
+        assertEquals("Rejected · 0:00", RecentsStyle.callRecordSummary(CallLog.Calls.REJECTED_TYPE, 0))
+    }
+
+    @Test
+    fun fullHistorySubtitleShowsCallTypeAndDuration() {
+        assertEquals("Incoming call · 2:15", RecentsStyle.callTypeWithDuration(CallLog.Calls.INCOMING_TYPE, 135))
+        assertEquals("Missed call · 0:00", RecentsStyle.callTypeWithDuration(CallLog.Calls.MISSED_TYPE, 0))
+    }
+
+    @Test
+    fun countsSummaryListsAllThreeDirectionsAndOtherWhenPresent() {
+        val counts = RecentCallCounts(total = 4, incoming = 1, outgoing = 1, missed = 2)
+        assertEquals("Incoming 1 · Outgoing 1 · Missed 2", RecentsStyle.countsSummary(counts))
+        val withOther = counts.copy(total = 5)
+        assertEquals("Incoming 1 · Outgoing 1 · Missed 2 · Other 1", RecentsStyle.countsSummary(withOther))
+    }
+
+    @Test
+    fun missedBadgeLabelShowsMissedCount() {
+        assertEquals("1 missed", RecentsStyle.missedBadgeLabel(1))
+        assertEquals("3 missed", RecentsStyle.missedBadgeLabel(3))
+    }
 }

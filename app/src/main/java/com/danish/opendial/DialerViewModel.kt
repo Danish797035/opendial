@@ -15,8 +15,10 @@ import com.danish.opendial.data.BackgroundManager
 import com.danish.opendial.data.BackgroundType
 import com.danish.opendial.data.BackupManager
 import com.danish.opendial.data.CallGroup
+import com.danish.opendial.data.CallLogAccess
 import com.danish.opendial.data.CallLogItem
 import com.danish.opendial.data.CallLogRepository
+import com.danish.opendial.data.CallLogResult
 import com.danish.opendial.data.CallProfile
 import com.danish.opendial.data.ContactItem
 import com.danish.opendial.data.ContactsRepository
@@ -32,8 +34,19 @@ import com.danish.opendial.util.AnswerGestureResolve
 import com.danish.opendial.util.AppIcons
 import com.danish.opendial.util.NoteReminders
 import com.danish.opendial.util.PhoneUtils
+import com.danish.opendial.util.RecentCallGroup
+import com.danish.opendial.util.RecentsGrouping
 import com.danish.opendial.util.SystemState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -46,8 +59,12 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
 
     var contacts by mutableStateOf<List<ContactItem>>(emptyList())
         private set
-    var callLog by mutableStateOf<List<CallLogItem>>(emptyList())
-        private set
+    private val _callLog = MutableStateFlow<List<CallLogItem>>(emptyList())
+    val callLog: StateFlow<List<CallLogItem>> = _callLog.asStateFlow()
+    val groupedCallLog: StateFlow<List<RecentCallGroup>> = _callLog
+        .map { RecentsGrouping.group(it) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     var favourites by mutableStateOf<List<Favourite>>(emptyList())
         private set
     var speedDial by mutableStateOf<Map<Int, Favourite>>(emptyMap())
@@ -72,6 +89,8 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
         private set
     var hasCallLogPermission by mutableStateOf(false)
         private set
+    var callLogRestricted by mutableStateOf(false)
+        private set
     var hasPhonePermission by mutableStateOf(false)
         private set
     var missingCorePermissions by mutableStateOf<List<String>>(emptyList())
@@ -81,7 +100,9 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
     private var contactsLoaded = false
     private var callLogLoaded = false
     private var contactsLoading = false
-    private var callLogLoading = false
+    private var callLogObserverJob: Job? = null
+    private var callLogRefreshJob: Job? = null
+    private var callLogObserveRequested = false
 
     init {
         loadLocalPrefs()
@@ -121,12 +142,20 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
             ContactsRepository.clearAvatarCache()
         }
         if (!hasCallLogPermission) {
-            callLog = emptyList()
+            _callLog.value = emptyList()
+            callLogRestricted = false
             callLogLoaded = false
+            callLogRefreshJob?.cancel()
+            callLogRefreshJob = null
         }
 
         if (hasContactsPermission && (!prevContacts || !contactsLoaded)) loadContacts()
-        if (hasCallLogPermission && (!prevCallLog || !callLogLoaded)) loadCallLog()
+        if (hasCallLogPermission) {
+            syncCallLogObserver()
+            if (callLogObserverJob?.isActive != true && (!prevCallLog || !callLogLoaded)) loadCallLog()
+        } else {
+            syncCallLogObserver()
+        }
     }
 
     fun refreshOnResume(context: android.content.Context) {
@@ -158,21 +187,75 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun loadCallLog() {
-        if (callLogLoading) return
-        callLogLoading = true
-        viewModelScope.launch {
-            val list = withContext(Dispatchers.IO) {
-                CallLogRepository.loadCallLog(getApplication())
+        callLogRefreshJob?.cancel()
+        callLogRefreshJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                CallLogRepository.loadCallLogResult(getApplication())
             }
-            callLog = list
-            callLogLoaded = true
-            callLogLoading = false
+            applyCallLogResult(result)
         }
     }
 
     fun reloadCallLog() {
         callLogLoaded = false
         loadCallLog()
+    }
+
+    /** Registers the CallLog ContentObserver while the UI is started (call from onStart). */
+    fun startCallLogObserver() {
+        callLogObserveRequested = true
+        syncCallLogObserver()
+    }
+
+    /** Unregisters the CallLog ContentObserver when the UI is stopped (call from onStop). */
+    fun stopCallLogObserver() {
+        callLogObserveRequested = false
+        stopCallLogObserverJob()
+    }
+
+    private fun syncCallLogObserver() {
+        if (callLogObserveRequested && hasCallLogPermission) {
+            if (callLogObserverJob?.isActive == true) return
+            callLogObserverJob = viewModelScope.launch {
+                CallLogRepository.observeCallLog(getApplication()).collect { result ->
+                    applyCallLogResult(result)
+                }
+            }
+        } else {
+            stopCallLogObserverJob()
+        }
+    }
+
+    private fun stopCallLogObserverJob() {
+        callLogObserverJob?.cancel()
+        callLogObserverJob = null
+    }
+
+    private fun applyCallLogResult(result: CallLogResult) {
+        when (result.access) {
+            CallLogAccess.NO_PERMISSION -> {
+                callLogRestricted = false
+                _callLog.value = emptyList()
+                callLogLoaded = false
+                hasCallLogPermission = false
+                missingCorePermissions = SystemState.missingCorePermissions(getApplication())
+                stopCallLogObserverJob()
+            }
+            CallLogAccess.RESTRICTED -> {
+                callLogRestricted = true
+                _callLog.value = emptyList()
+                callLogLoaded = true
+            }
+            CallLogAccess.OK -> {
+                callLogRestricted = false
+                _callLog.value = result.items
+                callLogLoaded = true
+                if (!hasCallLogPermission) {
+                    hasCallLogPermission = true
+                    missingCorePermissions = SystemState.missingCorePermissions(getApplication())
+                }
+            }
+        }
     }
 
     fun loadNotes() {
