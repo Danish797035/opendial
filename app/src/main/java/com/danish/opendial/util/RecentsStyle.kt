@@ -36,9 +36,13 @@ object RecentsStyle {
     fun callTypeWithDuration(type: Int, durationSec: Long): String =
         "${callTypeLabel(type)} · ${PhoneUtils.formatDuration(durationSec)}"
 
-    /** One individual call in an expanded group, e.g. "Incoming · 2:15". */
-    fun callRecordSummary(type: Int, durationSec: Long): String =
-        "${callDirectionLabel(type)} · ${PhoneUtils.formatDuration(durationSec)}"
+    /** One individual call in an expanded group or row, omitting noisy "0:00" on unanswered/missed calls. */
+    fun callRecordSummary(type: Int, durationSec: Long): String = when {
+        type == CallLog.Calls.MISSED_TYPE -> "Missed call"
+        type == CallLog.Calls.REJECTED_TYPE -> "Rejected"
+        durationSec <= 0L -> callDirectionLabel(type)
+        else -> "${callDirectionLabel(type)} · ${PhoneUtils.formatDuration(durationSec)}"
+    }
 
     /** Direction breakdown shown at the top of an expanded group. */
     fun countsSummary(counts: RecentCallCounts): String {

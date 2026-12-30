@@ -63,15 +63,18 @@ class OpenDialInCallService : InCallService() {
 
     override fun onSilenceRinger() {
         stopCustomRingtone()
+        TorchFlasher.stop()
     }
 
-    /** Stops the app ringtone player (used by Flip to silence). */
+    /** Stops the app ringtone player and camera torch flash (used by Flip to silence). */
     fun silenceAppRinger() {
         stopCustomRingtone()
+        TorchFlasher.stop()
     }
 
     override fun onDestroy() {
         stopCustomRingtone()
+        TorchFlasher.stop()
         CallRecorder.stopIfRecording()
         clearNotification()
         InCallManager.onServiceDestroyed(this)
@@ -82,14 +85,22 @@ class OpenDialInCallService : InCallService() {
         if (state == null) {
             clearNotification()
             stopCustomRingtone()
+            TorchFlasher.stop()
             CallRecorder.stopIfRecording()
             return
         }
         updateNotification(state)
         if (state.isRinging) {
             startCustomRingtoneIfAny(state.number)
+            val flashEnabled = try {
+                com.danish.opendial.data.PrefsStore(this).getUiPrefs().flashAlerts
+            } catch (_: Exception) {
+                false
+            }
+            if (flashEnabled) TorchFlasher.start(this) else TorchFlasher.stop()
         } else {
             stopCustomRingtone()
+            TorchFlasher.stop()
         }
     }
 
@@ -158,6 +169,7 @@ class OpenDialInCallService : InCallService() {
      */
     private fun startCustomRingtoneIfAny(number: String) {
         if (customPlayer != null && customRingNumber == number) return
+        stopCustomRingtone()
         val store = CustomizationStore(this)
         val settings = try {
             store.load().settings

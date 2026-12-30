@@ -127,6 +127,19 @@ fun ContactDetailScreen(
                         )
                     }
                 }
+                if (displayNumber.isNotBlank()) {
+                    IconButton(
+                        onClick = {
+                            com.danish.opendial.util.ContactShortcuts.pinContact(context, displayName, displayNumber)
+                        }
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_ios_share_fill),
+                            contentDescription = "Pin shortcut to home screen",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         )
         Column(
@@ -481,26 +494,13 @@ private fun SectionTitle(text: String) {
 @Composable
 fun HistoryRow(item: CallLogItem, showCallButton: Boolean, onClick: (() -> Unit)? = null) {
     val context = LocalContext.current
-    val typeLabel = when (item.type) {
-        CallLog.Calls.INCOMING_TYPE -> "Incoming"
-        CallLog.Calls.OUTGOING_TYPE -> "Outgoing"
-        CallLog.Calls.MISSED_TYPE -> "Missed"
-        CallLog.Calls.REJECTED_TYPE -> "Rejected"
-        CallLog.Calls.VOICEMAIL_TYPE -> "Voicemail"
-        else -> "Call"
-    }
-    val icon = when (item.type) {
-        CallLog.Calls.INCOMING_TYPE -> R.drawable.ic_call_received
-        CallLog.Calls.OUTGOING_TYPE -> R.drawable.ic_call_made
-        CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE -> R.drawable.ic_call_missed
-        CallLog.Calls.VOICEMAIL_TYPE -> R.drawable.ic_voicemail
-        else -> R.drawable.ic_call
-    }
-    val tint = when (item.type) {
-        CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE -> MissedRed
-        CallLog.Calls.OUTGOING_TYPE -> OutgoingGreen
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val summary = com.danish.opendial.util.RecentsStyle.callRecordSummary(item.type, item.durationSec)
+    val typeLabel = com.danish.opendial.util.RecentsStyle.callDirectionLabel(item.type)
+    val icon = callTypeIcon(item.type)
+    val tint = callTypeColor(item.type)
+    val isMissed = item.type == CallLog.Calls.MISSED_TYPE ||
+        item.type == CallLog.Calls.REJECTED_TYPE ||
+        item.type == CallLog.Calls.BLOCKED_TYPE
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -512,9 +512,10 @@ fun HistoryRow(item: CallLogItem, showCallButton: Boolean, onClick: (() -> Unit)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                typeLabel + if (item.durationSec > 0) " · ${PhoneUtils.formatDuration(item.durationSec)}" else "",
+                summary,
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                color = if (isMissed) MissedRed else MaterialTheme.colorScheme.onSurface
             )
             Text(
                 PhoneUtils.formatCallDate(item.date),

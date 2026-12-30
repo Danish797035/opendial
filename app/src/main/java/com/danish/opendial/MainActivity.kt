@@ -11,6 +11,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
@@ -105,12 +108,14 @@ class MainActivity : ComponentActivity() {
     private val viewModel: DialerViewModel by viewModels()
     private val pendingDial = mutableStateOf<String?>(null)
     private val openNotesRequest = mutableStateOf(false)
+    private val pendingSharedMedia = mutableStateOf<Pair<Uri, String>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleDialIntent(intent)
         handleOpenIntent(intent)
+        handleShareIntent(intent)
 
         setContent {
             val vm = viewModel
@@ -123,8 +128,10 @@ class MainActivity : ComponentActivity() {
                     vm = vm,
                     dialRequest = pendingDial.value,
                     openNotesRequest = openNotesRequest.value,
+                    sharedMediaRequest = pendingSharedMedia.value,
                     onDialRequestHandled = { pendingDial.value = null },
-                    onOpenNotesHandled = { openNotesRequest.value = false }
+                    onOpenNotesHandled = { openNotesRequest.value = false },
+                    onSharedMediaHandled = { pendingSharedMedia.value = null }
                 )
             }
         }
@@ -135,6 +142,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         handleDialIntent(intent)
         handleOpenIntent(intent)
+        handleShareIntent(intent)
     }
 
     override fun onStart() {
@@ -160,7 +168,7 @@ class MainActivity : ComponentActivity() {
         ) return
         val data: Uri? = intent.data
         val isTel = data != null && data.scheme.equals("tel", ignoreCase = true)
-        val number = if (isTel) data?.schemeSpecificPart?.let { Uri.decode(it) }?.trim().orEmpty() else ""
+        val number = if (isTel) data.schemeSpecificPart?.let { Uri.decode(it) }?.trim().orEmpty() else ""
         when {
             number.isNotEmpty() -> pendingDial.value = number
             // DIAL without a number opens the keypad (also how the system launches the role holder).
@@ -172,6 +180,52 @@ class MainActivity : ComponentActivity() {
     private fun handleOpenIntent(intent: Intent?) {
         if (intent?.getBooleanExtra("open_notes", false) == true) openNotesRequest.value = true
     }
+
+    @Suppress("DEPRECATION")
+    private fun handleShareIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val mime = intent.type.orEmpty()
+        if (!mime.startsWith("image/") && !mime.startsWith("video/")) return
+        val uri: Uri? = if (android.os.Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
+        if (uri != null) {
+            // Copy into app-private cache immediately so rotation or Gallery URI expiry never breaks Crop 9:16.
+            lifecycleScope.launch {
+                val cached = withContext(Dispatchers.IO) {
+                    try {
+                        val dir = java.io.File(cacheDir, "shared_incoming").apply { mkdirs() }
+                        dir.listFiles()?.forEach { it.delete() }
+                        val ext = if (mime.startsWith("video/")) "mp4" else "img"
+                        val out = java.io.File(dir, "share_${System.currentTimeMillis()}.$ext")
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            out.outputStream().use { output ->
+                                val buf = ByteArray(64 * 1024)
+                                var total = 0L
+                                val maxBytes = 100L * 1024L * 1024L
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n <= 0) break
+                                    total += n
+                                    if (total > maxBytes) {
+                                        out.delete()
+                                        return@withContext null
+                                    }
+                                    output.write(buf, 0, n)
+                                }
+                            }
+                        } ?: return@withContext null
+                        if (out.length() > 0L) Uri.fromFile(out) else null
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                pendingSharedMedia.value = (cached ?: uri) to mime
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -180,21 +234,91 @@ private fun DialerRoot(
     vm: DialerViewModel,
     dialRequest: String?,
     openNotesRequest: Boolean,
+    sharedMediaRequest: Pair<Uri, String>?,
     onDialRequestHandled: () -> Unit,
-    onOpenNotesHandled: () -> Unit
+    onOpenNotesHandled: () -> Unit,
+    onSharedMediaHandled: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
 
+    val tabCfg = remember(vm.uiPrefs.tabOrder, vm.uiPrefs.hiddenTabs, vm.uiPrefs.defaultTab) {
+        com.danish.opendial.util.TabConfig.normalize(
+            com.danish.opendial.util.TabConfig.decodeOrder(vm.uiPrefs.tabOrder),
+            com.danish.opendial.util.TabConfig.decodeHidden(vm.uiPrefs.hiddenTabs),
+            vm.uiPrefs.defaultTab
+        )
+    }
+    val visibleTabs = remember(tabCfg) {
+        tabCfg.visible.mapNotNull { name -> BottomTab.entries.firstOrNull { it.name == name } }
+            .ifEmpty { listOf(BottomTab.RECENTS) }
+    }
+
     var stack by rememberSaveable { mutableStateOf(listOf("home")) }
-    var selectedTabName by rememberSaveable { mutableStateOf(BottomTab.RECENTS.name) }
+    var selectedTabName by rememberSaveable { mutableStateOf(tabCfg.effectiveDefaultTab) }
     var searchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var filterName by rememberSaveable { mutableStateOf(RecentFilter.ALL.name) }
     var showFilterDialog by remember { mutableStateOf(false) }
 
-    val selectedTab = BottomTab.entries.firstOrNull { it.name == selectedTabName } ?: BottomTab.RECENTS
+    val selectedTab = visibleTabs.firstOrNull { it.name == selectedTabName } ?: visibleTabs.first()
+    var cropSharedUri by remember { mutableStateOf<Uri?>(null) }
+
+    LaunchedEffect(tabCfg) {
+        if (visibleTabs.none { it.name == selectedTabName }) {
+            selectedTabName = tabCfg.effectiveDefaultTab
+        }
+    }
+
+    sharedMediaRequest?.let { (uri, mime) ->
+        val isVideo = mime.startsWith("video/")
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = onSharedMediaHandled,
+            title = { Text("Set call-screen background?") },
+            text = {
+                Text(
+                    if (isVideo) "Use this shared video as your default incoming call background?"
+                    else "Use this shared image as your default incoming call background? You can also crop it to portrait 9:16 first."
+                )
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = onSharedMediaHandled) { Text("Cancel") }
+            },
+            confirmButton = {
+                Row {
+                    if (!isVideo) {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                cropSharedUri = uri
+                                onSharedMediaHandled()
+                            }
+                        ) { Text("Crop 9:16") }
+                    }
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            vm.setBackgroundFromUri(
+                                uri,
+                                if (isVideo) com.danish.opendial.data.BackgroundType.VIDEO
+                                else com.danish.opendial.data.BackgroundType.IMAGE
+                            )
+                            onSharedMediaHandled()
+                        }
+                    ) { Text("Use directly") }
+                }
+            }
+        )
+    }
+    cropSharedUri?.let { uri ->
+        com.danish.opendial.ui.PortraitCropDialog(
+            sourceUri = uri,
+            onSaved = { file ->
+                vm.setBackgroundFromUri(Uri.fromFile(file), com.danish.opendial.data.BackgroundType.IMAGE)
+                cropSharedUri = null
+            },
+            onDismiss = { cropSharedUri = null }
+        )
+    }
     val currentFilter = RecentFilter.entries.firstOrNull { it.name == filterName } ?: RecentFilter.ALL
     val route = stack.last()
 
@@ -326,7 +450,7 @@ private fun DialerRoot(
                         containerColor = MaterialTheme.colorScheme.surface,
                         tonalElevation = 0.dp
                     ) {
-                        BottomTab.entries.forEach { tab ->
+                        visibleTabs.forEach { tab ->
                             val active = selectedTab == tab && !searchActive
                             NavigationBarItem(
                                 selected = active,

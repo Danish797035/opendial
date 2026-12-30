@@ -385,7 +385,6 @@ fun RecentsTab(
 ) {
     val context = LocalContext.current
     val callLog by vm.callLog.collectAsState()
-    val groupedCallLog by vm.groupedCallLog.collectAsState()
     if (!vm.hasCallLogPermission) {
         PermissionPrompt(
             iconRes = R.drawable.ic_history,
@@ -413,8 +412,10 @@ fun RecentsTab(
         return
     }
 
-    val filtered = remember(callLog, filter) {
-        when (filter) {
+    var activeFilter by remember(filter) { mutableStateOf(filter) }
+
+    val filtered = remember(callLog, activeFilter) {
+        when (activeFilter) {
             RecentFilter.ALL -> callLog
             RecentFilter.MISSED -> callLog.filter {
                 it.type == CallLog.Calls.MISSED_TYPE || it.type == CallLog.Calls.REJECTED_TYPE
@@ -423,14 +424,15 @@ fun RecentsTab(
             RecentFilter.OUTGOING -> callLog.filter { it.type == CallLog.Calls.OUTGOING_TYPE }
         }
     }
-    // Collapse repeated calls from the same number into one row, Google Dialer style,
-    // with count badges instead of filling the page with duplicates. The unfiltered list
-    // comes from the ViewModel's grouped StateFlow; filters regroup their matching items.
-    val groups = remember(filter, filtered, groupedCallLog) {
-        if (filter == RecentFilter.ALL) groupedCallLog else RecentsGrouping.group(filtered)
-    }
-    val grouped = remember(groups) {
-        groups.groupBy { PhoneUtils.formatDay(it.latest.date) }
+    // Group calls PER DAY (Jolt / Google Phone style) so old calls from previous months
+    // never pile up into "Yesterday: Home (52) 29 missed".
+    val grouped = remember(filtered) {
+        val byDay = LinkedHashMap<String, MutableList<CallLogItem>>()
+        filtered.sortedByDescending { it.date }.forEach { item ->
+            val day = PhoneUtils.formatDay(item.date)
+            byDay.getOrPut(day) { mutableListOf() }.add(item)
+        }
+        byDay.mapValues { (_, dayItems) -> RecentsGrouping.group(dayItems) }
     }
 
     val palette = recentsPalette()
@@ -439,32 +441,37 @@ fun RecentsTab(
     var expanded by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<List<CallLogItem>?>(null) }
     var statsWeekly by remember { mutableStateOf(false) }
-    val statsNow = remember(callLog.size) { System.currentTimeMillis() }
-    val statsText = remember(callLog, statsWeekly, statsNow) {
-        if (statsWeekly) {
-            com.danish.opendial.util.CallStats.formatSummary(
-                "7 days",
-                com.danish.opendial.util.CallStats.lastSevenDays(callLog, statsNow)
-            )
-        } else {
-            com.danish.opendial.util.CallStats.formatSummary(
-                "Today",
-                com.danish.opendial.util.CallStats.today(callLog, statsNow)
-            )
+    var statsDayTick by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000L)
+            statsDayTick++
         }
     }
+    val statsNow = remember(callLog.size, statsDayTick) { System.currentTimeMillis() }
+    val todayStats = remember(callLog, statsNow) {
+        com.danish.opendial.util.CallStats.today(callLog, statsNow)
+    }
+    val weekStats = remember(callLog, statsNow) {
+        com.danish.opendial.util.CallStats.lastSevenDays(callLog, statsNow)
+    }
+    val showStatsPill = todayStats.totalCalls > 0 || (statsWeekly && weekStats.totalCalls > 0)
+    val statsText = remember(todayStats, weekStats, statsWeekly) {
+        if (statsWeekly) com.danish.opendial.util.CallStats.formatSummary("7 days", weekStats)
+        else com.danish.opendial.util.CallStats.formatSummary("Today", todayStats)
+    }
+    val missedTodayCount = todayStats.missed
 
     Box(
         Modifier
             .fillMaxSize()
             .background(palette.background)
     ) {
-        if (filtered.isEmpty()) {
+        if (filtered.isEmpty() && activeFilter == RecentFilter.ALL) {
             EmptyState(
                 iconRes = R.drawable.ic_history,
-                title = if (filter == RecentFilter.ALL) "No calls yet" else "No ${filter.label.lowercase()}",
-                message = if (filter == RecentFilter.ALL) "Your call history will appear here. Open the keypad to make your first call."
-                else "Try a different filter from the search bar.",
+                title = "No calls yet",
+                message = "Your call history will appear here. Open the keypad to make your first call.",
                 actionLabel = if (!vm.isDefaultDialer) "Set OpenDial as default dialer" else null,
                 onAction = if (!vm.isDefaultDialer) onRequestDefaultDialer else null,
                 modifier = Modifier.padding(bottom = 80.dp)
@@ -472,8 +479,88 @@ fun RecentsTab(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 148.dp)
             ) {
+                if (selection.isEmpty()) {
+                    item(key = "quick_filter_chips") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RecentFilter.entries.forEach { chip ->
+                                val selected = activeFilter == chip
+                                val chipBg = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    palette.badgeBackground
+                                }
+                                val chipText = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    palette.badgeText
+                                }
+                                val chipLabel = if (chip == RecentFilter.MISSED && missedTodayCount > 0) {
+                                    "Missed ($missedTodayCount)"
+                                } else {
+                                    chip.label
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(chipBg)
+                                        .clickable {
+                                            activeFilter = chip
+                                            expanded = null
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = chipLabel,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (chip == RecentFilter.MISSED && !selected && missedTodayCount > 0) {
+                                            palette.missed
+                                        } else chipText,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            if (showStatsPill) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(palette.badgeBackground)
+                                        .clickable { statsWeekly = !statsWeekly }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = statsText,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = palette.subtitle,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (filtered.isEmpty()) {
+                    item(key = "filtered_empty") {
+                        EmptyState(
+                            iconRes = R.drawable.ic_history,
+                            title = "No ${activeFilter.label.lowercase()} calls",
+                            message = "Tap All above to view your complete call history.",
+                            actionLabel = "Show all calls",
+                            onAction = { activeFilter = RecentFilter.ALL },
+                            modifier = Modifier.padding(top = 36.dp, bottom = 80.dp)
+                        )
+                    }
+                }
                 if (!vm.isDefaultDialer) {
                     item(key = "default_dialer_banner") {
                         Column(Modifier.fillMaxWidth()) {
@@ -516,79 +603,44 @@ fun RecentsTab(
                         }
                     }
                 }
-                if (selection.isEmpty() && filter == RecentFilter.ALL) {
-                    if (vm.favourites.isNotEmpty()) {
-                        item(key = "quick_call_strip") {
-                            LazyRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp, bottom = 4.dp),
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                items(vm.favourites, key = { "qfav_${it.contactId}_${it.number}" }) { fav ->
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier
-                                            .width(60.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .combinedClickable(
-                                                onClick = { PhoneUtils.call(context, fav.number) },
-                                                onLongClick = { onOpenContact(fav.number) }
-                                            )
-                                            .padding(vertical = 4.dp)
-                                    ) {
-                                        ContactAvatar(
-                                            name = fav.name,
-                                            number = fav.number,
-                                            contactId = fav.contactId,
-                                            size = 46.dp,
-                                            gradient = true
-                                        )
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            text = fav.name.substringBefore(' ').ifBlank { fav.name },
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = palette.title,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    item(key = "call_stats_pill") {
-                        Row(
+                if (selection.isEmpty() && activeFilter == RecentFilter.ALL && vm.favourites.isNotEmpty()) {
+                    item(key = "quick_call_strip") {
+                        LazyRow(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(top = 4.dp, bottom = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(palette.badgeBackground)
-                                    .clickable { statsWeekly = !statsWeekly }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_history),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = statsText,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = palette.badgeText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            items(vm.favourites, key = { "qfav_${it.contactId}_${it.number}" }) { fav ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .width(60.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .combinedClickable(
+                                            onClick = { PhoneUtils.call(context, fav.number) },
+                                            onLongClick = { onOpenContact(fav.number) }
+                                        )
+                                        .padding(vertical = 4.dp)
+                                ) {
+                                    ContactAvatar(
+                                        name = fav.name,
+                                        number = fav.number,
+                                        contactId = fav.contactId,
+                                        size = 46.dp,
+                                        gradient = false
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = fav.name.substringBefore(' ').ifBlank { fav.name },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = palette.title,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -618,11 +670,13 @@ fun RecentsTab(
                     item(key = "day_$day") {
                         RecentsDayHeader(day, palette)
                     }
-                    items(dayGroups, key = { it.key }) { group ->
+                    items(dayGroups, key = { "${day}_${it.key}" }) { group ->
                         val item = group.latest
+                        val rowKey = "${day}_${group.key}"
                         val contact = vm.findContact(item.number)
                         val displayName = contact?.name ?: item.cachedName?.takeIf { it.isNotBlank() } ?: item.number.ifBlank { "Unknown" }
-                        val isExpanded = expanded == group.key
+                        val isLatestMissed = item.type == CallLog.Calls.MISSED_TYPE || item.type == CallLog.Calls.REJECTED_TYPE
+                        val isExpanded = expanded == rowKey
                         val selecting = selection.isNotEmpty()
                         val groupIds = group.items.map { it.id }
                         val checked = groupIds.all { it in selection }
@@ -637,7 +691,7 @@ fun RecentsTab(
                                     if (selecting && checked) palette.selected else Color.Transparent
                                 )
                                 .then(
-                                    if (swipeEnabled) Modifier.pointerInput(group.key, selecting) {
+                                    if (swipeEnabled) Modifier.pointerInput(rowKey, selecting) {
                                         if (selecting) return@pointerInput
                                         var dragged = 0f
                                         detectHorizontalDragGestures(
@@ -662,7 +716,7 @@ fun RecentsTab(
                                 .combinedClickable(
                                     onClick = {
                                         if (selecting) toggleGroup()
-                                        else expanded = if (isExpanded) null else group.key
+                                        else expanded = if (isExpanded) null else rowKey
                                     },
                                     onLongClick = { toggleGroup() }
                                 )
@@ -670,7 +724,7 @@ fun RecentsTab(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                                    .padding(start = 16.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (selecting) {
@@ -686,67 +740,73 @@ fun RecentsTab(
                                     name = contact?.name ?: item.cachedName,
                                     number = item.number,
                                     contactId = contact?.contactId ?: -1L,
-                                    size = 42.dp,
-                                    gradient = true,
+                                    size = 46.dp,
+                                    gradient = false,
                                     modifier = Modifier
                                         .clip(CircleShape)
                                         .clickable {
                                             if (selecting) toggleGroup() else onOpenContact(item.number)
                                         }
                                 )
-                                Spacer(Modifier.width(12.dp))
+                                Spacer(Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = displayName,
                                             fontSize = 16.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = palette.title,
+                                            fontWeight = if (isLatestMissed) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = if (isLatestMissed) palette.missed else palette.title,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false)
                                         )
-                                        Spacer(Modifier.width(6.dp))
-                                        RecentCountBadge(count = group.count, palette = palette)
-                                        if (group.counts.missed > 0) {
-                                            Spacer(Modifier.width(6.dp))
-                                            RecentMissedBadge(count = group.counts.missed, palette = palette)
+                                        if (group.count > 1) {
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(
+                                                text = "(${group.count})",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = if (isLatestMissed) palette.missed.copy(alpha = 0.85f) else palette.subtitle,
+                                                maxLines = 1
+                                            )
                                         }
                                     }
-                                    Spacer(Modifier.height(2.dp))
+                                    Spacer(Modifier.height(3.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
                                             painterResource(callTypeIcon(item.type)),
                                             contentDescription = null,
                                             tint = callTypeColor(item.type),
-                                            modifier = Modifier.size(15.dp)
+                                            modifier = Modifier.size(14.dp)
                                         )
                                         Spacer(Modifier.width(5.dp))
                                         Text(
                                             text = RecentsStyle.callRecordSummary(item.type, item.durationSec),
                                             fontSize = 13.sp,
-                                            color = palette.subtitle,
+                                            color = if (isLatestMissed) palette.missed.copy(alpha = 0.90f) else palette.subtitle,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                        if (group.counts.missed > 0 && (group.count > 1 && !(isLatestMissed && group.counts.missed == 1))) {
+                                            Spacer(Modifier.width(7.dp))
+                                            RecentMissedBadge(count = group.counts.missed, palette = palette)
+                                        }
                                     }
                                 }
                                 Spacer(Modifier.width(8.dp))
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = PhoneUtils.formatTime(item.date),
-                                        fontSize = 12.sp,
-                                        color = palette.subtitle,
-                                        maxLines = 1
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    RecentCallBackButton(
-                                        contentDescription = "Call $displayName",
-                                        onClick = {
-                                            if (selecting) toggleGroup() else PhoneUtils.call(context, item.number)
-                                        }
-                                    )
-                                }
+                                Text(
+                                    text = PhoneUtils.formatTime(item.date),
+                                    fontSize = 12.sp,
+                                    color = if (isLatestMissed) palette.missed.copy(alpha = 0.85f) else palette.subtitle,
+                                    maxLines = 1
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                RecentCallBackButton(
+                                    contentDescription = "Call $displayName",
+                                    onClick = {
+                                        if (selecting) toggleGroup() else PhoneUtils.call(context, item.number)
+                                    }
+                                )
                             }
                             if (isExpanded && !selecting) {
                                 Box(
@@ -874,14 +934,14 @@ fun RecentsTab(
 @Composable
 private fun RecentsDayHeader(day: String, palette: RecentsPalette) {
     Text(
-        text = day,
-        fontSize = 12.sp,
+        text = day.uppercase(),
+        fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.4.sp,
+        letterSpacing = 0.8.sp,
         color = palette.subtitle,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
     )
 }
 
@@ -889,9 +949,10 @@ private fun RecentsDayHeader(day: String, palette: RecentsPalette) {
 private fun RecentCountBadge(count: Int, palette: RecentsPalette) {
     Box(
         modifier = Modifier
-            .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
-            .clip(CircleShape)
-            .background(palette.badgeBackground),
+            .defaultMinSize(minWidth = 20.dp, minHeight = 18.dp)
+            .clip(RoundedCornerShape(50))
+            .background(palette.badgeBackground)
+            .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -907,13 +968,21 @@ private fun RecentCountBadge(count: Int, palette: RecentsPalette) {
 
 @Composable
 private fun RecentMissedBadge(count: Int, palette: RecentsPalette) {
-    Text(
-        text = RecentsStyle.missedBadgeLabel(count),
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Medium,
-        color = palette.missed,
-        maxLines = 1
-    )
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(palette.missed.copy(alpha = 0.16f))
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = RecentsStyle.missedBadgeLabel(count),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.missed,
+            maxLines = 1
+        )
+    }
 }
 
 @Composable
@@ -923,8 +992,9 @@ private fun RecentCallBackButton(
 ) {
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(38.dp)
             .clip(CircleShape)
+            .background(CallGreen.copy(alpha = 0.14f))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -932,7 +1002,7 @@ private fun RecentCallBackButton(
             painterResource(R.drawable.ic_call),
             contentDescription = contentDescription,
             tint = CallGreen,
-            modifier = Modifier.size(19.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }
@@ -958,11 +1028,14 @@ private fun RecentGroupCallRow(
         )
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
+            val isRowMissed = item.type == CallLog.Calls.MISSED_TYPE ||
+                item.type == CallLog.Calls.REJECTED_TYPE ||
+                item.type == CallLog.Calls.BLOCKED_TYPE
             Text(
                 text = RecentsStyle.callRecordSummary(item.type, item.durationSec),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = palette.title,
+                color = if (isRowMissed) palette.missed else palette.title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1088,6 +1161,7 @@ internal fun callTypeIcon(type: Int): Int = when (type) {
     CallLog.Calls.INCOMING_TYPE -> R.drawable.ic_call_received
     CallLog.Calls.OUTGOING_TYPE -> R.drawable.ic_call_made
     CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE -> R.drawable.ic_call_missed
+    CallLog.Calls.BLOCKED_TYPE -> R.drawable.ic_block
     CallLog.Calls.VOICEMAIL_TYPE -> R.drawable.ic_voicemail
     else -> R.drawable.ic_call
 }
@@ -1095,8 +1169,8 @@ internal fun callTypeIcon(type: Int): Int = when (type) {
 @Composable
 internal fun callTypeColor(type: Int): Color = when (type) {
     CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE -> MissedRed
-    CallLog.Calls.OUTGOING_TYPE -> Color(0xFF1C90E7)
-    CallLog.Calls.INCOMING_TYPE -> Color(0xFFEB2B64)
+    CallLog.Calls.OUTGOING_TYPE -> Color(0xFF3B9EFF)
+    CallLog.Calls.INCOMING_TYPE -> CallGreen
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 

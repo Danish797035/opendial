@@ -443,7 +443,7 @@ private fun GoogleSliderBar(
     ) {
         val travel = ((maxWidth - knobWidth) / 2 - 6.dp).coerceAtLeast(48.dp)
         val travelPx = with(density) { travel.toPx() }
-        val thresholdPx = travelPx * 0.62f
+        val thresholdPx = travelPx * 0.58f
         val offset = remember(travelPx) { Animatable(0f) }
         var handled by remember(travelPx) { mutableStateOf(false) }
         var dragging by remember(travelPx) { mutableStateOf(false) }
@@ -519,14 +519,21 @@ private fun GoogleSliderBar(
                         }
                         detectHorizontalDragGestures(
                             onDragStart = {
-                                handled = false
+                                if (handled) return@detectHorizontalDragGestures
                                 dragging = true
                                 lastZone = 0
+                                scope.launch { offset.stop() }
                             },
                             onDragCancel = {
                                 dragging = false
                                 lastZone = 0
-                                scope.launch { offset.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                                if (handled) return@detectHorizontalDragGestures
+                                scope.launch {
+                                    offset.animateTo(
+                                        0f,
+                                        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                                    )
+                                }
                             },
                             onDragEnd = {
                                 dragging = false
@@ -539,21 +546,27 @@ private fun GoogleSliderBar(
                                 }
                                 if (decision == null) {
                                     lastZone = 0
-                                    scope.launch { offset.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                                    scope.launch {
+                                        offset.animateTo(
+                                            0f,
+                                            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                                        )
+                                    }
                                 } else {
+                                    handled = true
                                     tick()
                                     lastZone = 0
                                     scope.launch {
-                                        handled = true
                                         offset.animateTo(
                                             if (decision == "answer") travelPx else -travelPx,
-                                            tween(140, easing = FastOutSlowInEasing)
+                                            tween(130, easing = FastOutSlowInEasing)
                                         )
                                         if (decision == "answer") onAnswer() else onDecline()
                                     }
                                 }
                             },
                             onHorizontalDrag = { change, dragAmount ->
+                                if (handled) return@detectHorizontalDragGestures
                                 change.consume()
                                 scope.launch {
                                     offset.snapTo((offset.value + dragAmount).coerceIn(-travelPx, travelPx))
@@ -799,7 +812,7 @@ private fun IphoneSlideToAnswer(
     ) {
         val limit = (maxWidth - knobSize - 10.dp).coerceAtLeast(64.dp)
         val limitPx = with(density) { limit.toPx() }
-        val thresholdPx = limitPx * 0.68f
+        val thresholdPx = limitPx * 0.58f
         val offset = remember(limitPx) { Animatable(0f) }
         var handled by remember(limitPx) { mutableStateOf(false) }
         var dragging by remember(limitPx) { mutableStateOf(false) }
@@ -896,37 +909,53 @@ private fun IphoneSlideToAnswer(
                             }
                             detectHorizontalDragGestures(
                                 onDragStart = {
-                                    handled = false
+                                    if (handled) return@detectHorizontalDragGestures
                                     dragging = true
                                     crossed = false
+                                    scope.launch { offset.stop() }
                                 },
                                 onDragCancel = {
                                     dragging = false
                                     crossed = false
-                                    scope.launch { offset.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                                    if (handled) return@detectHorizontalDragGestures
+                                    scope.launch {
+                                        offset.animateTo(
+                                            0f,
+                                            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                                        )
+                                    }
                                 },
                                 onDragEnd = {
                                     dragging = false
                                     if (handled) return@detectHorizontalDragGestures
                                     if (offset.value >= thresholdPx) {
+                                        handled = true
                                         tick()
                                         scope.launch {
-                                            handled = true
-                                            offset.animateTo(limitPx, tween(150, easing = FastOutSlowInEasing))
+                                            offset.animateTo(limitPx, tween(130, easing = FastOutSlowInEasing))
                                             onAnswer()
                                         }
                                     } else {
                                         crossed = false
-                                        scope.launch { offset.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                                        scope.launch {
+                                            offset.animateTo(
+                                                0f,
+                                                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                                            )
+                                        }
                                     }
                                 },
                                 onHorizontalDrag = { change, dragAmount ->
+                                    if (handled) return@detectHorizontalDragGestures
                                     change.consume()
                                     scope.launch {
                                         offset.snapTo((offset.value + dragAmount).coerceIn(0f, limitPx))
-                                        if (!crossed && offset.value >= thresholdPx) {
+                                        val nowCrossed = offset.value >= thresholdPx
+                                        if (nowCrossed && !crossed) {
                                             crossed = true
                                             tick()
+                                        } else if (!nowCrossed) {
+                                            crossed = false
                                         }
                                     }
                                 }
@@ -1255,7 +1284,7 @@ private fun NothingIncomingScreen(
     val scope = rememberCoroutineScope()
     val maxLift = 88.dp
     val maxLiftPx = with(density) { maxLift.toPx() }
-    val thresholdPx = maxLiftPx * 0.62f
+    val thresholdPx = maxLiftPx * 0.58f
     val offset = remember(maxLiftPx) { Animatable(0f) }
     var handled by remember(maxLiftPx) { mutableStateOf(false) }
     var dragging by remember(maxLiftPx) { mutableStateOf(false) }
@@ -1411,37 +1440,53 @@ private fun NothingIncomingScreen(
                         }
                         detectVerticalDragGestures(
                             onDragStart = {
-                                handled = false
+                                if (handled) return@detectVerticalDragGestures
                                 dragging = true
                                 crossed = false
+                                scope.launch { offset.stop() }
                             },
                             onDragCancel = {
                                 dragging = false
                                 crossed = false
-                                scope.launch { offset.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                                if (handled) return@detectVerticalDragGestures
+                                scope.launch {
+                                    offset.animateTo(
+                                        0f,
+                                        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                                    )
+                                }
                             },
                             onDragEnd = {
                                 dragging = false
                                 if (handled) return@detectVerticalDragGestures
                                 if (-offset.value >= thresholdPx) {
+                                    handled = true
                                     tick()
                                     scope.launch {
-                                        handled = true
-                                        offset.animateTo(-maxLiftPx, tween(150, easing = FastOutSlowInEasing))
+                                        offset.animateTo(-maxLiftPx, tween(130, easing = FastOutSlowInEasing))
                                         onAnswer()
                                     }
                                 } else {
                                     crossed = false
-                                    scope.launch { offset.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                                    scope.launch {
+                                        offset.animateTo(
+                                            0f,
+                                            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                                        )
+                                    }
                                 }
                             },
                             onVerticalDrag = { change, dragAmount ->
+                                if (handled) return@detectVerticalDragGestures
                                 change.consume()
                                 scope.launch {
                                     offset.snapTo((offset.value + dragAmount).coerceIn(-maxLiftPx, 0f))
-                                    if (!crossed && -offset.value >= thresholdPx) {
+                                    val nowCrossed = -offset.value >= thresholdPx
+                                    if (nowCrossed && !crossed) {
                                         crossed = true
                                         tick()
+                                    } else if (!nowCrossed) {
+                                        crossed = false
                                     }
                                 }
                             }

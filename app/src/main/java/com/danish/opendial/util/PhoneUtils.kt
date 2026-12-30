@@ -63,9 +63,33 @@ object PhoneUtils {
             context, Manifest.permission.CALL_PHONE
         ) == PackageManager.PERMISSION_GRANTED
         val route = outgoingCallRoute(canCall, SystemState.isDefaultDialer(context))
-        if (route == OutgoingCallRoute.TELECOM && placeCallViaTelecom(context, uri)) {
-            preOpenCallScreen(context, number)
-            return
+        if (route == OutgoingCallRoute.TELECOM) {
+            val checkSim = try {
+                com.danish.opendial.data.PrefsStore(context).getUiPrefs().callbackSimCheck
+            } catch (_: Exception) {
+                false
+            }
+            if (checkSim && context is android.app.Activity) {
+                val sims = SimUtils.listSimAccounts(context)
+                if (sims.size >= 2) {
+                    val labels = sims.map { "SIM ${it.slotNumber} · ${it.label}" }.toTypedArray()
+                    android.app.AlertDialog.Builder(context)
+                        .setTitle("Call using")
+                        .setItems(labels) { _, which ->
+                            val picked = sims.getOrNull(which) ?: return@setItems
+                            if (SimUtils.placeCallWithSim(context, number, picked.handle)) {
+                                preOpenCallScreen(context, number)
+                            }
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                    return
+                }
+            }
+            if (placeCallViaTelecom(context, uri)) {
+                preOpenCallScreen(context, number)
+                return
+            }
         }
         val primary = when (route) {
             OutgoingCallRoute.DIAL -> Intent(Intent.ACTION_DIAL, uri)

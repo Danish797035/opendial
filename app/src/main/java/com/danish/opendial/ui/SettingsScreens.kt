@@ -79,6 +79,7 @@ import com.danish.opendial.ui.theme.normalizeAccent
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 private fun SettingsSection(text: String) {
@@ -306,6 +307,7 @@ fun SettingsScreen(
     var blurDialog by remember { mutableStateOf(false) }
     var incomingDialog by remember { mutableStateOf(false) }
     var languageDialog by remember { mutableStateOf(false) }
+    var tabsDialog by remember { mutableStateOf(false) }
     var quickResponsesDialog by remember { mutableStateOf(false) }
     var bubbleDialog by remember { mutableStateOf(false) }
     var simDialog by remember { mutableStateOf(false) }
@@ -384,9 +386,7 @@ fun SettingsScreen(
                 title = "Tabs",
                 subtitle = "Change visible tabs, order and default tab",
                 iconRes = R.drawable.shelf_auto_hide,
-                onClick = {
-                    infoDialog = "Tabs" to "OpenDial keeps the four home tabs fixed: Notes, Favourites, Recent and Contacts."
-                }
+                onClick = { tabsDialog = true }
             )
         }
     ))
@@ -1026,13 +1026,13 @@ fun SettingsScreen(
     ))
     entries.add(SettingsEntry(
         title = "Call Bubble",
-        subtitle = "Show call in a floating bubble while using other apps",
+        subtitle = "Requires overlay permission (unavailable offline)",
         section = "Call",
         keywords = "call bubble floating popup overlay call",
         content = {
             SwitchRow(
                 title = "Call Bubble",
-                subtitle = "Show call in a floating bubble while using other apps",
+                subtitle = "Requires overlay permission (unavailable offline)",
                 iconRes = R.drawable.bubbles_fill,
                 checked = false,
                 onCheckedChange = { if (it) bubbleDialog = true }
@@ -1321,6 +1321,83 @@ fun SettingsScreen(
             onDismiss = { languageDialog = false }
         )
     }
+    if (tabsDialog) {
+        val initialCfg = com.danish.opendial.util.TabConfig.normalize(
+            com.danish.opendial.util.TabConfig.decodeOrder(vm.uiPrefs.tabOrder),
+            com.danish.opendial.util.TabConfig.decodeHidden(vm.uiPrefs.hiddenTabs),
+            vm.uiPrefs.defaultTab
+        )
+        var draftCfg by remember { mutableStateOf(initialCfg) }
+        AlertDialog(
+            onDismissRequest = { tabsDialog = false },
+            title = { Text("Customize home tabs") },
+            text = {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Text(
+                        "Reorder, hide, or pick the startup tab. At least one tab stays visible.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    draftCfg.order.forEachIndexed { index, tab ->
+                        val visible = tab !in draftCfg.hidden
+                        val isDefault = draftCfg.effectiveDefaultTab == tab
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            androidx.compose.material3.Checkbox(
+                                checked = visible,
+                                onCheckedChange = {
+                                    draftCfg = com.danish.opendial.util.TabConfig.toggleVisibility(draftCfg, tab)
+                                }
+                            )
+                            Text(
+                                text = com.danish.opendial.util.TabConfig.labelFor(tab),
+                                modifier = Modifier.weight(1f),
+                                fontWeight = if (isDefault) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                            TextButton(
+                                enabled = visible && !isDefault,
+                                onClick = {
+                                    draftCfg = com.danish.opendial.util.TabConfig.normalize(
+                                        draftCfg.order, draftCfg.hidden, tab
+                                    )
+                                }
+                            ) { Text(if (isDefault) "Default" else "Set default") }
+                            if (index > 0) {
+                                TextButton(onClick = { draftCfg = com.danish.opendial.util.TabConfig.moveUp(draftCfg, tab) }) {
+                                    Text("↑")
+                                }
+                            }
+                            if (index < draftCfg.order.lastIndex) {
+                                TextButton(onClick = { draftCfg = com.danish.opendial.util.TabConfig.moveDown(draftCfg, tab) }) {
+                                    Text("↓")
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { tabsDialog = false }) { Text("Cancel") }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.updateUiPrefs {
+                            it.copy(
+                                tabOrder = com.danish.opendial.util.TabConfig.encodeOrder(draftCfg.order),
+                                hiddenTabs = com.danish.opendial.util.TabConfig.encodeHidden(draftCfg.hidden),
+                                defaultTab = draftCfg.effectiveDefaultTab
+                            )
+                        }
+                        tabsDialog = false
+                    }
+                ) { Text("Save") }
+            }
+        )
+    }
     if (quickResponsesDialog) {
         QuickResponsesEditorDialog(
             initial = com.danish.opendial.data.CustomizationStore.resolveQuickRejectMessages(
@@ -1586,12 +1663,113 @@ fun BackupScreen(vm: DialerViewModel, onBack: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 Text("Import backup")
             }
+            Spacer(Modifier.height(16.dp))
+            ZipBackupSection(vm = vm)
             Spacer(Modifier.height(12.dp))
             Text(
-                "Backups are plain JSON files written wherever you choose with Android's file picker. OpenDial has no internet permission, so nothing is uploaded. Backup files from OpenDial 1.0 are accepted and upgraded.",
+                "Backups are stored locally wherever you choose with Android's file picker. OpenDial has no internet permission, so nothing is uploaded. Backup files from OpenDial 1.0 are accepted and upgraded.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun ZipBackupSection(vm: DialerViewModel) {
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var includeLogs by remember { mutableStateOf(true) }
+    var includeMedia by remember { mutableStateOf(true) }
+    var restoreLogs by remember { mutableStateOf(false) }
+    var zipBusy by remember { mutableStateOf(false) }
+    var zipStatus by remember { mutableStateOf<String?>(null) }
+
+    val zipExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) {
+            zipBusy = true
+            scope.launch {
+                val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.danish.opendial.data.ZipBackupManager.exportZip(context, uri, includeLogs, includeMedia)
+                }
+                zipBusy = false
+                zipStatus = res.fold(
+                    onSuccess = { "Full ZIP backup saved" },
+                    onFailure = { "ZIP export failed: ${it.message}" }
+                )
+                Toast.makeText(context, zipStatus, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val zipImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            zipBusy = true
+            scope.launch {
+                val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.danish.opendial.data.ZipBackupManager.importZip(context, uri, restoreLogs)
+                }
+                zipBusy = false
+                res.onSuccess { summary ->
+                    vm.refreshOnResume(context)
+                    zipStatus = "Restored backup (${summary.restoredMediaFiles} media, ${summary.restoredCallLogs} calls)"
+                }.onFailure {
+                    zipStatus = "ZIP restore failed: ${it.message}"
+                }
+                Toast.makeText(context, zipStatus, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text("Full ZIP Backup (Offline)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Includes settings, optional system call logs, and custom cropped backgrounds / trimmed ringtones.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(checked = includeLogs, onCheckedChange = { includeLogs = it })
+                Text("Include call logs in export", style = MaterialTheme.typography.bodySmall)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(checked = includeMedia, onCheckedChange = { includeMedia = it })
+                Text("Include custom media in export", style = MaterialTheme.typography.bodySmall)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(checked = restoreLogs, onCheckedChange = { restoreLogs = it })
+                Text("Restore call logs when importing ZIP", style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = !zipBusy,
+                    onClick = {
+                        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                        zipExportLauncher.launch("opendial-full-$stamp.zip")
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text(if (zipBusy) "Working..." else "Export ZIP") }
+                OutlinedButton(
+                    enabled = !zipBusy,
+                    onClick = { zipImportLauncher.launch(arrayOf("application/zip", "*/*")) },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Import ZIP") }
+            }
+            zipStatus?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 }

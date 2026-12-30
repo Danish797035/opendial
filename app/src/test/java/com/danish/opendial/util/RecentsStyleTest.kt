@@ -49,8 +49,9 @@ class RecentsStyleTest {
     fun individualCallSummaryShowsDirectionAndDuration() {
         assertEquals("Incoming · 2:15", RecentsStyle.callRecordSummary(CallLog.Calls.INCOMING_TYPE, 135))
         assertEquals("Outgoing · 0:07", RecentsStyle.callRecordSummary(CallLog.Calls.OUTGOING_TYPE, 7))
-        assertEquals("Missed · 0:00", RecentsStyle.callRecordSummary(CallLog.Calls.MISSED_TYPE, 0))
-        assertEquals("Rejected · 0:00", RecentsStyle.callRecordSummary(CallLog.Calls.REJECTED_TYPE, 0))
+        assertEquals("Outgoing", RecentsStyle.callRecordSummary(CallLog.Calls.OUTGOING_TYPE, 0))
+        assertEquals("Missed call", RecentsStyle.callRecordSummary(CallLog.Calls.MISSED_TYPE, 0))
+        assertEquals("Rejected", RecentsStyle.callRecordSummary(CallLog.Calls.REJECTED_TYPE, 0))
     }
 
     @Test

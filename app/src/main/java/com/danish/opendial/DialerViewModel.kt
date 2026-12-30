@@ -351,6 +351,7 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
     private fun persistFavouritesAndSpeedDial() {
         prefs.saveFavourites(favourites)
         prefs.saveSpeedDialNumbers(speedDial.mapValues { it.value.number })
+        com.danish.opendial.widget.QuickDialWidgetProvider.refreshAll(getApplication())
     }
 
     fun updateThemeMode(mode: String) {

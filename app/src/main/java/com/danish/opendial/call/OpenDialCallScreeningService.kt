@@ -65,7 +65,7 @@ class OpenDialCallScreeningService : CallScreeningService() {
             .setRejectCall(reject)
             .setSilenceCall(reject)
             .setSkipCallLog(false)
-            .setSkipNotification(false)
+            .setSkipNotification(reject)
             .build()
         try {
             respondToCall(callDetails, response)

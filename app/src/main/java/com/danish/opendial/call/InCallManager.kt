@@ -81,6 +81,7 @@ object InCallManager {
 
     private val calls = mutableListOf<Call>()
     private val callbacks = mutableMapOf<Call, Call.Callback>()
+    private val everActiveCalls = mutableSetOf<Call>()
     private val resolvedNames = mutableMapOf<String, String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -102,6 +103,7 @@ object InCallManager {
         calls.forEach { call -> callbacks.remove(call)?.let { call.unregisterCallback(it) } }
         calls.clear()
         callbacks.clear()
+        everActiveCalls.clear()
         resolvedNames.clear()
         activeSince = null
         isMuted = false
@@ -121,10 +123,17 @@ object InCallManager {
         if (freshSession) _lastEnded.value = null
         val callback = object : Call.Callback() {
             override fun onStateChanged(call: Call, state: Int) {
+                if (state == Call.STATE_ACTIVE || state == Call.STATE_HOLDING) {
+                    everActiveCalls.add(call)
+                }
                 publish()
             }
 
             override fun onDetailsChanged(call: Call, details: Call.Details?) {
+                val st = details?.state
+                if (st == Call.STATE_ACTIVE || st == Call.STATE_HOLDING) {
+                    everActiveCalls.add(call)
+                }
                 publish()
             }
         }
@@ -142,13 +151,38 @@ object InCallManager {
     fun removeCall(call: Call) {
         val details = call.details
         val causeCode = details.disconnectCause?.code
+        val wasCallActive = everActiveCalls.remove(call)
+        val callIsIncoming = details.callDirection == Call.Details.DIRECTION_INCOMING
+        val callRawNumber = try {
+            details.handle?.schemeSpecificPart?.let { Uri.decode(it) }?.trim().orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
         callbacks.remove(call)?.let { call.unregisterCallback(it) }
         val ended = _state.value
         calls.remove(call)
+
+        // Check missed call PER removed call (covers Call Waiting AND private callers, skips blocked/rejected/answered-elsewhere).
+        val ctxForMissed = appContext
+        if (ctxForMissed != null && callIsIncoming && !wasCallActive) {
+            val isMissedCause = causeCode == DisconnectCause.MISSED || (
+                causeCode != DisconnectCause.REJECTED &&
+                    causeCode != DisconnectCause.LOCAL &&
+                    causeCode != DisconnectCause.RESTRICTED &&
+                    causeCode != DisconnectCause.ANSWERED_ELSEWHERE
+                )
+            if (isMissedCause) {
+                val resolvedLabel = resolvedNames[callRawNumber]
+                    ?: ended?.takeIf { it.number == callRawNumber }?.displayName
+                    ?: details.callerDisplayName?.takeIf { it.isNotBlank() }
+                MissedCallNotifier.show(ctxForMissed, callRawNumber, resolvedLabel)
+            }
+        }
+
         if (calls.isEmpty()) {
             val now = System.currentTimeMillis()
             val startedAt = activeSince
-            val wasConnected = startedAt != null
+            val wasConnected = startedAt != null || wasCallActive
             val durationSeconds = if (startedAt != null) {
                 ((now - startedAt) / 1000L).coerceAtLeast(0L)
             } else {

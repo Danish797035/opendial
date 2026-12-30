@@ -1,5 +1,6 @@
 package com.danish.opendial.ui
 
+import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -246,6 +247,36 @@ fun CustomizeCallScreenScreen(
     var pendingContact by remember { mutableStateOf<String?>(null) }
     var pendingPickerForContact by remember { mutableStateOf(false) }
     var showContactPicker by remember { mutableStateOf(false) }
+    var cropImageUri by remember { mutableStateOf<Uri?>(null) }
+    var trimAudioUri by remember { mutableStateOf<Uri?>(null) }
+
+    val cropPickLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) cropImageUri = uri }
+    val trimPickLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) trimAudioUri = uri }
+
+    cropImageUri?.let { uri ->
+        PortraitCropDialog(
+            sourceUri = uri,
+            onSaved = { file ->
+                vm.setBackgroundFromUri(Uri.fromFile(file), BackgroundType.IMAGE)
+                cropImageUri = null
+            },
+            onDismiss = { cropImageUri = null }
+        )
+    }
+    trimAudioUri?.let { uri ->
+        RingtoneTrimmerDialog(
+            sourceUri = uri,
+            onTrimmed = { file ->
+                vm.setDefaultRingtone(Uri.fromFile(file))
+                trimAudioUri = null
+            },
+            onDismiss = { trimAudioUri = null }
+        )
+    }
 
     val bg = vm.background
     val customized = vm.custom.contacts.filter { it.hasBackground }
@@ -348,6 +379,21 @@ fun CustomizeCallScreenScreen(
                 if (bg.type != BackgroundType.NONE) {
                     OutlinedButton(onClick = { vm.removeBackground() }) { Text("Remove") }
                 }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { cropPickLauncher.launch(arrayOf("image/*")) },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Crop 9:16 photo") }
+                OutlinedButton(
+                    onClick = { trimPickLauncher.launch(arrayOf("audio/*")) },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Trim ringtone") }
             }
 
             SectionTitle("Call groups")

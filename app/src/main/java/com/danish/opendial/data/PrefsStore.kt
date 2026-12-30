@@ -82,7 +82,10 @@ class PrefsStore(context: Context) {
         contactImageBackground = prefs.getBoolean("ui_contact_image_background", false),
         disableProximity = prefs.getBoolean("ui_disable_proximity", false),
         callbackSimCheck = prefs.getBoolean("ui_callback_sim_check", false),
-        accentColor = prefs.getString("ui_accent_color", "blue") ?: "blue"
+        accentColor = prefs.getString("ui_accent_color", "blue") ?: "blue",
+        tabOrder = prefs.getString("ui_tab_order", "") ?: "",
+        hiddenTabs = prefs.getString("ui_hidden_tabs", "") ?: "",
+        defaultTab = prefs.getString("ui_default_tab", "RECENTS") ?: "RECENTS"
     )
 
     fun saveUiPrefs(p: UiPrefs) {
@@ -97,6 +100,9 @@ class PrefsStore(context: Context) {
             .putBoolean("ui_disable_proximity", p.disableProximity)
             .putBoolean("ui_callback_sim_check", p.callbackSimCheck)
             .putString("ui_accent_color", p.accentColor)
+            .putString("ui_tab_order", p.tabOrder)
+            .putString("ui_hidden_tabs", p.hiddenTabs)
+            .putString("ui_default_tab", p.defaultTab)
             .apply()
     }
 
@@ -137,5 +143,8 @@ data class UiPrefs(
     val contactImageBackground: Boolean = false,
     val disableProximity: Boolean = false,
     val callbackSimCheck: Boolean = false,
-    val accentColor: String = "blue"
+    val accentColor: String = "blue",
+    val tabOrder: String = "",
+    val hiddenTabs: String = "",
+    val defaultTab: String = "RECENTS"
 )
