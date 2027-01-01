@@ -50,6 +50,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class DialerViewModel(application: Application) : AndroidViewModel(application) {
@@ -112,6 +114,7 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
     private var callLogObserverJob: Job? = null
     private var callLogRefreshJob: Job? = null
     private var callLogObserveRequested = false
+    private val appIconMutex = Mutex()
 
     init {
         loadLocalPrefs()
@@ -195,6 +198,9 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
     fun loadContacts() {
         if (contactsLoading) return
         contactsLoading = true
+        whatsAppJob?.cancel()
+        whatsAppJob = null
+        whatsAppRefreshing = false
         contactsJob?.cancel()
         contactsJob = viewModelScope.launch {
             val (list, waIndex, indexMap) = withContext(Dispatchers.IO) {
@@ -502,7 +508,7 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
             uiPrefs = prefs.getUiPrefs()
             background = BackgroundConfig()
             custom = customStore.load()
-            AppIcons.apply(getApplication(), custom.settings.appIcon)
+            applyAppIconSerialized(custom.settings.appIcon)
             toast("Default settings restored")
         }
     }
@@ -748,10 +754,15 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private suspend fun applyAppIconSerialized(id: String): Boolean =
+        appIconMutex.withLock {
+            withContext(Dispatchers.IO) { AppIcons.apply(getApplication(), id) }
+        }
+
     fun applyAppIcon(id: String) {
         updateSettings { it.copy(appIcon = id) }
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) { AppIcons.apply(getApplication(), id) }
+            val ok = applyAppIconSerialized(id)
             toast(
                 if (ok) "App icon changed. It may take a moment to update on the home screen."
                 else "Could not change app icon"
@@ -877,10 +888,11 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
             result.onSuccess { summary ->
                 loadLocalPrefs()
                 custom = customStore.load()
+                com.danish.opendial.widget.QuickDialWidgetProvider.refreshAll(getApplication())
                 loadNotes()
                 loadDeleted()
                 loadCallLog()
-                withContext(Dispatchers.IO) { AppIcons.apply(getApplication(), custom.settings.appIcon) }
+                applyAppIconSerialized(custom.settings.appIcon)
                 toast(
                     "Backup restored: ${summary.favourites} favourites, ${summary.notes} notes, " +
                         "${summary.customProfiles} profiles, ${summary.deletedCalls} recently deleted"
@@ -926,10 +938,11 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
             result.onSuccess {
                 loadLocalPrefs()
                 custom = customStore.load()
+                com.danish.opendial.widget.QuickDialWidgetProvider.refreshAll(getApplication())
                 loadNotes()
                 loadDeleted()
                 loadCallLog()
-                withContext(Dispatchers.IO) { AppIcons.apply(getApplication(), custom.settings.appIcon) }
+                applyAppIconSerialized(custom.settings.appIcon)
             }
             onDone(result)
         }

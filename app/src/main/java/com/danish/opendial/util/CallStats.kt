@@ -35,11 +35,11 @@ object CallStats {
     private fun startOfDaysAgoMillis(nowMillis: Long, daysAgo: Int): Long {
         val cal = Calendar.getInstance().apply {
             timeInMillis = nowMillis
+            add(Calendar.DAY_OF_YEAR, -daysAgo)
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
-            add(Calendar.DAY_OF_YEAR, -daysAgo)
         }
         return cal.timeInMillis
     }

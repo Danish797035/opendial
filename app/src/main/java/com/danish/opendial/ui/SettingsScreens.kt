@@ -1934,11 +1934,18 @@ fun BackupScreen(vm: DialerViewModel, onBack: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = {
-                    val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-                    try {
-                        exportLauncher.launch("opendial-backup-$stamp.json")
-                    } catch (_: ActivityNotFoundException) {
-                        Toast.makeText(context, "No file picker app available", Toast.LENGTH_SHORT).show()
+                    val launchExport = {
+                        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                        try {
+                            exportLauncher.launch("opendial-backup-$stamp.json")
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(context, "No file picker app available", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    if (vm.uiPrefs.lockPrivateSections) {
+                        requirePrivateAccess(launchExport)
+                    } else {
+                        launchExport()
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
@@ -2065,11 +2072,18 @@ private fun ZipBackupSection(vm: DialerViewModel) {
                 Button(
                     enabled = !zipBusy,
                     onClick = {
-                        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-                        try {
-                            zipExportLauncher.launch("opendial-full-$stamp.zip")
-                        } catch (_: ActivityNotFoundException) {
-                            Toast.makeText(context, "No file picker app available", Toast.LENGTH_SHORT).show()
+                        val launchExport = {
+                            val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                            try {
+                                zipExportLauncher.launch("opendial-full-$stamp.zip")
+                            } catch (_: ActivityNotFoundException) {
+                                Toast.makeText(context, "No file picker app available", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        if (vm.uiPrefs.lockPrivateSections) {
+                            requirePrivateAccess(launchExport)
+                        } else {
+                            launchExport()
                         }
                     },
                     modifier = Modifier.weight(1f)

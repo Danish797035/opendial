@@ -29,18 +29,29 @@ object RecordingsRepository {
     private var cachedPrivateDirCanonical: String? = null
 
     @Volatile
+    private var cachedLegacyInternalDirCanonical: String? = null
+
+    @Volatile
     private var cachedLegacyDirCanonical: String? = null
 
     private fun privateDir(context: Context): File =
         File(context.applicationContext.filesDir, PRIVATE_DIR_NAME)
 
+    private fun legacyInternalDir(context: Context): File =
+        File(context.applicationContext.filesDir, LEGACY_DIR_NAME)
+
     private fun legacyExternalDir(context: Context): File? =
         context.applicationContext.getExternalFilesDir(Environment.DIRECTORY_MUSIC)
             ?.let { File(it, LEGACY_DIR_NAME) }
 
-    private fun cacheAllowedDirs(context: Context): Pair<String?, String?> {
+    private fun cacheAllowedDirs(context: Context): Triple<String?, String?, String?> {
         val priv = try {
             privateDir(context).canonicalPath
+        } catch (_: Exception) {
+            null
+        }
+        val legInternal = try {
+            legacyInternalDir(context).canonicalPath
         } catch (_: Exception) {
             null
         }
@@ -50,8 +61,9 @@ object RecordingsRepository {
             null
         }
         if (priv != null) cachedPrivateDirCanonical = priv
+        if (legInternal != null) cachedLegacyInternalDirCanonical = legInternal
         if (leg != null) cachedLegacyDirCanonical = leg
-        return priv to leg
+        return Triple(priv, legInternal, leg)
     }
 
     private fun ensureNoMedia(dir: File) {
@@ -77,6 +89,11 @@ object RecordingsRepository {
         val priv = privateDir(context)
         if (priv.isDirectory) {
             dirs.add(priv)
+        }
+        val legacyInternal = legacyInternalDir(context)
+        if (legacyInternal.isDirectory) {
+            ensureNoMedia(legacyInternal)
+            dirs.add(legacyInternal)
         }
         val legacy = legacyExternalDir(context)
         if (legacy != null && legacy.isDirectory) {
@@ -119,10 +136,10 @@ object RecordingsRepository {
 
     fun delete(item: RecordingItem, context: Context? = null): Boolean =
         try {
-            val (privRoot, legacyRoot) = if (context != null) {
+            val (privRoot, legacyInternalRoot, legacyRoot) = if (context != null) {
                 cacheAllowedDirs(context)
             } else {
-                cachedPrivateDirCanonical to cachedLegacyDirCanonical
+                Triple(cachedPrivateDirCanonical, cachedLegacyInternalDirCanonical, cachedLegacyDirCanonical)
             }
             val file = item.file
             if (!file.isFile || !file.name.endsWith(RecordingNaming.EXTENSION)) {
@@ -130,6 +147,7 @@ object RecordingsRepository {
             } else {
                 val canonical = file.canonicalPath
                 val allowed = (privRoot != null && canonical.startsWith(privRoot + File.separator)) ||
+                    (legacyInternalRoot != null && canonical.startsWith(legacyInternalRoot + File.separator)) ||
                     (legacyRoot != null && canonical.startsWith(legacyRoot + File.separator))
                 if (!allowed) false else file.delete()
             }

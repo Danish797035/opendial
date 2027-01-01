@@ -59,34 +59,52 @@ object ZipBackupManager {
             themeMode = prefs.themeMode
         )
 
+        val backupJsonText = backupJson.toString(2)
+        val backupBytes = backupJsonText.toByteArray(Charsets.UTF_8)
+        require(backupBytes.size.toLong() <= ZipBackupSafety.MAX_JSON_BYTES) {
+            "Backup JSON exceeds maximum allowed size"
+        }
+        val callLogsBytes = if (includeCallLogs) {
+            val logs = CallLogRepository.loadCallLog(app, CALL_LOG_BACKUP_LIMIT)
+            val arr = JSONArray()
+            logs.take(CALL_LOG_BACKUP_LIMIT).forEach { c ->
+                arr.put(
+                    JSONObject()
+                        .put("number", c.number)
+                        .put("cachedName", c.cachedName ?: JSONObject.NULL)
+                        .put("date", c.date)
+                        .put("durationSec", c.durationSec)
+                        .put("type", c.type)
+                )
+            }
+            arr.toString().toByteArray(Charsets.UTF_8).also { bytes ->
+                require(bytes.size.toLong() <= ZipBackupSafety.MAX_JSON_BYTES) {
+                    "Call logs JSON exceeds maximum allowed size"
+                }
+            }
+        } else {
+            null
+        }
+        var totalBytes = backupBytes.size.toLong() + (callLogsBytes?.size?.toLong() ?: 0L)
+        require(totalBytes <= ZipBackupSafety.MAX_TOTAL_BYTES) {
+            "Backup exceeds maximum allowed total size"
+        }
+
         val rawOut = BackupManager.openOutputStreamWithFallback(app, destination)
             ?: error("Could not open backup destination")
         rawOut.use { stream ->
             ZipOutputStream(stream).use { zip ->
                 zip.putNextEntry(ZipEntry("backup.json"))
-                zip.write(backupJson.toString(2).toByteArray(Charsets.UTF_8))
+                zip.write(backupBytes)
                 zip.closeEntry()
 
-                if (includeCallLogs) {
-                    val logs = CallLogRepository.loadCallLog(app, CALL_LOG_BACKUP_LIMIT)
-                    val arr = JSONArray()
-                    logs.take(CALL_LOG_BACKUP_LIMIT).forEach { c ->
-                        arr.put(
-                            JSONObject()
-                                .put("number", c.number)
-                                .put("cachedName", c.cachedName ?: JSONObject.NULL)
-                                .put("date", c.date)
-                                .put("durationSec", c.durationSec)
-                                .put("type", c.type)
-                        )
-                    }
+                if (callLogsBytes != null) {
                     zip.putNextEntry(ZipEntry("call_logs.json"))
-                    zip.write(arr.toString().toByteArray(Charsets.UTF_8))
+                    zip.write(callLogsBytes)
                     zip.closeEntry()
                 }
 
                 if (includeMedia) {
-                    var totalBytes = 0L
                     val mediaDir = File(app.filesDir, "custom_media")
                     val customFiles = mediaDir.listFiles()
                         ?.filter { it.isFile }
@@ -168,26 +186,25 @@ object ZipBackupManager {
                         val entry = zip.nextEntry ?: break
                         entryCount++
                         require(entryCount <= ZipBackupSafety.MAX_ENTRIES) { "Backup ZIP has too many files" }
+                        val remainingBudget = (ZipBackupSafety.MAX_TOTAL_BYTES - totalBytes).coerceAtLeast(0L)
+                        val compressedSize = entry.compressedSize
                         if (entry.isDirectory) {
-                            zip.closeEntry()
+                            val dirCap = minOf(ZipBackupSafety.MAX_MEDIA_FILE_BYTES, remainingBudget)
+                            totalBytes += drainEntryBounded(zip, dirCap, compressedSize)
                             continue
                         }
                         val entryName = entry.name
                         if (!ZipBackupSafety.isSafeEntryName(entryName)) {
-                            zip.closeEntry()
                             error("Blocked unsafe ZIP entry: $entryName")
                         }
                         if (!seenEntries.add(entryName)) {
-                            zip.closeEntry()
                             error("Blocked duplicate ZIP entry: $entryName")
                         }
-                        val remainingBudget = (ZipBackupSafety.MAX_TOTAL_BYTES - totalBytes).coerceAtLeast(0L)
                         val entryCap = if (entryName.endsWith(".json")) {
                             minOf(ZipBackupSafety.MAX_JSON_BYTES, remainingBudget)
                         } else {
                             minOf(ZipBackupSafety.MAX_MEDIA_FILE_BYTES, remainingBudget)
                         }
-                        val compressedSize = entry.compressedSize
 
                         when {
                             entryName == "backup.json" -> {
@@ -231,11 +248,13 @@ object ZipBackupManager {
                                     stagedCustom.add(fileName to tmp)
                                 }
                             }
+                            else -> {
+                                totalBytes += drainEntryBounded(zip, entryCap, compressedSize)
+                            }
                         }
                         require(totalBytes <= ZipBackupSafety.MAX_TOTAL_BYTES) {
                             "Backup ZIP exceeds max allowed size"
                         }
-                        zip.closeEntry()
                     }
                 }
             } ?: error("Could not open backup ZIP")
@@ -289,47 +308,104 @@ object ZipBackupManager {
                 customStore.prepareImport(it, extraAllowedPaths = allPlannedPaths)
             }
 
-            // Commit staged media atomically only after ALL JSON and path validation succeeded.
-            if (stagedCustom.isNotEmpty()) outMediaDir.mkdirs()
-            for ((name, tmp) in stagedRoot) {
-                val dest = File(app.filesDir, name)
-                BackgroundManager.copyFileAtomic(app, tmp, dest)
-                mediaCount++
-            }
-            for ((name, tmp) in stagedCustom) {
-                val dest = File(outMediaDir, name)
-                BackgroundManager.copyFileAtomic(app, tmp, dest)
-                mediaCount++
-            }
-
+            // Snapshot existing state before committing any media files or store writes so failures roll back cleanly.
             val prefs = PrefsStore(app)
-            prefs.saveFavourites(parsed.favourites)
-            prefs.saveSpeedDialNumbers(parsed.speedDial)
-            prefs.themeMode = parsed.themeMode
-            parsed.uiPrefs?.let { prefs.saveUiPrefs(it) }
-            preparedCustom?.let { customStore.save(it) }
+            val notesRepo = NotesRepository.get(app)
+            val deletedRepo = RecentlyDeletedRepository.get(app)
+            val prevFavourites = prefs.getFavourites()
+            val prevSpeedDial = prefs.getSpeedDialNumbers()
+            val prevThemeMode = prefs.themeMode
+            val prevUiPrefs = prefs.getUiPrefs()
+            val prevBackground = prefs.getBackground()
+            val prevCustomData = customStore.load()
+            val prevNotes = notesRepo.getAll()
+            val prevDeleted = deletedRepo.getAll()
 
+            val rollbackDir = File(stageDir, "rollback").apply { mkdirs() }
+            val mediaRollbacks = mutableListOf<Pair<File, File?>>()
             val restoredCallBg = "call_background" in plannedRootPaths
             val restoredDefaultBg = File(app.filesDir, "call_background")
-            when (restoredBgType) {
-                BackgroundType.GRADIENT -> {
-                    BackgroundManager.remove(app)
-                    if (parsed.gradientWallpaperId != null) {
-                        prefs.saveBackground(BackgroundConfig(BackgroundType.GRADIENT, parsed.gradientWallpaperId))
-                    }
+
+            fun backupForRollback(dest: File, tag: String) {
+                val backup = if (dest.isFile) {
+                    File(rollbackDir, tag).also { BackgroundManager.copyFileAtomic(app, dest, it) }
+                } else {
+                    null
                 }
-                BackgroundType.NONE -> {
-                    BackgroundManager.remove(app)
-                }
-                BackgroundType.IMAGE, BackgroundType.VIDEO -> {
-                    if (restoredCallBg && restoredDefaultBg.isFile) {
-                        prefs.saveBackground(BackgroundConfig(restoredBgType, restoredDefaultBg.absolutePath))
-                    }
-                }
+                mediaRollbacks.add(dest to backup)
             }
 
-            NotesRepository.get(app).replaceAll(parsed.notes)
-            RecentlyDeletedRepository.get(app).replaceAll(parsed.deleted)
+            var storesMutated = false
+            try {
+                // Commit staged media atomically only after ALL JSON and path validation succeeded.
+                if (stagedCustom.isNotEmpty()) outMediaDir.mkdirs()
+                for ((name, tmp) in stagedRoot) {
+                    val dest = File(app.filesDir, name)
+                    backupForRollback(dest, "root__$name")
+                    BackgroundManager.copyFileAtomic(app, tmp, dest)
+                    mediaCount++
+                }
+                for ((name, tmp) in stagedCustom) {
+                    val dest = File(outMediaDir, name)
+                    backupForRollback(dest, "custom__$name")
+                    BackgroundManager.copyFileAtomic(app, tmp, dest)
+                    mediaCount++
+                }
+                if (!restoredCallBg &&
+                    (restoredBgType == BackgroundType.GRADIENT || restoredBgType == BackgroundType.NONE) &&
+                    restoredDefaultBg.isFile
+                ) {
+                    backupForRollback(restoredDefaultBg, "root__call_background")
+                }
+
+                storesMutated = true
+                prefs.saveFavourites(parsed.favourites)
+                prefs.saveSpeedDialNumbers(parsed.speedDial)
+                prefs.themeMode = parsed.themeMode
+                parsed.uiPrefs?.let { prefs.saveUiPrefs(it) }
+                preparedCustom?.let { customStore.save(it) }
+
+                when (restoredBgType) {
+                    BackgroundType.GRADIENT -> {
+                        BackgroundManager.remove(app)
+                        if (parsed.gradientWallpaperId != null) {
+                            prefs.saveBackground(BackgroundConfig(BackgroundType.GRADIENT, parsed.gradientWallpaperId))
+                        }
+                    }
+                    BackgroundType.NONE -> {
+                        BackgroundManager.remove(app)
+                    }
+                    BackgroundType.IMAGE, BackgroundType.VIDEO -> {
+                        if (restoredCallBg && restoredDefaultBg.isFile) {
+                            prefs.saveBackground(BackgroundConfig(restoredBgType, restoredDefaultBg.absolutePath))
+                        }
+                    }
+                }
+
+                notesRepo.replaceAll(parsed.notes)
+                deletedRepo.replaceAll(parsed.deleted)
+            } catch (t: Throwable) {
+                if (storesMutated) {
+                    try { prefs.saveFavourites(prevFavourites) } catch (_: Throwable) {}
+                    try { prefs.saveSpeedDialNumbers(prevSpeedDial) } catch (_: Throwable) {}
+                    try { prefs.themeMode = prevThemeMode } catch (_: Throwable) {}
+                    try { prefs.saveUiPrefs(prevUiPrefs) } catch (_: Throwable) {}
+                    try { prefs.saveBackground(prevBackground) } catch (_: Throwable) {}
+                    try { customStore.save(prevCustomData) } catch (_: Throwable) {}
+                    try { notesRepo.replaceAll(prevNotes) } catch (_: Throwable) {}
+                    try { deletedRepo.replaceAll(prevDeleted) } catch (_: Throwable) {}
+                }
+                for ((dest, backup) in mediaRollbacks.asReversed()) {
+                    try {
+                        if (backup != null && backup.isFile) {
+                            BackgroundManager.copyFileAtomic(app, backup, dest)
+                        } else {
+                            dest.delete()
+                        }
+                    } catch (_: Throwable) {}
+                }
+                throw t
+            }
 
             var restoredLogs = 0
             if (callLogsArray != null) {
@@ -456,6 +532,24 @@ object ZipBackupManager {
         if (compressedSize > 0L && written > RATIO_CHECK_MIN_BYTES && written > compressedSize * MAX_COMPRESSION_RATIO) {
             error("ZIP entry exceeds safe compression ratio")
         }
+    }
+
+    private fun drainEntryBounded(
+        zip: ZipInputStream,
+        maxBytes: Long,
+        compressedSize: Long
+    ): Long {
+        val buf = ByteArray(8192)
+        var readTotal = 0L
+        while (true) {
+            val n = zip.read(buf)
+            if (n < 0) break
+            if (n == 0) continue
+            readTotal += n
+            require(readTotal <= maxBytes) { "ZIP entry exceeds safe size limit" }
+            checkCompressionRatio(readTotal, compressedSize)
+        }
+        return readTotal
     }
 
     private fun readJsonBounded(

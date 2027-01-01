@@ -384,10 +384,14 @@ object BackupManager {
                 themeMode = prefs.themeMode
             )
 
+            val serialized = root.toString(2)
+            if (serialized.length > MAX_BACKUP_CHARS) {
+                error("Backup is too large to export (max $MAX_BACKUP_CHARS characters)")
+            }
             val output = openOutputStreamWithFallback(app, uri)
                 ?: error("Could not open the backup destination")
             output.bufferedWriter(Charsets.UTF_8).use { writer ->
-                writer.write(root.toString(2))
+                writer.write(serialized)
             }
             Result.success(Unit)
         } catch (e: OutOfMemoryError) {

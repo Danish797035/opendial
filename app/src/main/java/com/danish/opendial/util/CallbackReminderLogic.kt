@@ -55,10 +55,21 @@ object CallbackReminderLogic {
     const val MINUTE_MILLIS = 60_000L
     const val HOUR_MILLIS = 3_600_000L
 
-    /** Keeps digits and compares the last 10 digits when longer (matching PhoneUtils.normalize). */
+    /**
+     * Produces a canonical phone-number identity that preserves explicit international country
+     * codes (e.g. `+44 20 7946 0123` and `+91 20 7946 0123` stay distinct) and unifies `00` IDD
+     * prefixes with `+`, while normalizing single-leading-`0` 11-digit trunk forms.
+     */
     fun normalizeNumber(number: String): String {
-        val digits = number.filter { it.isDigit() }
-        return if (digits.length > 10) digits.takeLast(10) else digits
+        val trimmed = number.trim()
+        val digits = trimmed.filter { it.isDigit() }
+        if (digits.isEmpty()) return ""
+        return when {
+            trimmed.startsWith("+") -> "+$digits"
+            digits.startsWith("00") && digits.length > 10 -> "+${digits.substring(2)}"
+            digits.length == 11 && digits.startsWith("0") -> digits.substring(1)
+            else -> digits
+        }
     }
 
     /**

@@ -366,8 +366,8 @@ fun DialPadDockScreen(
         else -> 40.sp
     }
     val wideKeyHeight = effectiveKeySize.coerceIn(DialPadResize.MIN_KEY, 84).dp
-    val sheetDigitSp = digitSize.coerceIn(DialPadResize.MIN_DIGIT, 36)
-    val sheetLetterSp = letterSize.coerceIn(DialPadResize.MIN_LETTER, 16)
+    val sheetDigitSp = digitSize.coerceIn(DialPadResize.MIN_DIGIT, DialPadResize.MAX_DIGIT)
+    val sheetLetterSp = letterSize.coerceIn(DialPadResize.MIN_LETTER, DialPadResize.MAX_LETTER)
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Edge-to-edge flagship bottom-sheet dial pad — completely covers bottom nav bar (zero overlap).
@@ -1097,8 +1097,8 @@ fun DialPadDockPreview(
             rawKeyW.coerceAtMost(88f).dp
         }
         val pKeyH = if (settings.dialPadShape == "circle") pKeyW else (effKey * scale).dp
-        val pDigit = (digitSize.coerceIn(DialPadResize.MIN_DIGIT, 36) * scale).roundToInt().coerceAtLeast(7)
-        val pLetter = (letterSize.coerceIn(DialPadResize.MIN_LETTER, 16) * scale).roundToInt().coerceAtLeast(5)
+        val pDigit = (digitSize.coerceIn(DialPadResize.MIN_DIGIT, DialPadResize.MAX_DIGIT) * scale).roundToInt().coerceAtLeast(7)
+        val pLetter = (letterSize.coerceIn(DialPadResize.MIN_LETTER, DialPadResize.MAX_LETTER) * scale).roundToInt().coerceAtLeast(5)
         val pRowGap = (rowGap * scale).dp
         val pColGap = (columnGap * scale).dp
         val pSide = (sidePad * scale).dp

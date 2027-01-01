@@ -26,14 +26,14 @@ class CallbackReminderLogicTest {
         val now = at(2027, Calendar.JANUARY, 10, 14, 0)
         val events = listOf(
             CallEvent("+91 98765 43210", CallbackReminderLogic.TYPE_MISSED, now - 3 * hour, 0L, null),
-            CallEvent("9876543210", CallbackReminderLogic.TYPE_MISSED, now - 1 * hour, 0L, "Mom"),
+            CallEvent("00919876543210", CallbackReminderLogic.TYPE_MISSED, now - 1 * hour, 0L, "Mom"),
             CallEvent("9123456789", CallbackReminderLogic.TYPE_INCOMING, now - 2 * hour, 45L, "Danish")
         )
 
         val entries = CallbackReminderLogic.computeUnreturnedMissed(events, emptyList(), now)
         assertEquals(1, entries.size)
         val mom = entries.first()
-        assertEquals("9876543210", mom.normalizedNumber)
+        assertEquals("+919876543210", mom.normalizedNumber)
         assertEquals("Mom", mom.displayName)
         assertEquals(2, mom.missedCount)
         assertEquals(now - 1 * hour, mom.latestMissedAt)
@@ -41,12 +41,26 @@ class CallbackReminderLogicTest {
     }
 
     @Test
+    fun distinctInternationalCountryCodesRemainSeparate() {
+        val now = at(2027, Calendar.JANUARY, 10, 14, 0)
+        val events = listOf(
+            CallEvent("+44 20 7946 0123", CallbackReminderLogic.TYPE_MISSED, now - 3 * hour, 0L, "UK"),
+            CallEvent("+91 20 7946 0123", CallbackReminderLogic.TYPE_MISSED, now - 2 * hour, 0L, "IN"),
+            CallEvent("+442079460123", CallbackReminderLogic.TYPE_OUTGOING, now - 1 * hour, 30L, "UK")
+        )
+
+        val entries = CallbackReminderLogic.computeUnreturnedMissed(events, emptyList(), now)
+        assertEquals(listOf("+912079460123"), entries.map { it.normalizedNumber })
+        assertEquals("IN", entries.first().displayName)
+    }
+
+    @Test
     fun callbackAndAnsweredIncomingClearMissedButUnansweredIncomingDoesNot() {
         val now = at(2027, Calendar.JANUARY, 10, 14, 0)
         val events = listOf(
             // Cleared by newer outgoing call (even with 0s duration)
-            CallEvent("9876543210", CallbackReminderLogic.TYPE_MISSED, now - 4 * hour, 0L, "A"),
-            CallEvent("+919876543210", CallbackReminderLogic.TYPE_OUTGOING, now - 3 * hour, 0L, "A"),
+            CallEvent("+91 98765 43210", CallbackReminderLogic.TYPE_MISSED, now - 4 * hour, 0L, "A"),
+            CallEvent("00919876543210", CallbackReminderLogic.TYPE_OUTGOING, now - 3 * hour, 0L, "A"),
             // Cleared by newer answered incoming call
             CallEvent("9111111111", CallbackReminderLogic.TYPE_MISSED, now - 4 * hour, 0L, "B"),
             CallEvent("9111111111", CallbackReminderLogic.TYPE_INCOMING, now - 2 * hour, 20L, "B"),

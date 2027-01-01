@@ -470,7 +470,17 @@ fun RecentsTab(
         val todayLabel = PhoneUtils.formatDay(statsNow)
         callLog.count { RecentsStyle.isMissedType(it.type) && PhoneUtils.formatDay(it.date) == todayLabel }
     }
-    val unreturnedCount = remember(callLog, statsNow) {
+    val callbackReminders by androidx.compose.runtime.produceState(
+        initialValue = emptyList<com.danish.opendial.util.CallbackReminder>(),
+        context,
+        callLog.size,
+        statsDayTick
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.danish.opendial.data.CallbackReminderRepository.get(context.applicationContext).getAll()
+        }
+    }
+    val unreturnedCount = remember(callLog, callbackReminders, statsNow) {
         val events = callLog.map {
             com.danish.opendial.util.CallEvent(
                 number = it.number,
@@ -480,7 +490,7 @@ fun RecentsTab(
                 cachedName = it.cachedName
             )
         }
-        com.danish.opendial.util.CallbackReminderLogic.computeUnreturnedMissed(events, emptyList(), statsNow).size
+        com.danish.opendial.util.CallbackReminderLogic.computeUnreturnedMissed(events, callbackReminders, statsNow).size
     }
 
     Box(

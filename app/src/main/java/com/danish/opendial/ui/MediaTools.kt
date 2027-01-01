@@ -190,12 +190,15 @@ fun RingtoneTrimmerDialog(
     var durationMs by remember(sourceUri) { mutableLongStateOf(30_000L) }
     var startFrac by remember(sourceUri) { mutableFloatStateOf(0f) }
     var endFrac by remember(sourceUri) { mutableFloatStateOf(1f) }
+    var userEditedRange by remember(sourceUri) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var playing by remember(sourceUri) { mutableStateOf(false) }
     var preparing by remember(sourceUri) { mutableStateOf(false) }
     var player by remember(sourceUri) { mutableStateOf<MediaPlayer?>(null) }
+    var previewToken by remember(sourceUri) { mutableLongStateOf(0L) }
 
     fun stopPlayer() {
+        previewToken++
         val current = player
         player = null
         playing = false
@@ -218,9 +221,19 @@ fun RingtoneTrimmerDialog(
                 try { r.release() } catch (_: Exception) {}
             }
         }
-        durationMs = dur.coerceAtLeast(1000L)
-        startFrac = 0f
-        endFrac = minOf(1f, 30_000f / durationMs.toFloat())
+        val oldDur = durationMs.coerceAtLeast(1000L)
+        val newDur = dur.coerceAtLeast(1000L)
+        if (userEditedRange) {
+            val prevStartMs = (oldDur * startFrac).toLong().coerceIn(0L, (newDur - 500L).coerceAtLeast(0L))
+            val prevEndMs = (oldDur * endFrac).toLong().coerceIn((prevStartMs + 500L).coerceAtMost(newDur), newDur)
+            durationMs = newDur
+            startFrac = (prevStartMs.toFloat() / newDur.toFloat()).coerceIn(0f, 1f)
+            endFrac = (prevEndMs.toFloat() / newDur.toFloat()).coerceIn(0f, 1f)
+        } else {
+            durationMs = newDur
+            startFrac = 0f
+            endFrac = minOf(1f, 30_000f / newDur.toFloat())
+        }
     }
 
     DisposableEffect(sourceUri) {
@@ -269,59 +282,101 @@ fun RingtoneTrimmerDialog(
                 Text("Start point", style = MaterialTheme.typography.labelMedium)
                 Slider(
                     value = startFrac,
-                    onValueChange = { startFrac = it.coerceAtMost((endFrac - 0.05f).coerceAtLeast(0f)) }
+                    onValueChange = {
+                        userEditedRange = true
+                        startFrac = it.coerceAtMost((endFrac - 0.05f).coerceAtLeast(0f))
+                    }
                 )
                 Text("End point", style = MaterialTheme.typography.labelMedium)
                 Slider(
                     value = endFrac,
-                    onValueChange = { endFrac = it.coerceAtLeast((startFrac + 0.05f).coerceAtMost(1f)) }
+                    onValueChange = {
+                        userEditedRange = true
+                        endFrac = it.coerceAtLeast((startFrac + 0.05f).coerceAtMost(1f))
+                    }
                 )
                 OutlinedButton(
                     onClick = {
                         if (playing || preparing) {
                             stopPlayer()
                         } else {
-                            val mp = MediaPlayer()
-                            try {
-                                player = mp
-                                preparing = true
-                                val seekTarget = startMs
-                                mp.setDataSource(context, sourceUri)
-                                mp.setOnPreparedListener { ready ->
-                                    if (player !== ready) {
-                                        try { ready.release() } catch (_: Exception) {}
-                                        return@setOnPreparedListener
-                                    }
+                            val token = ++previewToken
+                            val seekTarget = startMs
+                            val endTarget = endMs
+                            preparing = true
+                            val appContext = context.applicationContext
+                            scope.launch {
+                                val setupResult = withContext(Dispatchers.IO) {
+                                    var created: MediaPlayer? = null
                                     try {
-                                        val actualDur = ready.duration.coerceAtLeast(0)
-                                        if (actualDur > 0) durationMs = actualDur.toLong().coerceAtLeast(1000L)
-                                        val clampedSeek = if (actualDur > 0) {
-                                            seekTarget.toInt().coerceIn(0, (actualDur - 1).coerceAtLeast(0))
-                                        } else 0
-                                        ready.seekTo(clampedSeek)
-                                        ready.start()
-                                        preparing = false
-                                        playing = true
+                                        val mp = MediaPlayer()
+                                        created = mp
+                                        mp.setDataSource(appContext, sourceUri)
+                                        Result.success(mp)
                                     } catch (e: Exception) {
+                                        try { created?.release() } catch (_: Exception) {}
+                                        Result.failure(e)
+                                    }
+                                }
+                                val mp = setupResult.getOrElse { e ->
+                                    if (previewToken == token) {
+                                        preparing = false
+                                        playing = false
+                                        Toast.makeText(context, "Preview failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                                    }
+                                    return@launch
+                                }
+                                if (previewToken != token) {
+                                    try { mp.release() } catch (_: Exception) {}
+                                    return@launch
+                                }
+                                try {
+                                    player = mp
+                                    mp.setOnPreparedListener { ready ->
+                                        if (player !== ready || previewToken != token) {
+                                            try { ready.release() } catch (_: Exception) {}
+                                            return@setOnPreparedListener
+                                        }
+                                        try {
+                                            val actualDur = ready.duration.coerceAtLeast(0)
+                                            if (actualDur > 0) {
+                                                val newDur = actualDur.toLong().coerceAtLeast(1000L)
+                                                val clampedStart = seekTarget.coerceIn(0L, (newDur - 500L).coerceAtLeast(0L))
+                                                val clampedEnd = endTarget.coerceIn((clampedStart + 500L).coerceAtMost(newDur), newDur)
+                                                durationMs = newDur
+                                                startFrac = (clampedStart.toFloat() / newDur.toFloat()).coerceIn(0f, 1f)
+                                                endFrac = (clampedEnd.toFloat() / newDur.toFloat()).coerceIn(0f, 1f)
+                                            }
+                                            val clampedSeek = if (actualDur > 0) {
+                                                seekTarget.toInt().coerceIn(0, (actualDur - 1).coerceAtLeast(0))
+                                            } else 0
+                                            ready.seekTo(clampedSeek)
+                                            ready.start()
+                                            preparing = false
+                                            playing = true
+                                        } catch (e: Exception) {
+                                            stopPlayer()
+                                            Toast.makeText(context, "Preview failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                    mp.setOnCompletionListener {
+                                        if (player === mp) stopPlayer()
+                                    }
+                                    mp.setOnErrorListener { _, _, _ ->
+                                        if (player === mp) {
+                                            stopPlayer()
+                                            Toast.makeText(context, "Preview failed", Toast.LENGTH_SHORT).show()
+                                        }
+                                        true
+                                    }
+                                    mp.prepareAsync()
+                                } catch (e: Exception) {
+                                    try { mp.release() } catch (_: Exception) {}
+                                    if (previewToken == token) {
                                         stopPlayer()
                                         Toast.makeText(context, "Preview failed: ${e.message}", Toast.LENGTH_SHORT).show()
                                     }
                                 }
-                                mp.setOnCompletionListener {
-                                    if (player === mp) stopPlayer()
-                                }
-                                mp.setOnErrorListener { _, _, _ ->
-                                    if (player === mp) {
-                                        stopPlayer()
-                                        Toast.makeText(context, "Preview failed", Toast.LENGTH_SHORT).show()
-                                    }
-                                    true
-                                }
-                                mp.prepareAsync()
-                            } catch (e: Exception) {
-                                try { mp.release() } catch (_: Exception) {}
-                                stopPlayer()
-                                Toast.makeText(context, "Preview failed: ${e.message}", Toast.LENGTH_SHORT).show()
                             }
                         }
                     },

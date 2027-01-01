@@ -302,7 +302,7 @@ object ContactsRepository {
             val numbers = contactsById[contactId].orEmpty()
                 .map { it.filter { ch -> ch.isDigit() } }
                 .filter { it.length in 7..15 }
-                .distinctBy { if (it.length > 10) it.takeLast(10) else it }
+                .distinct()
             if (numbers.size == 1) {
                 addDigits(numbers.first())
             }

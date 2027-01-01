@@ -143,8 +143,12 @@ object MediaTrimmer {
 
             val outDir = File(context.filesDir, "custom_media").apply { mkdirs() }
             val outFile = File(outDir, "cropped_bg_${System.nanoTime()}.jpg")
-            FileOutputStream(outFile).use { fos ->
+            val compressed = FileOutputStream(outFile).use { fos ->
                 scaled.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+            }
+            if (!compressed) {
+                if (outFile.exists()) outFile.delete()
+                error("Could not encode cropped image")
             }
             outFile
         } finally {
@@ -165,7 +169,7 @@ object MediaTrimmer {
         endMs: Long
     ): Result<File> = runCatching {
         require(startMs >= 0L) { "Start time must be non-negative" }
-        require(endMs > startMs + 500L) { "Clip must be at least 0.5 seconds long" }
+        require(endMs >= startMs + 500L) { "Clip must be at least 0.5 seconds long" }
         require(startMs <= Long.MAX_VALUE / 1000L && endMs <= Long.MAX_VALUE / 1000L) {
             "Clip timestamps are too large"
         }

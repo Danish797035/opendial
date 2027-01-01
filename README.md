@@ -14,6 +14,15 @@ No subscriptions, no coins, no reward ads, no sign-up, no cloud, no tracking —
 
 ## What's new
 
+### v4.0.0-beta.2 (CodeRabbit PR #10 Hardening · `feat/beta-ui-v3`)
+
+> **Beta pre-release on the `feat/beta-ui-v3` branch** (`versionCode 63`). Addresses all **14 Major** and high-value **Minor** CodeRabbit review findings on PR #10. Still **0 ads, 0 tracking, 0 `INTERNET` permission, 0 `CAMERA` permission**, signed locally with the **debug/test keystore** when no release key is configured. Hardware smoke-testing on a real device is still pending.
+
+- **Safer release signing & widget manifest:** Incomplete/invalid release signing config now throws `GradleException` on release builds instead of silently falling back to `debug`; `QuickDialWidgetProvider` is now `android:exported="false"`.
+- **Reliable reminders & call lifecycle:** Reboot recovers overdue `PENDING` callback reminders, canonical normalization keeps distinct international numbers separate, `CallActionReceiver` serializes reminder post/snooze/done under `stateLock`, `RemindersScreen` relies on `InCallManager` auto-done instead of prematurely marking callbacks done, `InCallManager` preserves elapsed call-limit time across hold/resume, and `Return calls (N)` badge includes stored `DONE` records.
+- **Backup, storage & data integrity:** `ZipBackupManager` includes JSON sizes in the export budget, bounds entry skipping, and snapshots/rolls back live stores and media files on failed restore; `BackupManager` enforces export <= import cap; `NotesRepository` explicitly rejects oversized notes; `CustomizationStore` keeps >100 local groups/profiles intact on read; `RecordingsRepository` includes legacy internal `filesDir/Recordings`; `BackgroundManager` fixes swapped EXIF transpose/transverse transforms; `AppIcons` + `DialerViewModel` serialize icon switches and prevent empty launcher rollback.
+- **Privacy, media & UI fixes:** Backup JSON/ZIP **export** now requires App Lock when enabled, `ContactDetailScreen` clears `pendingDelete` on relock, `RecordingsScreen` guards `MediaPlayer()` construction, `MediaTrimmer` checks JPEG encode return and accepts `500ms` clips, `MediaTools` keeps slider edits & moves `setDataSource` off main thread, `WhatsAppLookup` checks `+`/`00` before 10-digit shortcut, `DialPadDockScreen` honors configured digit/letter maxima, `CallStatsScreen` refreshes date boundary on calendar days, and `DialerViewModel` refreshes widgets after backup restore.
+
 ### v4.0.0-beta.1 (Tri-Killer Edition + Security Hardening · `feat/beta-ui-v3`)
 
 > **Beta pre-release on the `feat/beta-ui-v3` branch** (`versionCode 62`, R8 APK `2,457,846` bytes / ~2.34 MiB). `main` remains at stable **v2.1.29** until reviewed and merged. Signed locally with the **debug/test keystore** by default (`OPENDIAL_KEYSTORE_*` env vars or untracked `keystore.properties` configure a real release key). Hardware smoke-testing on a real device is still pending before any public release. Still **0 ads, 0 tracking, 0 `INTERNET` permission, 0 `CAMERA` permission**.

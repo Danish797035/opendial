@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -109,6 +110,8 @@ object InCallManager {
     private var callLimitGeneration = 0L
     private var callLimitWarnRunnable: Runnable? = null
     private var callLimitHangupRunnable: Runnable? = null
+    private val callLimitElapsedMsByCall = mutableMapOf<Call, Long>()
+    private var callLimitActiveStartElapsedMs = 0L
 
     fun bindService(service: OpenDialInCallService) {
         this.service = service
@@ -118,6 +121,7 @@ object InCallManager {
     fun onServiceDestroyed(service: OpenDialInCallService) {
         if (this.service !== service) return
         cancelCallLimitTimers()
+        callLimitElapsedMsByCall.clear()
         calls.forEach { call ->
             callbacks.remove(call)?.let { cb ->
                 try {
@@ -194,7 +198,8 @@ object InCallManager {
         vibratedConnectFor.remove(call)
         autoCompletedCallbackCalls.remove(call)
         if (lastAttemptedCall === call) lastAttemptedCall = null
-        if (callLimitTargetCall === call) cancelCallLimitTimers()
+        if (callLimitTargetCall === call) cancelCallLimitTimers(clearElapsedFor = call)
+        else callLimitElapsedMsByCall.remove(call)
 
         val callIsIncoming = directionOf(details) == Call.Details.DIRECTION_INCOMING
         val callIsOutgoing = directionOf(details) == Call.Details.DIRECTION_OUTGOING
@@ -389,7 +394,8 @@ object InCallManager {
             CallAutoRedial.onCallConnected(appContext, rawNumber)
         } else if (state == Call.STATE_DISCONNECTED || state == Call.STATE_DISCONNECTING) {
             activeSinceByCall.remove(primary)
-            if (callLimitTargetCall === primary) cancelCallLimitTimers()
+            if (callLimitTargetCall === primary) cancelCallLimitTimers(clearElapsedFor = primary)
+            else callLimitElapsedMsByCall.remove(primary)
         }
 
         val visibleCalls = topLevelCalls()
@@ -705,7 +711,18 @@ object InCallManager {
                     return@withContext
                 }
                 val totalMs = minutes * 60_000L
-                val warnMs = (totalMs - 10_000L).coerceAtLeast(1_000L)
+                val elapsedMs = callLimitElapsedMsByCall[target] ?: 0L
+                val remainingMs = (totalMs - elapsedMs).coerceAtLeast(0L)
+                if (remainingMs == 0L) {
+                    callLimitTargetCall = null
+                    callLimitActiveStartElapsedMs = 0L
+                    callLimitElapsedMsByCall.remove(target)
+                    try {
+                        target.disconnect()
+                    } catch (_: Exception) {
+                    }
+                    return@withContext
+                }
                 val warn = Runnable {
                     callLimitWarnRunnable = null
                     if (myGen != callLimitGeneration || callLimitTargetCall !== target) return@Runnable
@@ -730,6 +747,8 @@ object InCallManager {
                     callLimitHangupRunnable = null
                     if (myGen != callLimitGeneration || callLimitTargetCall !== target) return@Runnable
                     callLimitTargetCall = null
+                    callLimitActiveStartElapsedMs = 0L
+                    callLimitElapsedMsByCall.remove(target)
                     val currentDetails = detailsOf(target)
                     if (calls.none { it === target } || currentDetails?.state != Call.STATE_ACTIVE) return@Runnable
                     if (isEmergencyCall(appContext, currentDetails, numberOf(currentDetails))) return@Runnable
@@ -738,15 +757,30 @@ object InCallManager {
                     } catch (_: Exception) {
                     }
                 }
-                callLimitWarnRunnable = warn
+                callLimitActiveStartElapsedMs = SystemClock.elapsedRealtime()
+                if (remainingMs > 1_000L) {
+                    val warnMs = (remainingMs - 10_000L).coerceAtLeast(1_000L)
+                    if (warnMs < remainingMs) {
+                        callLimitWarnRunnable = warn
+                        mainHandler.postDelayed(warn, warnMs)
+                    }
+                }
                 callLimitHangupRunnable = end
-                mainHandler.postDelayed(warn, warnMs)
-                mainHandler.postDelayed(end, totalMs)
+                mainHandler.postDelayed(end, remainingMs)
             }
         }
     }
 
-    private fun cancelCallLimitTimers() {
+    private fun cancelCallLimitTimers(clearElapsedFor: Call? = null) {
+        val previousTarget = callLimitTargetCall
+        if (previousTarget != null && callLimitActiveStartElapsedMs > 0L) {
+            val delta = (SystemClock.elapsedRealtime() - callLimitActiveStartElapsedMs).coerceAtLeast(0L)
+            callLimitElapsedMsByCall[previousTarget] = (callLimitElapsedMsByCall[previousTarget] ?: 0L) + delta
+        }
+        callLimitActiveStartElapsedMs = 0L
+        if (clearElapsedFor != null) {
+            callLimitElapsedMsByCall.remove(clearElapsedFor)
+        }
         callLimitGeneration++
         callLimitTargetCall = null
         callLimitWarnRunnable?.let { mainHandler.removeCallbacks(it) }

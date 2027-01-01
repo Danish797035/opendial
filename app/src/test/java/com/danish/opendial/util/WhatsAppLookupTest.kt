@@ -40,6 +40,13 @@ class WhatsAppLookupTest {
         // Explicit foreign country code must NOT collide with a saved Indian number sharing the last 10 digits.
         assertNull(WhatsAppLookup.resolvePhone("+449876543210", index))
         assertNull(WhatsAppLookup.resolvePhone("00449876543210", index))
+        // 10-digit explicit international input must NOT hit the bare 10-digit local shortcut.
+        val germanCollisionIndex = WhatsAppLookup.buildIndex(
+            rows = listOf(1L to "914930123456@s.whatsapp.net"),
+            contactsById = emptyMap()
+        )
+        assertNull(WhatsAppLookup.resolvePhone("+4930123456", germanCollisionIndex))
+        assertNull(WhatsAppLookup.resolvePhone("004930123456", germanCollisionIndex))
     }
 
     @Test

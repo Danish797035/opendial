@@ -29,9 +29,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -52,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.danish.opendial.DialerViewModel
 import com.danish.opendial.R
 import com.danish.opendial.call.CallbackReminderNotifier
@@ -68,6 +71,7 @@ import com.danish.opendial.util.CallbackReminder
 import com.danish.opendial.util.CallbackReminderLogic
 import com.danish.opendial.util.PhoneUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -115,7 +119,17 @@ fun ReturnCallsScreen(
         value = withContext(Dispatchers.IO) { repo.getAll() }
     }
 
-    val now = remember(callLog, reminders, refreshTick) { System.currentTimeMillis() }
+    var clockTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                clockTick = System.currentTimeMillis()
+                delay(30_000L)
+            }
+        }
+    }
+
+    val now = remember(callLog, reminders, refreshTick, clockTick) { System.currentTimeMillis() }
 
     val callEvents = remember(callLog) {
         callLog.map { item ->
@@ -206,26 +220,9 @@ fun ReturnCallsScreen(
     }
 
     fun callAndComplete(reminderId: Long?, number: String, name: String, missedCount: Int) {
+        // Do not mark done before a call is actually placed (SIM picker may be cancelled or fall back to ACTION_DIAL).
+        // InCallManager marks matching reminders done and dismisses notifications once the outgoing call starts.
         PhoneUtils.call(context, number)
-        scope.launch(Dispatchers.IO) {
-            if (reminderId != null && reminderId > 0L) {
-                repo.markDone(reminderId)
-                CallbackReminderNotifier.cancel(appContext, reminderId)
-            }
-            val clearedIds = repo.markDoneForNumber(number)
-            clearedIds.forEach { CallbackReminderNotifier.cancel(appContext, it) }
-            if (reminderId == null && clearedIds.isEmpty()) {
-                val createdId = repo.upsertReminder(
-                    number = number,
-                    name = name,
-                    remindAt = System.currentTimeMillis(),
-                    missedCount = missedCount
-                )
-                if (createdId > 0L) repo.markDone(createdId)
-            }
-            MissedCallNotifier.dismiss(appContext, MissedCallNotifier.NOTIFICATION_ID, number.trim())
-            withContext(Dispatchers.Main) { refreshTick++ }
-        }
     }
 
     fun deleteReminder(id: Long) {

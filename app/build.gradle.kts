@@ -14,14 +14,14 @@ android {
         applicationId = "com.danish.opendial"
         minSdk = 24
         targetSdk = 37
-        versionCode = 62
-        versionName = "4.0.0-beta.1"
+        versionCode = 63
+        versionName = "4.0.0-beta.2"
     }
 
+    val keystorePropsFile = rootProject.file("keystore.properties")
     val keystoreProps = Properties().apply {
-        val propsFile = rootProject.file("keystore.properties")
-        if (propsFile.isFile) {
-            propsFile.inputStream().use { load(it) }
+        if (keystorePropsFile.isFile) {
+            keystorePropsFile.inputStream().use { load(it) }
         }
     }
     val releaseStorePath = System.getenv("OPENDIAL_KEYSTORE_PATH")
@@ -36,14 +36,37 @@ android {
     val releaseKeyPassword = System.getenv("OPENDIAL_KEY_PASSWORD")
         ?.takeIf { it.isNotBlank() }
         ?: keystoreProps.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
-    val releaseStoreFile = releaseStorePath?.let { path ->
+    val hasAnyReleaseSigningInput = keystorePropsFile.isFile ||
+        releaseStorePath != null ||
+        releaseStorePassword != null ||
+        releaseKeyAlias != null ||
+        releaseKeyPassword != null
+    val resolvedReleaseStoreFile = releaseStorePath?.let { path ->
         val candidate = File(path)
         if (candidate.isAbsolute) candidate else rootProject.file(path)
-    }?.takeIf { it.isFile }
+    }
+    val releaseStoreFile = resolvedReleaseStoreFile?.takeIf { it.isFile }
     val hasReleaseSigning = releaseStoreFile != null &&
         releaseStorePassword != null &&
         releaseKeyAlias != null &&
         releaseKeyPassword != null
+
+    val releaseSigningError: String? = if (hasAnyReleaseSigningInput && !hasReleaseSigning) {
+        val missing = buildList {
+            if (releaseStorePath == null) add("storeFile / OPENDIAL_KEYSTORE_PATH")
+            if (releaseStorePassword == null) add("storePassword / OPENDIAL_KEYSTORE_PASSWORD")
+            if (releaseKeyAlias == null) add("keyAlias / OPENDIAL_KEY_ALIAS")
+            if (releaseKeyPassword == null) add("keyPassword / OPENDIAL_KEY_PASSWORD")
+        }
+        when {
+            missing.isNotEmpty() ->
+                "Incomplete release signing configuration. Missing: ${missing.joinToString(", ")}"
+            else ->
+                "Release keystore file not found: ${resolvedReleaseStoreFile?.path ?: releaseStorePath}"
+        }
+    } else {
+        null
+    }
 
     if (hasReleaseSigning) {
         signingConfigs {
@@ -56,6 +79,18 @@ android {
         }
     }
 
+    if (releaseSigningError != null) {
+        val errorMessage = releaseSigningError
+        gradle.taskGraph.whenReady {
+            val runsReleaseTask = allTasks.any { task ->
+                task.project == project && task.name.contains("release", ignoreCase = true)
+            }
+            if (runsReleaseTask) {
+                throw GradleException(errorMessage)
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -64,12 +99,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Fallback to debug key only when no release signing credentials are configured
-            // so local installs keep updating seamlessly.
-            signingConfig = if (hasReleaseSigning) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            // Fallback to debug key only when zero release signing config is provided
+            // so local offline builds keep working without silently masking bad configs.
+            signingConfig = when {
+                hasReleaseSigning -> signingConfigs.getByName("release")
+                !hasAnyReleaseSigningInput -> signingConfigs.getByName("debug")
+                else -> null
             }
         }
     }

@@ -1023,10 +1023,13 @@ fun ContactHistoryScreen(
         }
     }
     val playback = rememberRecordingPlayback()
-    LaunchedEffect(privateLocked) {
-        if (privateLocked) playback.release()
-    }
     var pendingDelete by remember { mutableStateOf<RecordingItem?>(null) }
+    LaunchedEffect(privateLocked) {
+        if (privateLocked) {
+            playback.release()
+            pendingDelete = null
+        }
+    }
     val recordingsByPath = remember(recordings) { recordings.associateBy { it.path } }
     val grouped = remember(items) { items.groupBy { PhoneUtils.formatDay(it.date) } }
     val matched = remember(items, recordings) {
@@ -1141,6 +1144,10 @@ fun ContactHistoryScreen(
             title = "Delete recording?",
             message = "${item.title} will be permanently deleted from this phone.",
             onConfirm = {
+                if (privateLocked) {
+                    pendingDelete = null
+                    return@ConfirmDialog
+                }
                 if (playback.playingPath == item.path) playback.release()
                 pendingDelete = null
                 val appContext = context.applicationContext

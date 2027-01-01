@@ -375,11 +375,11 @@ object BackgroundManager {
             ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
             ExifInterface.ORIENTATION_TRANSPOSE -> {
                 matrix.preScale(-1f, 1f)
-                matrix.postRotate(90f)
+                matrix.postRotate(270f)
             }
             ExifInterface.ORIENTATION_TRANSVERSE -> {
                 matrix.preScale(-1f, 1f)
-                matrix.postRotate(270f)
+                matrix.postRotate(90f)
             }
             else -> return bitmap
         }

@@ -248,6 +248,7 @@ class CustomizationStore(context: Context) {
 
     fun addGroup(name: String, numbers: List<String>): CustomizationData =
         mutate { data ->
+            require(data.groups.size < MAX_GROUPS) { "Maximum number of groups reached ($MAX_GROUPS)" }
             val group = CallGroup(
                 id = "g_${UUID.randomUUID().toString().take(8)}",
                 name = name.trim().take(MAX_NAME_LEN),
@@ -334,6 +335,7 @@ class CustomizationStore(context: Context) {
         action: String = "none"
     ): CustomizationData =
         mutate { data ->
+            require(data.profiles.size < MAX_PROFILES) { "Maximum number of profiles reached ($MAX_PROFILES)" }
             val profile = CallProfile(
                 id = "p_${UUID.randomUUID().toString().take(8)}",
                 name = name.trim().take(MAX_NAME_LEN).ifEmpty { "Profile" },
@@ -527,7 +529,7 @@ class CustomizationStore(context: Context) {
         require(RECOGNIZED_TOP_KEYS.any { root.has(it) }) {
             "Unrecognized customization backup block"
         }
-        val raw = parseData(root)
+        val raw = parseData(root, applyImportCaps = true)
         val allowedCanonical = if (extraAllowedPaths.isEmpty()) emptySet() else {
             extraAllowedPaths.mapNotNullTo(HashSet()) { canonicalOrNull(it) }
         }
@@ -860,7 +862,7 @@ class CustomizationStore(context: Context) {
         }
 
         /** Tolerantly parses stored / backed-up customisation JSON. Internal for unit tests. */
-        internal fun parseData(root: JSONObject?): CustomizationData {
+        internal fun parseData(root: JSONObject?, applyImportCaps: Boolean = false): CustomizationData {
             if (root == null) return CustomizationData()
             val o = root.optJSONObject("settings") ?: JSONObject()
             val rawSettings = AppCustomSettings(
@@ -940,7 +942,8 @@ class CustomizationStore(context: Context) {
             val groups = mutableListOf<CallGroup>()
             val seenGroupIds = HashSet<String>()
             val groupsArray = root.optJSONArray("groups") ?: JSONArray()
-            for (i in 0 until minOf(groupsArray.length(), MAX_GROUPS)) {
+            val groupLimit = if (applyImportCaps) minOf(groupsArray.length(), MAX_GROUPS) else groupsArray.length()
+            for (i in 0 until groupLimit) {
                 val g = groupsArray.optJSONObject(i) ?: continue
                 val name = optCleanString(g, "name").trim().take(MAX_NAME_LEN)
                 if (name.isEmpty()) continue
@@ -969,7 +972,8 @@ class CustomizationStore(context: Context) {
             val profiles = mutableListOf<CallProfile>()
             val seenProfileIds = HashSet<String>()
             val profilesArray = root.optJSONArray("profiles") ?: JSONArray()
-            for (i in 0 until minOf(profilesArray.length(), MAX_PROFILES)) {
+            val profileLimit = if (applyImportCaps) minOf(profilesArray.length(), MAX_PROFILES) else profilesArray.length()
+            for (i in 0 until profileLimit) {
                 val p = profilesArray.optJSONObject(i) ?: continue
                 val name = optCleanString(p, "name").trim().take(MAX_NAME_LEN)
                 if (name.isEmpty()) continue

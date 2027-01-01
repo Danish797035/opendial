@@ -154,10 +154,16 @@ class NotesRepository private constructor(context: Context) :
         createdAt: Long = System.currentTimeMillis(),
         reminderAt: Long = 0L
     ): Long {
+        val cleanNumber = number.trim()
+        val cleanName = name.trim()
+        val cleanText = text.trim()
+        require(cleanNumber.length <= MAX_NUMBER_LEN) { "Number exceeds maximum length ($MAX_NUMBER_LEN)" }
+        require(cleanName.length <= MAX_NAME_LEN) { "Name exceeds maximum length ($MAX_NAME_LEN)" }
+        require(cleanText.length <= MAX_NOTE_LEN) { "Note exceeds maximum length ($MAX_NOTE_LEN)" }
         val values = ContentValues().apply {
-            put("number", number.trim().take(MAX_NUMBER_LEN))
-            put("name", name.trim().take(MAX_NAME_LEN))
-            put("note", text.trim().take(MAX_NOTE_LEN))
+            put("number", cleanNumber)
+            put("name", cleanName)
+            put("note", cleanText)
             put("created_at", createdAt.coerceAtLeast(0L))
             put("reminder_at", reminderAt.coerceAtLeast(0L))
         }
@@ -165,10 +171,16 @@ class NotesRepository private constructor(context: Context) :
     }
 
     fun update(id: Long, number: String, name: String, text: String, reminderAt: Long = 0L) {
+        val cleanNumber = number.trim()
+        val cleanName = name.trim()
+        val cleanText = text.trim()
+        require(cleanNumber.length <= MAX_NUMBER_LEN) { "Number exceeds maximum length ($MAX_NUMBER_LEN)" }
+        require(cleanName.length <= MAX_NAME_LEN) { "Name exceeds maximum length ($MAX_NAME_LEN)" }
+        require(cleanText.length <= MAX_NOTE_LEN) { "Note exceeds maximum length ($MAX_NOTE_LEN)" }
         val values = ContentValues().apply {
-            put("number", number.trim().take(MAX_NUMBER_LEN))
-            put("name", name.trim().take(MAX_NAME_LEN))
-            put("note", text.trim().take(MAX_NOTE_LEN))
+            put("number", cleanNumber)
+            put("name", cleanName)
+            put("note", cleanText)
             put("reminder_at", reminderAt.coerceAtLeast(0L))
         }
         writableDatabase.update(TABLE_NOTES, values, "id = ?", arrayOf(id.toString()))

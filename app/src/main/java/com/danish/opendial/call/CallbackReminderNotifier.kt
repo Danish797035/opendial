@@ -36,6 +36,8 @@ object CallbackReminderNotifier {
     private const val SLOT_SNOOZE = 3
     private const val SLOT_DONE = 4
 
+    internal val stateLock = Any()
+
     internal fun requestCodeFor(id: Long, actionSlot: Int): Int {
         val slot = (id.toInt() and 0x7FFF_FFFF) % SLOT_MOD
         return REQUEST_CODE_BASE + actionSlot * SLOT_MOD + slot
@@ -45,6 +47,8 @@ object CallbackReminderNotifier {
         val slot = (id.toInt() and 0x7FFF_FFFF) % SLOT_MOD
         return NOTIF_ID_BASE + slot
     }
+
+    internal fun notifTagFor(id: Long): String = "cb_$id"
 
     private fun callbackUri(namespace: String, id: Long): Uri =
         Uri.parse("opendial-callback://$namespace/$id")
@@ -109,7 +113,7 @@ object CallbackReminderNotifier {
         if (id <= 0L) return
         try {
             context.applicationContext.getSystemService(NotificationManager::class.java)
-                ?.cancel(notifIdFor(id))
+                ?.cancel(notifTagFor(id), notifIdFor(id))
         } catch (_: Exception) {
         }
     }
@@ -201,7 +205,7 @@ object CallbackReminderNotifier {
         builder.addAction(R.drawable.ic_check, "Done", donePi)
 
         try {
-            manager.notify(notifIdFor(id), builder.build())
+            manager.notify(notifTagFor(id), notifIdFor(id), builder.build())
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS not granted on Android 13+
         }
@@ -210,9 +214,13 @@ object CallbackReminderNotifier {
     fun rescheduleAll(context: Context, reminders: List<CallbackReminder>) {
         val now = System.currentTimeMillis()
         reminders
-            .filter { it.status == CallbackReminder.STATUS_PENDING && it.remindAt > now }
+            .filter { it.status == CallbackReminder.STATUS_PENDING }
             .forEach { reminder ->
-                schedule(context, reminder.id, reminder.number, reminder.name, reminder.remindAt)
+                if (reminder.remindAt > now) {
+                    schedule(context, reminder.id, reminder.number, reminder.name, reminder.remindAt)
+                } else {
+                    show(context, reminder.id, reminder.number, reminder.name)
+                }
             }
     }
 

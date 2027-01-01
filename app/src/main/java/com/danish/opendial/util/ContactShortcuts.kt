@@ -29,8 +29,7 @@ object ContactShortcuts {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val label = name.trim().ifBlank { number }
-        val digits = number.filter { it.isDigit() }
-        val idPart = digits.ifEmpty { (number.hashCode() and 0x7FFF_FFFF).toString() }
+        val idPart = Uri.encode(number)
         val shortcut = ShortcutInfoCompat.Builder(context, "opendial_contact_$idPart")
             .setShortLabel(label.take(24))
             .setLongLabel(label.take(40))

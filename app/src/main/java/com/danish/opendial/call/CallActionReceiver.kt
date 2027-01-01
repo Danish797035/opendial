@@ -61,9 +61,15 @@ class CallActionReceiver : BroadcastReceiver() {
                 val app = context.applicationContext
                 runAsync {
                     try {
-                        val reminder = com.danish.opendial.data.CallbackReminderRepository.get(app).getById(id)
-                        if (reminder != null && reminder.status == com.danish.opendial.util.CallbackReminder.STATUS_PENDING) {
-                            CallbackReminderNotifier.show(app, reminder.id, reminder.number, reminder.name)
+                        synchronized(CallbackReminderNotifier.stateLock) {
+                            val reminder = com.danish.opendial.data.CallbackReminderRepository.get(app).getById(id)
+                            val now = System.currentTimeMillis()
+                            if (reminder != null &&
+                                reminder.status == com.danish.opendial.util.CallbackReminder.STATUS_PENDING &&
+                                reminder.remindAt <= now + 10_000L
+                            ) {
+                                CallbackReminderNotifier.show(app, reminder.id, reminder.number, reminder.name)
+                            }
                         }
                     } catch (_: Exception) {
                     }
@@ -78,17 +84,21 @@ class CallActionReceiver : BroadcastReceiver() {
                 val newRemindAt = System.currentTimeMillis() + 15 * 60_000L
                 runAsync {
                     try {
-                        val repo = com.danish.opendial.data.CallbackReminderRepository.get(app)
-                        if (repo.snooze(id, newRemindAt)) {
-                            val current = repo.getById(id)
-                            val number = current?.number?.ifBlank { fallbackNumber } ?: fallbackNumber
-                            val name = current?.name?.ifBlank { fallbackName } ?: fallbackName
-                            CallbackReminderNotifier.dismissNotification(app, id)
-                            CallbackReminderNotifier.schedule(app, id, number, name, newRemindAt)
-                            showToast(app, "Snoozed 15 min")
-                        } else {
-                            CallbackReminderNotifier.dismissNotification(app, id)
+                        val snoozed = synchronized(CallbackReminderNotifier.stateLock) {
+                            val repo = com.danish.opendial.data.CallbackReminderRepository.get(app)
+                            if (repo.snooze(id, newRemindAt)) {
+                                val current = repo.getById(id)
+                                val number = current?.number?.ifBlank { fallbackNumber } ?: fallbackNumber
+                                val name = current?.name?.ifBlank { fallbackName } ?: fallbackName
+                                CallbackReminderNotifier.dismissNotification(app, id)
+                                CallbackReminderNotifier.schedule(app, id, number, name, newRemindAt)
+                                true
+                            } else {
+                                CallbackReminderNotifier.dismissNotification(app, id)
+                                false
+                            }
                         }
+                        if (snoozed) showToast(app, "Snoozed 15 min")
                     } catch (_: Exception) {
                         CallbackReminderNotifier.dismissNotification(app, id)
                     }
@@ -100,8 +110,11 @@ class CallActionReceiver : BroadcastReceiver() {
                 val app = context.applicationContext
                 runAsync {
                     try {
-                        val marked = com.danish.opendial.data.CallbackReminderRepository.get(app).markDone(id)
-                        CallbackReminderNotifier.cancel(app, id)
+                        val marked = synchronized(CallbackReminderNotifier.stateLock) {
+                            val ok = com.danish.opendial.data.CallbackReminderRepository.get(app).markDone(id)
+                            CallbackReminderNotifier.cancel(app, id)
+                            ok
+                        }
                         if (marked) showToast(app, "Marked done")
                     } catch (_: Exception) {
                         CallbackReminderNotifier.cancel(app, id)

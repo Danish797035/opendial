@@ -149,7 +149,13 @@ class RecordingPlayback internal constructor(private val context: Context) {
             Toast.makeText(appContext, "Audio focus unavailable", Toast.LENGTH_SHORT).show()
             return
         }
-        val mp = MediaPlayer()
+        val mp = try {
+            MediaPlayer()
+        } catch (_: Exception) {
+            release()
+            Toast.makeText(appContext, "Could not play this recording", Toast.LENGTH_SHORT).show()
+            return
+        }
         try {
             mp.setAudioAttributes(
                 AudioAttributes.Builder()

@@ -110,6 +110,17 @@ object WhatsAppLookup {
         val trimmed = rawNumber.trimStart()
         val digits = rawNumber.filter { it.isDigit() }
         if (digits.length !in 7..15) return null
+        if (trimmed.startsWith("+") || digits.startsWith("00")) {
+            val intlDigits = if (digits.startsWith("00")) digits.substring(2) else digits
+            return when {
+                intlDigits.length in 7..15 && intlDigits in index.exactDigits -> intlDigits
+                // Only fall back to a bare 10-digit stored entry (no country code) so
+                // explicit country codes like +44 or +49 never collide with +91 entries.
+                intlDigits.length >= 10 ->
+                    index.last10ToExact[intlDigits.takeLast(10)]?.takeIf { it.length == 10 }
+                else -> null
+            }
+        }
         // For 10-digit local input, prefer a full international JID (e.g. 919876543210)
         // over a bare 10-digit entry when both exist.
         if (digits.length == 10) return index.last10ToExact[digits]
@@ -117,17 +128,6 @@ object WhatsAppLookup {
 
         return when {
             digits.length == 11 && digits.startsWith("0") -> index.last10ToExact[digits.substring(1)]
-            trimmed.startsWith("+") || digits.startsWith("00") -> {
-                val intlDigits = if (digits.startsWith("00")) digits.substring(2) else digits
-                when {
-                    intlDigits.length in 7..15 && intlDigits in index.exactDigits -> intlDigits
-                    // Only fall back to a bare 10-digit stored entry (no country code) so
-                    // explicit country codes like +44 never collide with +91 entries.
-                    intlDigits.length >= 10 ->
-                        index.last10ToExact[intlDigits.takeLast(10)]?.takeIf { it.length == 10 }
-                    else -> null
-                }
-            }
             digits.length == 12 && digits.startsWith("91") ->
                 index.last10ToExact[digits.takeLast(10)]?.takeIf { it.length == 10 }
             else -> null

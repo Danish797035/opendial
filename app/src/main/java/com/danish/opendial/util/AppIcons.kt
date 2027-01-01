@@ -24,10 +24,12 @@ object AppIcons {
         IconOption("pink", "Rose", ".IconPink")
     )
 
+    private val applyLock = Any()
+
     fun option(id: String): IconOption = options.firstOrNull { it.id == id } ?: options.first()
 
     /** Returns true when the launcher aliases were toggled without leaving duplicate entries. */
-    fun apply(context: Context, id: String): Boolean {
+    fun apply(context: Context, id: String): Boolean = synchronized(applyLock) {
         val target = option(id)
         val pm = context.packageManager
         val pkg = context.packageName
@@ -51,7 +53,7 @@ object AppIcons {
                 PackageManager.DONT_KILL_APP
             )
         } catch (_: Exception) {
-            return false
+            return@synchronized false
         }
 
         val disabled = mutableListOf<IconOption>()
@@ -72,6 +74,7 @@ object AppIcons {
 
         if (disableFailed) {
             // Roll back so we don't silently leave multiple launcher aliases enabled.
+            var anyRestoreFailed = false
             for (opt in disabled) {
                 try {
                     pm.setComponentEnabledSetting(
@@ -80,10 +83,12 @@ object AppIcons {
                         PackageManager.DONT_KILL_APP
                     )
                 } catch (_: Exception) {
+                    anyRestoreFailed = true
                 }
             }
             val prevTarget = prevStates[target.id] ?: PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
-            if (prevTarget != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+            // Keep target enabled if any restore failed so the app never disappears from the launcher.
+            if (!anyRestoreFailed && prevTarget != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
                 try {
                     pm.setComponentEnabledSetting(
                         targetComp,
@@ -93,8 +98,8 @@ object AppIcons {
                 } catch (_: Exception) {
                 }
             }
-            return false
+            return@synchronized false
         }
-        return true
+        true
     }
 }

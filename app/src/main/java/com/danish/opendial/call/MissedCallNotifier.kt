@@ -27,9 +27,15 @@ object MissedCallNotifier {
     private val countLock = Any()
     private val missedCounts = mutableMapOf<String, Int>()
 
+    private fun canonicalTag(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.equals("unknown", ignoreCase = true)) return "unknown"
+        return com.danish.opendial.util.CallbackReminderLogic.normalizeNumber(trimmed).ifBlank { trimmed }
+    }
+
     fun show(context: Context, number: String, displayName: String?) {
         val cleanNumber = number.trim()
-        val tag = cleanNumber.ifBlank { "unknown" }
+        val tag = canonicalTag(cleanNumber)
         val encodedTag = Uri.encode(tag)
         val label = displayName?.takeIf { it.isNotBlank() }
             ?: cleanNumber.ifBlank { "Unknown caller" }
@@ -132,15 +138,16 @@ object MissedCallNotifier {
     }
 
     fun dismiss(context: Context, notificationId: Int, tag: String? = null) {
-        if (tag != null) {
+        val resolvedTag = tag?.let { canonicalTag(it) }
+        if (resolvedTag != null) {
             synchronized(countLock) {
-                missedCounts.remove(tag)
+                missedCounts.remove(resolvedTag)
             }
         }
         try {
             val manager = context.getSystemService(NotificationManager::class.java)
-            if (tag != null) {
-                manager?.cancel(tag, notificationId)
+            if (resolvedTag != null) {
+                manager?.cancel(resolvedTag, notificationId)
             } else {
                 manager?.cancel(notificationId)
             }

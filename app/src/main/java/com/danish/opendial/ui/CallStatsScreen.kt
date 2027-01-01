@@ -23,11 +23,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import java.util.Calendar
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +52,17 @@ import com.danish.opendial.ui.components.TopBar
 import com.danish.opendial.ui.theme.LocalUiStyle
 import com.danish.opendial.util.CallStats
 
+private fun startOfCalendarDaysAgo(nowMillis: Long, daysAgo: Int): Long {
+    val cal = Calendar.getInstance()
+    cal.timeInMillis = nowMillis
+    cal.set(Calendar.HOUR_OF_DAY, 0)
+    cal.set(Calendar.MINUTE, 0)
+    cal.set(Calendar.SECOND, 0)
+    cal.set(Calendar.MILLISECOND, 0)
+    if (daysAgo != 0) cal.add(Calendar.DAY_OF_YEAR, -daysAgo)
+    return cal.timeInMillis
+}
+
 /**
  * 100% offline Call Stats dashboard showing talk time, direction breakdown,
  * answered rate, 24-hour activity chart, peak hour, and Top 5 callers.
@@ -57,12 +75,21 @@ fun CallStatsScreen(
 ) {
     val callLog by vm.callLog.collectAsState()
     var range by remember { mutableStateOf("7d") }
-    val now = remember(callLog) { System.currentTimeMillis() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(60_000L)
+            }
+        }
+    }
     val since = remember(range, now) {
         when (range) {
             "1d" -> CallStats.startOfTodayMillis(now)
-            "7d" -> CallStats.startOfTodayMillis(now) - 6L * 86_400_000L
-            "30d" -> CallStats.startOfTodayMillis(now) - 29L * 86_400_000L
+            "7d" -> startOfCalendarDaysAgo(now, 6)
+            "30d" -> startOfCalendarDaysAgo(now, 29)
             else -> 0L
         }
     }
