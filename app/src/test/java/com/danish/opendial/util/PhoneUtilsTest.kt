@@ -93,4 +93,15 @@ class PhoneUtilsTest {
         assertEquals("Mon", PhoneUtils.daysSummary(0b0000001))
         assertEquals("Mon, Wed, Sun", PhoneUtils.daysSummary(0b1000101))
     }
+
+    @Test
+    fun formatDisplayNumberFormatsIndianNumbersAndPreservesOthers() {
+        assertEquals("+91 92793 81223", PhoneUtils.formatDisplayNumber("+919279381223"))
+        assertEquals("+91 92793 81223", PhoneUtils.formatDisplayNumber("919279381223"))
+        assertEquals("92793 81223", PhoneUtils.formatDisplayNumber("9279381223"))
+        assertEquals("Bobby", PhoneUtils.formatDisplayNumber("Bobby"))
+        assertEquals("+1 415 555 1234", PhoneUtils.formatDisplayNumber("+1 415 555 1234"))
+        assertEquals("+14155551234", PhoneUtils.formatDisplayNumber("+14155551234"))
+        assertEquals("", PhoneUtils.formatDisplayNumber("   "))
+    }
 }

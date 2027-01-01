@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Calendar
+import java.util.UUID
 
 /**
  * Local-only store for the customisation features: per-contact call screens,
@@ -19,15 +20,46 @@ class CustomizationStore(context: Context) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun load(): CustomizationData = parseData(readRoot())
+    init {
+        BackgroundManager.registerFilesDir(app)
+    }
+
+    fun load(): CustomizationData = synchronized(LOCK) {
+        parseData(readRootLocked())
+    }
 
     fun save(data: CustomizationData) {
+        synchronized(LOCK) {
+            saveLocked(data)
+        }
+    }
+
+    private fun saveLocked(data: CustomizationData) {
         prefs.edit().putString(KEY_DATA, dataToJson(data).toString()).apply()
     }
 
-    private fun mutate(block: (CustomizationData) -> CustomizationData): CustomizationData {
-        val updated = block(load())
-        save(updated)
+    private fun mutate(block: (CustomizationData) -> CustomizationData): CustomizationData =
+        synchronized(LOCK) {
+            val updated = block(parseData(readRootLocked()))
+            saveLocked(updated)
+            updated
+        }
+
+    private inline fun mutateWithCleanup(
+        crossinline findPrevious: (CustomizationData) -> List<String?>,
+        crossinline transform: (CustomizationData) -> CustomizationData
+    ): CustomizationData {
+        val (updated, candidates) = synchronized(LOCK) {
+            val current = parseData(readRootLocked())
+            val prevPaths = findPrevious(current)
+            val next = transform(current)
+            saveLocked(next)
+            next to prevPaths
+        }
+        // Delete orphaned media strictly after the updated JSON has been saved.
+        candidates.forEach { path ->
+            if (!path.isNullOrBlank()) deleteQuietly(path, updated)
+        }
         return updated
     }
 
@@ -78,7 +110,7 @@ class CustomizationStore(context: Context) {
     }
 
     fun addBlockedPrefix(rawRule: String): CustomizationData {
-        val rule = SpamShield.normalizeRule(rawRule)
+        val rule = SpamShield.normalizeRule(rawRule).take(MAX_PREFIX_LEN)
         if (rule.isEmpty()) return load()
         return mutate { data ->
             val next = if (rule in data.blockedPrefixes) data.blockedPrefixes else data.blockedPrefixes + rule
@@ -101,7 +133,7 @@ class CustomizationStore(context: Context) {
         updateSettings {
             it.copy(
                 quickRejectMessages = messages
-                    .map { msg -> msg.trim() }
+                    .map { msg -> msg.trim().take(MAX_QUICK_REJECT_LEN) }
                     .filter { msg -> msg.isNotEmpty() }
                     .distinct()
                     .take(10)
@@ -115,7 +147,7 @@ class CustomizationStore(context: Context) {
         number: String,
         transform: (ContactCustom) -> ContactCustom
     ): CustomizationData {
-        val key = keyOf(number)
+        val key = keyOf(number).take(MAX_NUMBER_LEN)
         if (key.isEmpty()) return data
         val existing = data.contacts.firstOrNull { it.number == key } ?: ContactCustom(key)
         val updated = transform(existing)
@@ -124,54 +156,66 @@ class CustomizationStore(context: Context) {
         return data.copy(contacts = contacts)
     }
 
-    fun setContactBackground(number: String, type: BackgroundType, path: String?): CustomizationData {
-        val previous = load().contacts.firstOrNull { it.number == keyOf(number) }?.backgroundPath
-        val updated = mutate {
-            upsertContact(it, number) { c -> c.copy(backgroundType = type, backgroundPath = path) }
-        }
-        if (!previous.isNullOrBlank() && previous != path) deleteQuietly(previous)
-        return updated
-    }
-
-    fun removeContactBackground(number: String): CustomizationData {
-        val previous = load().contacts.firstOrNull { it.number == keyOf(number) }?.backgroundPath
-        val updated = mutate {
-            upsertContact(it, number) { c ->
-                c.copy(backgroundType = BackgroundType.NONE, backgroundPath = null)
+    fun setContactBackground(number: String, type: BackgroundType, path: String?): CustomizationData =
+        mutateWithCleanup(
+            findPrevious = { data ->
+                listOf(data.contacts.firstOrNull { it.number == keyOf(number) }?.backgroundPath)
+                    .filterNot { it == path }
+            },
+            transform = { data ->
+                upsertContact(data, number) { c -> c.copy(backgroundType = type, backgroundPath = path) }
             }
-        }
-        if (!previous.isNullOrBlank()) deleteQuietly(previous)
-        return updated
-    }
+        )
 
-    fun setContactRingtone(number: String, path: String, isVideo: Boolean): CustomizationData {
-        val previous = load().contacts.firstOrNull { it.number == keyOf(number) }
-            ?.let { if (isVideo) it.videoRingtonePath else it.ringtonePath }
-        val updated = mutate {
-            upsertContact(it, number) { c ->
-                if (isVideo) c.copy(videoRingtonePath = path) else c.copy(ringtonePath = path)
+    fun removeContactBackground(number: String): CustomizationData =
+        mutateWithCleanup(
+            findPrevious = { data ->
+                listOf(data.contacts.firstOrNull { it.number == keyOf(number) }?.backgroundPath)
+            },
+            transform = { data ->
+                upsertContact(data, number) { c ->
+                    c.copy(backgroundType = BackgroundType.NONE, backgroundPath = null)
+                }
             }
-        }
-        if (!previous.isNullOrBlank() && previous != path) deleteQuietly(previous)
-        return updated
-    }
+        )
 
-    fun clearContactRingtone(number: String, isVideo: Boolean): CustomizationData {
-        val previous = load().contacts.firstOrNull { it.number == keyOf(number) }
-            ?.let { if (isVideo) it.videoRingtonePath else it.ringtonePath }
-        val updated = mutate {
-            upsertContact(it, number) { c ->
-                if (isVideo) c.copy(videoRingtonePath = null) else c.copy(ringtonePath = null)
+    fun setContactRingtone(number: String, path: String, isVideo: Boolean): CustomizationData =
+        mutateWithCleanup(
+            findPrevious = { data ->
+                listOf(
+                    data.contacts.firstOrNull { it.number == keyOf(number) }
+                        ?.let { if (isVideo) it.videoRingtonePath else it.ringtonePath }
+                ).filterNot { it == path }
+            },
+            transform = { data ->
+                upsertContact(data, number) { c ->
+                    if (isVideo) c.copy(videoRingtonePath = path) else c.copy(ringtonePath = path)
+                }
             }
-        }
-        if (!previous.isNullOrBlank()) deleteQuietly(previous)
-        return updated
-    }
+        )
+
+    fun clearContactRingtone(number: String, isVideo: Boolean): CustomizationData =
+        mutateWithCleanup(
+            findPrevious = { data ->
+                listOf(
+                    data.contacts.firstOrNull { it.number == keyOf(number) }
+                        ?.let { if (isVideo) it.videoRingtonePath else it.ringtonePath }
+                )
+            },
+            transform = { data ->
+                upsertContact(data, number) { c ->
+                    if (isVideo) c.copy(videoRingtonePath = null) else c.copy(ringtonePath = null)
+                }
+            }
+        )
 
     fun setContactStatus(number: String, emoji: String, text: String): CustomizationData =
         mutate {
             upsertContact(it, number) { c ->
-                c.copy(statusEmoji = emoji.trim(), statusText = text.trim())
+                c.copy(
+                    statusEmoji = emoji.trim().take(MAX_STATUS_EMOJI_LEN),
+                    statusText = text.trim().take(MAX_STATUS_TEXT_LEN)
+                )
             }
         }
 
@@ -182,82 +226,104 @@ class CustomizationStore(context: Context) {
 
     fun setContactGroup(number: String, groupId: String?): CustomizationData =
         mutate {
-            upsertContact(it, number) { c -> c.copy(groupId = groupId?.takeIf { g -> g.isNotBlank() }) }
+            upsertContact(it, number) { c ->
+                c.copy(groupId = groupId?.trim()?.take(MAX_ID_LEN)?.takeIf { g -> g.isNotBlank() })
+            }
         }
 
     fun removeContactCustom(number: String): CustomizationData {
-        val existing = load().contacts.firstOrNull { it.number == keyOf(number) }
-        existing?.backgroundPath?.let { deleteQuietly(it) }
-        existing?.ringtonePath?.let { deleteQuietly(it) }
-        existing?.videoRingtonePath?.let { deleteQuietly(it) }
-        return mutate { data ->
-            data.copy(contacts = data.contacts.filterNot { it.number == keyOf(number) })
-        }
+        val key = keyOf(number)
+        return mutateWithCleanup(
+            findPrevious = { data ->
+                val existing = data.contacts.firstOrNull { it.number == key }
+                listOf(existing?.backgroundPath, existing?.ringtonePath, existing?.videoRingtonePath)
+            },
+            transform = { data ->
+                data.copy(contacts = data.contacts.filterNot { it.number == key })
+            }
+        )
     }
 
     // ---- groups ----------------------------------------------------------
 
     fun addGroup(name: String, numbers: List<String>): CustomizationData =
         mutate { data ->
+            require(data.groups.size < MAX_GROUPS) { "Maximum number of groups reached ($MAX_GROUPS)" }
             val group = CallGroup(
-                id = "g" + System.currentTimeMillis().toString(36),
-                name = name.trim(),
-                numbers = numbers.map { keyOf(it) }.filter { it.isNotEmpty() }.distinct()
+                id = "g_${UUID.randomUUID().toString().take(8)}",
+                name = name.trim().take(MAX_NAME_LEN),
+                numbers = numbers.map { keyOf(it).take(MAX_NUMBER_LEN) }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                    .take(MAX_NUMBERS_PER_GROUP)
             )
             data.copy(groups = data.groups + group)
         }
 
     fun updateGroup(group: CallGroup): CustomizationData =
         mutate { data ->
-            data.copy(groups = data.groups.map { if (it.id == group.id) group else it })
-        }
-
-    fun setGroupBackground(groupId: String, type: BackgroundType, path: String?): CustomizationData {
-        val previous = load().groups.firstOrNull { it.id == groupId }?.backgroundPath
-        val updated = mutate { data ->
-            data.copy(groups = data.groups.map { g ->
-                if (g.id == groupId) g.copy(backgroundType = type, backgroundPath = path) else g
-            })
-        }
-        if (!previous.isNullOrBlank() && previous != path) deleteQuietly(previous)
-        return updated
-    }
-
-    fun removeGroupBackground(groupId: String): CustomizationData {
-        val previous = load().groups.firstOrNull { it.id == groupId }?.backgroundPath
-        val updated = mutate { data ->
-            data.copy(groups = data.groups.map { g ->
-                if (g.id == groupId) g.copy(backgroundType = BackgroundType.NONE, backgroundPath = null) else g
-            })
-        }
-        if (!previous.isNullOrBlank()) deleteQuietly(previous)
-        return updated
-    }
-
-    fun setGroupRingtone(groupId: String, path: String?): CustomizationData {
-        val previous = load().groups.firstOrNull { it.id == groupId }?.ringtonePath
-        val updated = mutate { data ->
-            data.copy(groups = data.groups.map { g ->
-                if (g.id == groupId) g.copy(ringtonePath = path) else g
-            })
-        }
-        if (!previous.isNullOrBlank() && previous != path) deleteQuietly(previous)
-        return updated
-    }
-
-    fun removeGroup(groupId: String): CustomizationData {
-        val previous = load().groups.firstOrNull { it.id == groupId }
-        previous?.backgroundPath?.let { deleteQuietly(it) }
-        previous?.ringtonePath?.let { deleteQuietly(it) }
-        val updated = mutate { data ->
-            data.copy(
-                groups = data.groups.filterNot { it.id == groupId },
-                contacts = data.contacts.map { c -> if (c.groupId == groupId) c.copy(groupId = null) else c }
-                    .filterNot { it.isEmpty }
+            val sanitized = group.copy(
+                name = group.name.trim().take(MAX_NAME_LEN),
+                numbers = group.numbers.map { keyOf(it).take(MAX_NUMBER_LEN) }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                    .take(MAX_NUMBERS_PER_GROUP)
             )
+            data.copy(groups = data.groups.map { if (it.id == group.id) sanitized else it })
         }
-        return updated
-    }
+
+    fun setGroupBackground(groupId: String, type: BackgroundType, path: String?): CustomizationData =
+        mutateWithCleanup(
+            findPrevious = { data ->
+                listOf(data.groups.firstOrNull { it.id == groupId }?.backgroundPath)
+                    .filterNot { it == path }
+            },
+            transform = { data ->
+                data.copy(groups = data.groups.map { g ->
+                    if (g.id == groupId) g.copy(backgroundType = type, backgroundPath = path) else g
+                })
+            }
+        )
+
+    fun removeGroupBackground(groupId: String): CustomizationData =
+        mutateWithCleanup(
+            findPrevious = { data ->
+                listOf(data.groups.firstOrNull { it.id == groupId }?.backgroundPath)
+            },
+            transform = { data ->
+                data.copy(groups = data.groups.map { g ->
+                    if (g.id == groupId) g.copy(backgroundType = BackgroundType.NONE, backgroundPath = null) else g
+                })
+            }
+        )
+
+    fun setGroupRingtone(groupId: String, path: String?): CustomizationData =
+        mutateWithCleanup(
+            findPrevious = { data ->
+                listOf(data.groups.firstOrNull { it.id == groupId }?.ringtonePath)
+                    .filterNot { it == path }
+            },
+            transform = { data ->
+                data.copy(groups = data.groups.map { g ->
+                    if (g.id == groupId) g.copy(ringtonePath = path) else g
+                })
+            }
+        )
+
+    fun removeGroup(groupId: String): CustomizationData =
+        mutateWithCleanup(
+            findPrevious = { data ->
+                val previous = data.groups.firstOrNull { it.id == groupId }
+                listOf(previous?.backgroundPath, previous?.ringtonePath)
+            },
+            transform = { data ->
+                data.copy(
+                    groups = data.groups.filterNot { it.id == groupId },
+                    contacts = data.contacts.map { c -> if (c.groupId == groupId) c.copy(groupId = null) else c }
+                        .filterNot { it.isEmpty }
+                )
+            }
+        )
 
     // ---- profiles --------------------------------------------------------
 
@@ -269,9 +335,10 @@ class CustomizationStore(context: Context) {
         action: String = "none"
     ): CustomizationData =
         mutate { data ->
+            require(data.profiles.size < MAX_PROFILES) { "Maximum number of profiles reached ($MAX_PROFILES)" }
             val profile = CallProfile(
-                id = "p" + System.currentTimeMillis().toString(36),
-                name = name.trim().ifEmpty { "Profile" },
+                id = "p_${UUID.randomUUID().toString().take(8)}",
+                name = name.trim().take(MAX_NAME_LEN).ifEmpty { "Profile" },
                 startHour = startHour.coerceIn(0, 23),
                 endHour = endHour.coerceIn(0, 23),
                 daysMask = daysMask and 0x7F,
@@ -282,50 +349,64 @@ class CustomizationStore(context: Context) {
 
     fun updateProfile(profile: CallProfile): CustomizationData =
         mutate { data ->
+            val sanitized = profile.copy(
+                name = profile.name.trim().take(MAX_NAME_LEN).ifEmpty { "Profile" },
+                startHour = profile.startHour.coerceIn(0, 23),
+                endHour = profile.endHour.coerceIn(0, 23),
+                daysMask = profile.daysMask and 0x7F,
+                action = normalizeAction(profile.action)
+            )
             data.copy(profiles = data.profiles.map {
-                if (it.id == profile.id) profile.copy(action = normalizeAction(profile.action)) else it
+                if (it.id == profile.id) sanitized else it
             })
         }
 
-    fun setProfileBackground(profileId: String, type: BackgroundType, path: String?): CustomizationData {
-        val previous = load().profiles.firstOrNull { it.id == profileId }?.backgroundPath
-        val updated = mutate { data ->
-            data.copy(profiles = data.profiles.map { p ->
-                if (p.id == profileId) p.copy(backgroundType = type, backgroundPath = path) else p
-            })
-        }
-        if (!previous.isNullOrBlank() && previous != path) deleteQuietly(previous)
-        return updated
-    }
+    fun setProfileBackground(profileId: String, type: BackgroundType, path: String?): CustomizationData =
+        mutateWithCleanup(
+            findPrevious = { data ->
+                listOf(data.profiles.firstOrNull { it.id == profileId }?.backgroundPath)
+                    .filterNot { it == path }
+            },
+            transform = { data ->
+                data.copy(profiles = data.profiles.map { p ->
+                    if (p.id == profileId) p.copy(backgroundType = type, backgroundPath = path) else p
+                })
+            }
+        )
 
-    fun removeProfileBackground(profileId: String): CustomizationData {
-        val previous = load().profiles.firstOrNull { it.id == profileId }?.backgroundPath
-        val updated = mutate { data ->
-            data.copy(profiles = data.profiles.map { p ->
-                if (p.id == profileId) p.copy(backgroundType = BackgroundType.NONE, backgroundPath = null) else p
-            })
-        }
-        if (!previous.isNullOrBlank()) deleteQuietly(previous)
-        return updated
-    }
+    fun removeProfileBackground(profileId: String): CustomizationData =
+        mutateWithCleanup(
+            findPrevious = { data ->
+                listOf(data.profiles.firstOrNull { it.id == profileId }?.backgroundPath)
+            },
+            transform = { data ->
+                data.copy(profiles = data.profiles.map { p ->
+                    if (p.id == profileId) p.copy(backgroundType = BackgroundType.NONE, backgroundPath = null) else p
+                })
+            }
+        )
 
-    fun setProfileRingtone(profileId: String, path: String?): CustomizationData {
-        val previous = load().profiles.firstOrNull { it.id == profileId }?.ringtonePath
-        val updated = mutate { data ->
-            data.copy(profiles = data.profiles.map { p ->
-                if (p.id == profileId) p.copy(ringtonePath = path) else p
-            })
-        }
-        if (!previous.isNullOrBlank() && previous != path) deleteQuietly(previous)
-        return updated
-    }
+    fun setProfileRingtone(profileId: String, path: String?): CustomizationData =
+        mutateWithCleanup(
+            findPrevious = { data ->
+                listOf(data.profiles.firstOrNull { it.id == profileId }?.ringtonePath)
+                    .filterNot { it == path }
+            },
+            transform = { data ->
+                data.copy(profiles = data.profiles.map { p ->
+                    if (p.id == profileId) p.copy(ringtonePath = path) else p
+                })
+            }
+        )
 
-    fun removeProfile(profileId: String): CustomizationData {
-        val previous = load().profiles.firstOrNull { it.id == profileId }
-        previous?.backgroundPath?.let { deleteQuietly(it) }
-        previous?.ringtonePath?.let { deleteQuietly(it) }
-        return mutate { data -> data.copy(profiles = data.profiles.filterNot { it.id == profileId }) }
-    }
+    fun removeProfile(profileId: String): CustomizationData =
+        mutateWithCleanup(
+            findPrevious = { data ->
+                val previous = data.profiles.firstOrNull { it.id == profileId }
+                listOf(previous?.backgroundPath, previous?.ringtonePath)
+            },
+            transform = { data -> data.copy(profiles = data.profiles.filterNot { it.id == profileId }) }
+        )
 
     // ---- resolution ------------------------------------------------------
 
@@ -339,39 +420,42 @@ class CustomizationStore(context: Context) {
         rawNumber: String,
         nowMillis: Long = System.currentTimeMillis()
     ): ResolvedCall {
+        BackgroundManager.registerFilesDir(context)
         val data = load()
         val key = keyOf(rawNumber)
         val settings = data.settings
         val contact = data.contacts.firstOrNull { it.number == key }
 
-        var ringtone = contact?.ringtonePath?.takeIf { exists(it) }
-        var videoRingtone = contact?.videoRingtonePath?.takeIf { exists(it) }
+        var ringtone = contact?.ringtonePath?.takeIf { isSafeAppFile(it) }
+        var videoRingtone = contact?.videoRingtonePath?.takeIf { isSafeAppFile(it) }
 
         val group = data.groups.firstOrNull { g ->
             g.id == contact?.groupId || (key.isNotEmpty() && key in g.numbers)
         }
-        if (ringtone == null) ringtone = group?.ringtonePath?.takeIf { exists(it) }
+        if (ringtone == null) ringtone = group?.ringtonePath?.takeIf { isSafeAppFile(it) }
 
         var bgType = BackgroundType.NONE
         var bgPath: String? = null
 
-        if (contact != null && contact.hasBackground && isUsableBackground(contact.backgroundType, contact.backgroundPath)) {
+        if (contact != null && contact.hasBackground && isUsableBackground(contact.backgroundType, contact.backgroundPath, context)) {
             bgType = contact.backgroundType
             bgPath = contact.backgroundPath
         } else {
-            if (group != null && group.hasBackground && isUsableBackground(group.backgroundType, group.backgroundPath)) {
+            if (group != null && group.hasBackground && isUsableBackground(group.backgroundType, group.backgroundPath, context)) {
                 bgType = group.backgroundType
                 bgPath = group.backgroundPath
             } else {
                 val profile = data.profiles.firstOrNull { p ->
-                    p.enabled && p.hasBackground && isUsableBackground(p.backgroundType, p.backgroundPath) && matchesProfile(p, nowMillis)
+                    p.enabled && p.hasBackground &&
+                        isUsableBackground(p.backgroundType, p.backgroundPath, context) &&
+                        matchesProfile(p, nowMillis)
                 }
                 if (profile != null) {
                     bgType = profile.backgroundType
                     bgPath = profile.backgroundPath
                 } else {
                     val default = PrefsStore(context).getBackground()
-                    if (default.type != BackgroundType.NONE && isUsableBackground(default.type, default.path)) {
+                    if (default.type != BackgroundType.NONE && isUsableBackground(default.type, default.path, context)) {
                         bgType = default.type
                         bgPath = default.path
                     }
@@ -381,7 +465,7 @@ class CustomizationStore(context: Context) {
 
         if (ringtone == null) {
             val profile = data.profiles.firstOrNull { p ->
-                p.enabled && p.hasRingtone && exists(p.ringtonePath) && matchesProfile(p, nowMillis)
+                p.enabled && p.hasRingtone && isSafeAppFile(p.ringtonePath) && matchesProfile(p, nowMillis)
             }
             ringtone = profile?.ringtonePath
         }
@@ -429,58 +513,154 @@ class CustomizationStore(context: Context) {
 
     // ---- backup ----------------------------------------------------------
 
-    fun exportJson(): JSONObject = dataToJson(load())
+    fun exportJson(): JSONObject = synchronized(LOCK) {
+        dataToJson(parseData(readRootLocked()))
+    }
 
-    /** Validates and stores customisation data from a backup. Throws on malformed input. */
-    fun importJson(root: JSONObject?) {
-        if (root == null) return
-        val raw = parseData(root)
-        val sanitized = raw.copy(
-            settings = normalizeSettings(raw.settings),
+    /**
+     * Validates and sanitizes customisation JSON without mutating stored prefs.
+     * Requires at least one recognized top-level OpenDial key so `{}` never wipes data.
+     */
+    internal fun prepareImport(
+        root: JSONObject?,
+        extraAllowedPaths: Set<String> = emptySet()
+    ): CustomizationData? {
+        if (root == null) return null
+        require(RECOGNIZED_TOP_KEYS.any { root.has(it) }) {
+            "Unrecognized customization backup block"
+        }
+        val raw = parseData(root, applyImportCaps = true)
+        val allowedCanonical = if (extraAllowedPaths.isEmpty()) emptySet() else {
+            extraAllowedPaths.mapNotNullTo(HashSet()) { canonicalOrNull(it) }
+        }
+        fun isAllowedFile(path: String?): Boolean {
+            if (path.isNullOrBlank()) return false
+            if (!isInsideFilesDir(app, path)) return false
+            if (exists(path)) return true
+            val canonical = canonicalOrNull(path) ?: return false
+            return canonical in allowedCanonical
+        }
+        fun sanitizeBg(type: BackgroundType, path: String?): String? = when (type) {
+            BackgroundType.NONE -> null
+            BackgroundType.GRADIENT -> path?.takeIf { it.isNotBlank() }
+            else -> path?.takeIf { isAllowedFile(it) }
+        }
+        return raw.copy(
+            settings = normalizeSettings(raw.settings).let { s ->
+                s.copy(defaultRingtoneUri = s.defaultRingtoneUri.takeIf { isAllowedFile(it) }.orEmpty())
+            },
             contacts = raw.contacts.map { c ->
-                val bgPath = sanitizeBackgroundPath(c.backgroundType, c.backgroundPath)
+                val bgPath = sanitizeBg(c.backgroundType, c.backgroundPath)
                 val keepBg = c.backgroundType != BackgroundType.NONE && bgPath != null
                 c.copy(
                     backgroundType = if (keepBg) c.backgroundType else BackgroundType.NONE,
                     backgroundPath = if (keepBg) bgPath else null,
-                    ringtonePath = c.ringtonePath?.takeIf { exists(it) },
-                    videoRingtonePath = c.videoRingtonePath?.takeIf { exists(it) }
+                    ringtonePath = c.ringtonePath?.takeIf { isAllowedFile(it) },
+                    videoRingtonePath = c.videoRingtonePath?.takeIf { isAllowedFile(it) }
                 )
             }.filterNot { it.isEmpty },
             groups = raw.groups.mapNotNull { g ->
-                val path = sanitizeBackgroundPath(g.backgroundType, g.backgroundPath)
+                val path = sanitizeBg(g.backgroundType, g.backgroundPath)
                 if (g.name.isBlank()) null
                 else g.copy(
                     backgroundType = if (g.hasBackground && path != null) g.backgroundType else BackgroundType.NONE,
                     backgroundPath = if (g.hasBackground) path else null,
-                    ringtonePath = g.ringtonePath?.takeIf { exists(it) }
+                    ringtonePath = g.ringtonePath?.takeIf { isAllowedFile(it) }
                 )
             },
             profiles = raw.profiles.mapNotNull { p ->
-                val path = sanitizeBackgroundPath(p.backgroundType, p.backgroundPath)
+                val path = sanitizeBg(p.backgroundType, p.backgroundPath)
                 if (p.name.isBlank()) null
                 else p.copy(
                     backgroundType = if (p.hasBackground && path != null) p.backgroundType else BackgroundType.NONE,
                     backgroundPath = if (p.hasBackground) path else null,
-                    ringtonePath = p.ringtonePath?.takeIf { exists(it) }
+                    ringtonePath = p.ringtonePath?.takeIf { isAllowedFile(it) }
                 )
             }
         )
-        save(sanitized)
+    }
+
+    /** Validates and stores customisation data from a backup. Throws on malformed input. */
+    fun importJson(root: JSONObject?) {
+        if (root == null) return
+        synchronized(LOCK) {
+            val sanitized = prepareImport(root) ?: return
+            saveLocked(sanitized)
+        }
+    }
+
+    private fun isSafeAppFile(path: String?): Boolean = isInsideFilesDir(app, path) && exists(path)
+
+    private fun deleteQuietly(path: String, currentData: CustomizationData? = null) {
+        if (!isInsideFilesDir(app, path)) return
+        try {
+            val f = File(path)
+            val canonical = f.canonicalPath
+            val defaultBgCanonical = File(app.filesDir, "call_background").canonicalPath
+            if (canonical == defaultBgCanonical) return
+
+            val data = currentData ?: load()
+            if (isPathReferenced(canonical, data)) return
+            val defaultBgPath = PrefsStore(app).getBackground().path
+            if (!defaultBgPath.isNullOrBlank() && canonicalOrNull(defaultBgPath) == canonical) return
+
+            if (f.exists() && f.isFile) f.delete()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun isPathReferenced(canonical: String, data: CustomizationData): Boolean {
+        fun matches(candidate: String?): Boolean =
+            !candidate.isNullOrBlank() && canonicalOrNull(candidate) == canonical
+
+        if (matches(data.settings.defaultRingtoneUri)) return true
+        for (c in data.contacts) {
+            if (matches(c.backgroundPath) || matches(c.ringtonePath) || matches(c.videoRingtonePath)) return true
+        }
+        for (g in data.groups) {
+            if (matches(g.backgroundPath) || matches(g.ringtonePath)) return true
+        }
+        for (p in data.profiles) {
+            if (matches(p.backgroundPath) || matches(p.ringtonePath)) return true
+        }
+        return false
     }
 
     // ---- JSON helpers ----------------------------------------------------
 
-    private fun readRoot(): JSONObject? {
+    private fun readRootLocked(): JSONObject? {
         val raw = prefs.getString(KEY_DATA, null) ?: return null
         return try {
             JSONObject(raw)
         } catch (_: Exception) {
+            // Preserve the unreadable blob so a subsequent save never destroys it silently.
+            try {
+                prefs.edit().putString(KEY_DATA_CORRUPT, raw).apply()
+            } catch (_: Exception) {
+            }
             null
         }
     }
 
     companion object {
+        private val LOCK = Any()
+
+        private val RECOGNIZED_TOP_KEYS = setOf(
+            "settings", "contacts", "groups", "profiles", "blockedNumbers", "blockedPrefixes"
+        )
+
+        private const val MAX_GROUPS = 100
+        private const val MAX_PROFILES = 100
+        private const val MAX_NUMBERS_PER_GROUP = 500
+        private const val MAX_NUMBER_LEN = 64
+        private const val MAX_NAME_LEN = 120
+        private const val MAX_ID_LEN = 64
+        private const val MAX_PATH_LEN = 512
+        private const val MAX_STATUS_TEXT_LEN = 120
+        private const val MAX_STATUS_EMOJI_LEN = 16
+        private const val MAX_PREFIX_LEN = 64
+        private const val MAX_QUICK_REJECT_LEN = 200
+
         val DEFAULT_QUICK_REJECT_MESSAGES = listOf(
             "Can't talk now. Call me later.",
             "I'm busy right now.",
@@ -509,6 +689,19 @@ class CustomizationStore(context: Context) {
 
         private const val PREFS_NAME = "opendial_customization"
         private const val KEY_DATA = "customization_v1"
+        private const val KEY_DATA_CORRUPT = "customization_v1_corrupt"
+
+        private fun optCleanString(obj: JSONObject, key: String, fallback: String = ""): String =
+            if (obj.isNull(key)) fallback else obj.optString(key, fallback)
+
+        private fun optCleanArrayString(arr: JSONArray, index: Int): String =
+            if (arr.isNull(index)) "" else arr.optString(index, "")
+
+        private fun canonicalOrNull(path: String): String? = try {
+            File(path).canonicalPath
+        } catch (_: Exception) {
+            null
+        }
 
         fun keyOf(rawNumber: String): String {
             val digits = PhoneUtils.normalize(rawNumber)
@@ -556,26 +749,15 @@ class CustomizationStore(context: Context) {
             )
         }
 
-        private fun exists(path: String?): Boolean = !path.isNullOrBlank() && File(path).exists()
+        private fun exists(path: String?): Boolean = !path.isNullOrBlank() && File(path).isFile
 
-        fun isUsableBackground(type: BackgroundType, path: String?): Boolean = when (type) {
+        private fun isInsideFilesDir(context: Context, path: String?): Boolean =
+            BackgroundManager.isInsideFilesDir(context, path)
+
+        fun isUsableBackground(type: BackgroundType, path: String?, context: Context? = null): Boolean = when (type) {
             BackgroundType.NONE -> false
             BackgroundType.GRADIENT -> !path.isNullOrBlank()
-            else -> exists(path)
-        }
-
-        private fun sanitizeBackgroundPath(type: BackgroundType, path: String?): String? = when (type) {
-            BackgroundType.NONE -> null
-            BackgroundType.GRADIENT -> path?.takeIf { it.isNotBlank() }
-            else -> path?.takeIf { exists(it) }
-        }
-
-        private fun deleteQuietly(path: String) {
-            try {
-                val f = File(path)
-                if (f.exists() && f.parentFile != null) f.delete()
-            } catch (_: Exception) {
-            }
+            else -> exists(path) && (context == null || isInsideFilesDir(context, path))
         }
 
         /** Serialises customisation data for prefs and backups. Internal for unit tests. */
@@ -680,15 +862,15 @@ class CustomizationStore(context: Context) {
         }
 
         /** Tolerantly parses stored / backed-up customisation JSON. Internal for unit tests. */
-        internal fun parseData(root: JSONObject?): CustomizationData {
+        internal fun parseData(root: JSONObject?, applyImportCaps: Boolean = false): CustomizationData {
             if (root == null) return CustomizationData()
             val o = root.optJSONObject("settings") ?: JSONObject()
             val rawSettings = AppCustomSettings(
                 autoRedial = o.optBoolean("autoRedial", false),
                 autoRedialIntervalMs = o.optInt("autoRedialIntervalMs", 5000),
                 autoRedialMaxCount = o.optInt("autoRedialMaxCount", 3),
-                answerStyle = o.optString("answerStyle", "two_button"),
-                appIcon = o.optString("appIcon", "default").ifBlank { "default" },
+                answerStyle = optCleanString(o, "answerStyle", "two_button"),
+                appIcon = optCleanString(o, "appIcon", "default").ifBlank { "default" },
                 callScreenEnabled = o.optBoolean("callScreenEnabled", true),
                 blurRadius = o.optInt("blurRadius", 8),
                 tintPercent = o.optInt("tintPercent", 35),
@@ -697,18 +879,18 @@ class CustomizationStore(context: Context) {
                 showFullScreenAfterAnswer = o.optBoolean("showFullScreenAfterAnswer", true),
                 afterCallSummary = o.optBoolean("afterCallSummary", true),
                 callEndedSummary = o.optBoolean("callEndedSummary", false),
-                voicemailNumber = o.optString("voicemailNumber", "").trim(),
-                defaultRingtoneUri = o.optString("defaultRingtoneUri", "").trim(),
-                callWaitingSound = o.optString("callWaitingSound", "default").ifBlank { "default" },
+                voicemailNumber = optCleanString(o, "voicemailNumber", "").trim().take(MAX_NUMBER_LEN),
+                defaultRingtoneUri = optCleanString(o, "defaultRingtoneUri", "").trim().take(MAX_PATH_LEN),
+                callWaitingSound = optCleanString(o, "callWaitingSound", "default").trim().take(64).ifBlank { "default" },
                 recentlyDeletedDays = o.optInt("recentlyDeletedDays", 30),
                 vibrateOnAnswer = o.optBoolean("vibrateOnAnswer", true),
                 appRingerEnabled = o.optBoolean("appRingerEnabled", true),
-                answerGesture = o.optString("answerGesture", "style").ifBlank { "style" },
-                dialPadLook = o.optString("dialPadLook", "dock").ifBlank { "dock" },
+                answerGesture = optCleanString(o, "answerGesture", "style").ifBlank { "style" },
+                dialPadLook = optCleanString(o, "dialPadLook", "dock").ifBlank { "dock" },
                 dialPadKeySize = o.optInt("dialPadKeySize", 56),
                 dialPadDigitSize = o.optInt("dialPadDigitSize", 22),
                 dialPadGap = o.optInt("dialPadGap", 6),
-                dialPadShape = o.optString("dialPadShape", "rounded").ifBlank { "rounded" },
+                dialPadShape = optCleanString(o, "dialPadShape", "rounded").ifBlank { "rounded" },
                 dialPadShowLetters = o.optBoolean("dialPadShowLetters", false),
                 dialPadHaptic = o.optBoolean("dialPadHaptic", true),
                 dialPadLetterSize = o.optInt("dialPadLetterSize", 9),
@@ -717,9 +899,9 @@ class CustomizationStore(context: Context) {
                 dialPadTopPadding = o.optInt("dialPadTopPadding", 4),
                 dialPadBottomPadding = o.optInt("dialPadBottomPadding", 4),
                 dialPadCorner = o.optInt("dialPadCorner", 34),
-                dialPadKeyStyle = o.optString("dialPadKeyStyle", "tonal").ifBlank { "tonal" },
-                dialPadBackground = o.optString("dialPadBackground", "auto").ifBlank { "auto" },
-                dialPadFont = o.optString("dialPadFont", "inter").ifBlank { "inter" },
+                dialPadKeyStyle = optCleanString(o, "dialPadKeyStyle", "tonal").ifBlank { "tonal" },
+                dialPadBackground = optCleanString(o, "dialPadBackground", "auto").ifBlank { "auto" },
+                dialPadFont = optCleanString(o, "dialPadFont", "inter").ifBlank { "inter" },
                 dialPadShowNumberCard = o.optBoolean("dialPadShowNumberCard", true),
                 dialPadShowSuggestion = o.optBoolean("dialPadShowSuggestion", true),
                 dialPadVerticalPosition = o.optInt("dialPadVerticalPosition", 100),
@@ -728,100 +910,106 @@ class CustomizationStore(context: Context) {
                 quickRejectMessages = buildList {
                     val arr = o.optJSONArray("quickRejectMessages") ?: JSONArray()
                     for (i in 0 until minOf(arr.length(), 10)) {
-                        val m = arr.optString(i).trim()
+                        val m = optCleanArrayString(arr, i).trim().take(MAX_QUICK_REJECT_LEN)
                         if (m.isNotEmpty()) add(m)
                     }
                 }.distinct()
             )
 
             val contacts = mutableListOf<ContactCustom>()
+            val seenContacts = HashSet<String>()
             val contactsArray = root.optJSONArray("contacts") ?: JSONArray()
             for (i in 0 until minOf(contactsArray.length(), 5_000)) {
                 val c = contactsArray.optJSONObject(i) ?: continue
-                val number = c.optString("number").trim()
-                if (number.isEmpty()) continue
-                fun optPath(name: String): String? {
-                    if (c.isNull(name)) return null
-                    return c.optString(name).trim().takeIf { it.isNotEmpty() }
-                }
+                val number = keyOf(optCleanString(c, "number")).take(MAX_NUMBER_LEN)
+                if (number.isEmpty() || !seenContacts.add(number)) continue
+                fun optPath(name: String): String? =
+                    optCleanString(c, name).trim().take(MAX_PATH_LEN).takeIf { it.isNotEmpty() }
                 contacts.add(
                     ContactCustom(
                         number = number,
-                        backgroundType = BackgroundType.fromKey(c.optString("backgroundType", "none")),
+                        backgroundType = BackgroundType.fromKey(optCleanString(c, "backgroundType", "none")),
                         backgroundPath = optPath("backgroundPath"),
                         ringtonePath = optPath("ringtonePath"),
                         videoRingtonePath = optPath("videoRingtonePath"),
-                        statusText = c.optString("statusText").trim(),
-                        statusEmoji = c.optString("statusEmoji").trim(),
-                        groupId = if (c.isNull("groupId")) null else c.optString("groupId").trim().takeIf { it.isNotEmpty() }
+                        statusText = optCleanString(c, "statusText").trim().take(MAX_STATUS_TEXT_LEN),
+                        statusEmoji = optCleanString(c, "statusEmoji").trim().take(MAX_STATUS_EMOJI_LEN),
+                        groupId = optCleanString(c, "groupId").trim().take(MAX_ID_LEN).takeIf { it.isNotEmpty() }
                     )
                 )
             }
 
             val groups = mutableListOf<CallGroup>()
+            val seenGroupIds = HashSet<String>()
             val groupsArray = root.optJSONArray("groups") ?: JSONArray()
-            for (i in 0 until minOf(groupsArray.length(), 500)) {
+            val groupLimit = if (applyImportCaps) minOf(groupsArray.length(), MAX_GROUPS) else groupsArray.length()
+            for (i in 0 until groupLimit) {
                 val g = groupsArray.optJSONObject(i) ?: continue
-                val name = g.optString("name").trim()
+                val name = optCleanString(g, "name").trim().take(MAX_NAME_LEN)
                 if (name.isEmpty()) continue
+                val id = optCleanString(g, "id").trim().take(MAX_ID_LEN).ifBlank { "g$i" }
+                if (!seenGroupIds.add(id)) continue
                 val numbersArray = g.optJSONArray("numbers") ?: JSONArray()
+                val seenNums = HashSet<String>()
                 val numbers = buildList {
-                    for (j in 0 until minOf(numbersArray.length(), 5_000)) {
-                        val n = numbersArray.optString(j).trim()
-                        if (n.isNotEmpty()) add(n)
+                    for (j in 0 until minOf(numbersArray.length(), MAX_NUMBERS_PER_GROUP)) {
+                        val n = keyOf(optCleanArrayString(numbersArray, j)).take(MAX_NUMBER_LEN)
+                        if (n.isNotEmpty() && seenNums.add(n)) add(n)
                     }
                 }
                 groups.add(
                     CallGroup(
-                        id = g.optString("id").ifBlank { "g$i" },
+                        id = id,
                         name = name,
                         numbers = numbers,
-                        backgroundType = BackgroundType.fromKey(g.optString("backgroundType", "none")),
-                        backgroundPath = if (g.isNull("backgroundPath")) null
-                        else g.optString("backgroundPath").trim().takeIf { it.isNotEmpty() },
-                        ringtonePath = if (g.isNull("ringtonePath")) null
-                        else g.optString("ringtonePath").trim().takeIf { it.isNotEmpty() }
+                        backgroundType = BackgroundType.fromKey(optCleanString(g, "backgroundType", "none")),
+                        backgroundPath = optCleanString(g, "backgroundPath").trim().take(MAX_PATH_LEN).takeIf { it.isNotEmpty() },
+                        ringtonePath = optCleanString(g, "ringtonePath").trim().take(MAX_PATH_LEN).takeIf { it.isNotEmpty() }
                     )
                 )
             }
 
             val profiles = mutableListOf<CallProfile>()
+            val seenProfileIds = HashSet<String>()
             val profilesArray = root.optJSONArray("profiles") ?: JSONArray()
-            for (i in 0 until minOf(profilesArray.length(), 500)) {
+            val profileLimit = if (applyImportCaps) minOf(profilesArray.length(), MAX_PROFILES) else profilesArray.length()
+            for (i in 0 until profileLimit) {
                 val p = profilesArray.optJSONObject(i) ?: continue
-                val name = p.optString("name").trim()
+                val name = optCleanString(p, "name").trim().take(MAX_NAME_LEN)
                 if (name.isEmpty()) continue
+                val id = optCleanString(p, "id").trim().take(MAX_ID_LEN).ifBlank { "p$i" }
+                if (!seenProfileIds.add(id)) continue
                 profiles.add(
                     CallProfile(
-                        id = p.optString("id").ifBlank { "p$i" },
+                        id = id,
                         name = name,
                         startHour = p.optInt("startHour", 22).coerceIn(0, 23),
                         endHour = p.optInt("endHour", 7).coerceIn(0, 23),
                         daysMask = p.optInt("daysMask", 0x7F) and 0x7F,
-                        backgroundType = BackgroundType.fromKey(p.optString("backgroundType", "none")),
-                        backgroundPath = if (p.isNull("backgroundPath")) null
-                        else p.optString("backgroundPath").trim().takeIf { it.isNotEmpty() },
+                        backgroundType = BackgroundType.fromKey(optCleanString(p, "backgroundType", "none")),
+                        backgroundPath = optCleanString(p, "backgroundPath").trim().take(MAX_PATH_LEN).takeIf { it.isNotEmpty() },
                         enabled = p.optBoolean("enabled", true),
-                        action = normalizeAction(p.optString("action", "none")),
-                        ringtonePath = if (p.isNull("ringtonePath")) null
-                        else p.optString("ringtonePath").trim().takeIf { it.isNotEmpty() },
+                        action = normalizeAction(optCleanString(p, "action", "none")),
+                        ringtonePath = optCleanString(p, "ringtonePath").trim().take(MAX_PATH_LEN).takeIf { it.isNotEmpty() },
                         vibrate = p.optBoolean("vibrate", true)
                     )
                 )
             }
 
             val blocked = mutableListOf<String>()
+            val seenBlocked = HashSet<String>()
             val blockedArray = root.optJSONArray("blockedNumbers") ?: JSONArray()
             for (i in 0 until minOf(blockedArray.length(), 5_000)) {
-                val n = blockedArray.optString(i).trim()
-                if (n.isNotEmpty()) blocked.add(n)
+                val n = keyOf(optCleanArrayString(blockedArray, i)).take(MAX_NUMBER_LEN)
+                if (n.isNotEmpty() && seenBlocked.add(n)) blocked.add(n)
             }
 
             val prefixes = mutableListOf<String>()
+            val seenPrefixes = HashSet<String>()
             val prefixesArray = root.optJSONArray("blockedPrefixes") ?: JSONArray()
             for (i in 0 until minOf(prefixesArray.length(), 500)) {
-                val r = SpamShield.normalizeRule(prefixesArray.optString(i))
-                if (r.isNotEmpty()) prefixes.add(r)
+                val r = SpamShield.normalizeRule(optCleanArrayString(prefixesArray, i)).take(MAX_PREFIX_LEN)
+                if (r.isNotEmpty() && seenPrefixes.add(r)) prefixes.add(r)
             }
 
             return CustomizationData(
@@ -829,8 +1017,8 @@ class CustomizationStore(context: Context) {
                 contacts = contacts,
                 groups = groups,
                 profiles = profiles,
-                blockedNumbers = blocked.distinct(),
-                blockedPrefixes = prefixes.distinct()
+                blockedNumbers = blocked,
+                blockedPrefixes = prefixes
             )
         }
     }

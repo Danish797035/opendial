@@ -3,19 +3,41 @@ package com.danish.opendial.data
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
+import com.danish.opendial.util.PhoneUtils
+import com.danish.opendial.util.TabConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.OutputStream
 
 object BackupManager {
 
     private const val SCHEMA_VERSION = 2
-    private const val MAX_BACKUP_CHARS = 40_000_000
+    private const val MAX_BACKUP_CHARS = 12_000_000
     private const val MAX_FAVOURITES = 2_000
     private const val MAX_NOTES = 5_000
     private const val MAX_DELETED = 5_000
+    private const val MAX_NUMBER_LEN = 64
+    private const val MAX_NAME_LEN = 120
+    private const val MAX_NOTE_TEXT_LEN = 32_768
+    private const val MAX_ACCENT_LEN = 40
+    private val VALID_CALL_TYPES = setOf(0, 1, 2, 3, 4, 5, 6, 7)
+
+    internal fun optCleanString(obj: JSONObject, key: String, fallback: String = ""): String =
+        if (obj.isNull(key)) fallback else obj.optString(key, fallback)
+
+    internal fun openOutputStreamWithFallback(context: Context, uri: Uri): OutputStream? {
+        val resolver = context.applicationContext.contentResolver
+        return try {
+            resolver.openOutputStream(uri, "wt")
+        } catch (_: IllegalArgumentException) {
+            resolver.openOutputStream(uri, "w")
+        } catch (_: UnsupportedOperationException) {
+            resolver.openOutputStream(uri, "w")
+        }
+    }
 
     data class ImportSummary(
         val favourites: Int,
@@ -42,7 +64,8 @@ object BackupManager {
         val backgroundImageBase64: String?,
         val deleted: List<RecentlyDeletedRepository.DeletedCall>,
         val customization: JSONObject?,
-        val uiPrefs: UiPrefs?
+        val uiPrefs: UiPrefs?,
+        val backgroundType: BackgroundType = BackgroundType.NONE
     )
 
     /** Builds the complete backup document from already-loaded local data. */
@@ -110,6 +133,9 @@ object BackupManager {
             JSONObject()
                 .put("blackTheme", uiPrefs.blackTheme)
                 .put("accentColor", uiPrefs.accentColor)
+                .put("tabOrder", uiPrefs.tabOrder)
+                .put("hiddenTabs", uiPrefs.hiddenTabs)
+                .put("defaultTab", uiPrefs.defaultTab)
                 .put("dialPadTone", uiPrefs.dialPadTone)
                 .put("showOperator", uiPrefs.showOperator)
                 .put("swipeToCall", uiPrefs.swipeToCall)
@@ -118,6 +144,17 @@ object BackupManager {
                 .put("contactImageBackground", uiPrefs.contactImageBackground)
                 .put("disableProximity", uiPrefs.disableProximity)
                 .put("callbackSimCheck", uiPrefs.callbackSimCheck)
+                .put("dynamicColor", uiPrefs.dynamicColor)
+                .put("uiDensity", uiPrefs.uiDensity)
+                .put("listCardStyle", uiPrefs.listCardStyle)
+                .put("uiFontScale", uiPrefs.uiFontScale)
+                .put("uiCornerStyle", uiPrefs.uiCornerStyle)
+                .put("bottomBarStyle", uiPrefs.bottomBarStyle)
+                .put("vibrateOnConnect", uiPrefs.vibrateOnConnect)
+                .put("vibrateOnDisconnect", uiPrefs.vibrateOnDisconnect)
+                .put("callLimitMinutes", uiPrefs.callLimitMinutes)
+                .put("raiseToEarAnswer", uiPrefs.raiseToEarAnswer)
+                .put("lockPrivateSections", uiPrefs.lockPrivateSections)
         )
 
         val deletedArray = JSONArray()
@@ -149,74 +186,96 @@ object BackupManager {
     ): ParsedBackup {
         if (text.length > MAX_BACKUP_CHARS) error("Backup file is too large")
         val root = JSONObject(text)
-        if (root.optString("app") != "OpenDial") error("This is not an OpenDial backup file")
-        val schema = root.optInt("schema", -1)
+        if (optCleanString(root, "app") != "OpenDial") error("This is not an OpenDial backup file")
+        val rawSchema = root.opt("schema")
+        val schema = if (rawSchema is Int) rawSchema else -1
         if (schema != 1 && schema != SCHEMA_VERSION) error("Unsupported backup schema version")
 
+        val safeNow = now.coerceAtLeast(0L)
+
         val favourites = mutableListOf<Favourite>()
+        val seenFavKeys = HashSet<String>()
+        val favouriteNormNumbers = HashSet<String>()
         val favouritesArray = root.optJSONArray("favourites") ?: JSONArray()
         for (i in 0 until minOf(favouritesArray.length(), MAX_FAVOURITES)) {
             val o = favouritesArray.optJSONObject(i) ?: continue
-            val number = o.optString("number").trim()
+            val number = optCleanString(o, "number").trim().take(MAX_NUMBER_LEN)
             if (number.isEmpty()) continue
-            val name = o.optString("name").trim().ifEmpty { number }
-            favourites.add(Favourite(o.optLong("contactId", -1L), name, number))
+            val contactId = o.optLong("contactId", -1L)
+            val normNum = PhoneUtils.normalize(number).ifEmpty { number }
+            if (!seenFavKeys.add("$contactId:$normNum")) continue
+            val name = optCleanString(o, "name").trim().take(MAX_NAME_LEN).ifEmpty { number }
+            favourites.add(Favourite(contactId, name, number))
+            favouriteNormNumbers.add(normNum)
         }
-        val favouriteNumbers = favourites.map { it.number }.toSet()
 
         val speedDial = mutableMapOf<Int, String>()
         val speedObject = root.optJSONObject("speedDial") ?: JSONObject()
         for (key in 2..9) {
-            val number = speedObject.optString(key.toString()).trim()
-            if (number.isNotEmpty() && number in favouriteNumbers) speedDial[key] = number
+            val number = optCleanString(speedObject, key.toString()).trim().take(MAX_NUMBER_LEN)
+            val normNum = PhoneUtils.normalize(number).ifEmpty { number }
+            if (number.isNotEmpty() && normNum in favouriteNormNumbers) speedDial[key] = number
         }
 
         val notes = mutableListOf<Note>()
         val notesArray = root.optJSONArray("notes") ?: JSONArray()
         for (i in 0 until minOf(notesArray.length(), MAX_NOTES)) {
             val o = notesArray.optJSONObject(i) ?: continue
-            val body = o.optString("text").trim()
+            val body = optCleanString(o, "text").trim().take(MAX_NOTE_TEXT_LEN)
             if (body.isEmpty()) continue
             notes.add(
                 Note(
                     id = 0L,
-                    number = o.optString("number").trim(),
-                    name = o.optString("name").trim(),
+                    number = optCleanString(o, "number").trim().take(MAX_NUMBER_LEN),
+                    name = optCleanString(o, "name").trim().take(MAX_NAME_LEN),
                     text = body,
-                    createdAt = o.optLong("createdAt", now),
-                    reminderAt = o.optLong("reminderAt", 0L)
+                    createdAt = o.optLong("createdAt", safeNow).let { if (it < 0L) safeNow else it },
+                    reminderAt = o.optLong("reminderAt", 0L).coerceAtLeast(0L)
                 )
             )
         }
 
-        val theme = root.optString("themeMode", "system").let {
+        val theme = optCleanString(root, "themeMode", "system").let {
             if (it == "light" || it == "dark" || it == "system") it else "system"
         }
 
+        var backgroundType = BackgroundType.NONE
         var gradientWallpaperId: String? = null
         var backgroundImageBase64: String? = null
         val backgroundObject = root.optJSONObject("background")
-        if (backgroundObject != null && backgroundObject.optString("type") == "gradient") {
-            gradientWallpaperId = backgroundObject.optString("wallpaperId").trim().takeIf { it.isNotEmpty() }
-        }
-        if (backgroundObject != null && backgroundObject.optString("type") == "image") {
-            val encoded = backgroundObject.optString("imageBase64")
-            if (encoded.isNotEmpty()) backgroundImageBase64 = encoded
+        if (backgroundObject != null) {
+            backgroundType = BackgroundType.fromKey(optCleanString(backgroundObject, "type", "none"))
+            if (backgroundType == BackgroundType.GRADIENT) {
+                gradientWallpaperId = optCleanString(backgroundObject, "wallpaperId")
+                    .trim()
+                    .take(120)
+                    .takeIf { it.isNotEmpty() }
+            }
+            if (backgroundType == BackgroundType.IMAGE) {
+                val encoded = optCleanString(backgroundObject, "imageBase64")
+                if (encoded.isNotEmpty()) backgroundImageBase64 = encoded
+            }
         }
 
         val deleted = mutableListOf<RecentlyDeletedRepository.DeletedCall>()
         val deletedArray = root.optJSONArray("recentlyDeleted") ?: JSONArray()
         for (i in 0 until minOf(deletedArray.length(), MAX_DELETED)) {
             val o = deletedArray.optJSONObject(i) ?: continue
+            val number = optCleanString(o, "number").trim().take(MAX_NUMBER_LEN)
+            if (number.isEmpty()) continue
+            val rawType = o.optInt("type", 0)
             deleted.add(
                 RecentlyDeletedRepository.DeletedCall(
                     id = 0L,
-                    number = o.optString("number").trim(),
-                    cachedName = if (o.isNull("cachedName")) null else o.optString("cachedName").trim(),
-                    date = o.optLong("date", 0L),
-                    durationSec = o.optLong("duration", 0L),
-                    type = o.optInt("type", 0),
-                    deletedAt = o.optLong("deletedAt", now)
+                    number = number,
+                    cachedName = optCleanString(o, "cachedName")
+                        .trim()
+                        .take(MAX_NAME_LEN)
+                        .takeIf { it.isNotEmpty() },
+                    date = o.optLong("date", 0L).coerceIn(0L, safeNow),
+                    durationSec = o.optLong("duration", 0L).coerceAtLeast(0L),
+                    type = if (rawType in VALID_CALL_TYPES) rawType else 0,
+                    deletedAt = o.optLong("deletedAt", safeNow).coerceIn(0L, safeNow)
                 )
             )
         }
@@ -225,6 +284,14 @@ object BackupManager {
         val uiObject = root.optJSONObject("uiPrefs")
         val importedUi = uiObject?.let { o ->
             val defaults = UiPrefs()
+            val rawOrder = optCleanString(o, "tabOrder", "")
+            val rawHidden = optCleanString(o, "hiddenTabs", "")
+            val rawDefault = optCleanString(o, "defaultTab", defaults.defaultTab)
+            val tabCfg = TabConfig.normalize(
+                TabConfig.decodeOrder(rawOrder),
+                TabConfig.decodeHidden(rawHidden),
+                rawDefault
+            )
             UiPrefs(
                 blackTheme = o.optBoolean("blackTheme", defaults.blackTheme),
                 dialPadTone = o.optBoolean("dialPadTone", defaults.dialPadTone),
@@ -235,7 +302,35 @@ object BackupManager {
                 contactImageBackground = o.optBoolean("contactImageBackground", defaults.contactImageBackground),
                 disableProximity = o.optBoolean("disableProximity", defaults.disableProximity),
                 callbackSimCheck = o.optBoolean("callbackSimCheck", defaults.callbackSimCheck),
-                accentColor = o.optString("accentColor", defaults.accentColor).ifBlank { defaults.accentColor }
+                accentColor = optCleanString(o, "accentColor", defaults.accentColor)
+                    .trim()
+                    .take(MAX_ACCENT_LEN)
+                    .ifBlank { defaults.accentColor },
+                tabOrder = if (rawOrder.isBlank()) defaults.tabOrder else TabConfig.encodeOrder(tabCfg.order),
+                hiddenTabs = if (rawHidden.isBlank()) defaults.hiddenTabs else TabConfig.encodeHidden(tabCfg.hidden),
+                defaultTab = tabCfg.effectiveDefaultTab,
+                dynamicColor = o.optBoolean("dynamicColor", defaults.dynamicColor),
+                uiDensity = com.danish.opendial.util.UiStyleConfig.normalizeDensity(
+                    optCleanString(o, "uiDensity", defaults.uiDensity)
+                ),
+                listCardStyle = com.danish.opendial.util.UiStyleConfig.normalizeCardStyle(
+                    optCleanString(o, "listCardStyle", defaults.listCardStyle)
+                ),
+                uiFontScale = com.danish.opendial.util.UiStyleConfig.normalizeFontScale(
+                    optCleanString(o, "uiFontScale", defaults.uiFontScale)
+                ),
+                uiCornerStyle = com.danish.opendial.util.UiStyleConfig.normalizeCornerStyle(
+                    optCleanString(o, "uiCornerStyle", defaults.uiCornerStyle)
+                ),
+                bottomBarStyle = com.danish.opendial.util.UiStyleConfig.normalizeBottomBar(
+                    optCleanString(o, "bottomBarStyle", defaults.bottomBarStyle)
+                ),
+                vibrateOnConnect = o.optBoolean("vibrateOnConnect", defaults.vibrateOnConnect),
+                vibrateOnDisconnect = o.optBoolean("vibrateOnDisconnect", defaults.vibrateOnDisconnect),
+                callLimitMinutes = o.optInt("callLimitMinutes", defaults.callLimitMinutes)
+                    .takeIf { it in setOf(0, 5, 10, 15, 30, 60) } ?: 0,
+                raiseToEarAnswer = o.optBoolean("raiseToEarAnswer", defaults.raiseToEarAnswer),
+                lockPrivateSections = o.optBoolean("lockPrivateSections", defaults.lockPrivateSections)
             )
         }
 
@@ -248,13 +343,15 @@ object BackupManager {
             backgroundImageBase64 = backgroundImageBase64,
             deleted = deleted,
             customization = customization,
-            uiPrefs = importedUi
+            uiPrefs = importedUi,
+            backgroundType = backgroundType
         )
     }
 
     suspend fun export(context: Context, uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val app = context.applicationContext
+            BackgroundManager.registerFilesDir(app)
             val prefs = PrefsStore(app)
             val notesRepo = NotesRepository.get(app)
             val customStore = CustomizationStore(app)
@@ -267,6 +364,7 @@ object BackupManager {
             if (background.type == BackgroundType.IMAGE && background.path != null) {
                 val imageFile = File(background.path)
                 if (imageFile.exists() && imageFile.isFile &&
+                    BackgroundManager.isInsideFilesDir(app, imageFile.path) &&
                     imageFile.length() in 1..BackgroundManager.MAX_BACKUP_IMAGE_BYTES
                 ) {
                     backgroundImageBase64 = Base64.encodeToString(imageFile.readBytes(), Base64.NO_WRAP)
@@ -286,35 +384,57 @@ object BackupManager {
                 themeMode = prefs.themeMode
             )
 
-            val output = app.contentResolver.openOutputStream(uri, "wt")
+            val serialized = root.toString(2)
+            if (serialized.length > MAX_BACKUP_CHARS) {
+                error("Backup is too large to export (max $MAX_BACKUP_CHARS characters)")
+            }
+            val output = openOutputStreamWithFallback(app, uri)
                 ?: error("Could not open the backup destination")
             output.bufferedWriter(Charsets.UTF_8).use { writer ->
-                writer.write(root.toString(2))
+                writer.write(serialized)
             }
+            Result.success(Unit)
+        } catch (e: OutOfMemoryError) {
+            Result.failure(IllegalStateException("Backup is too large to export", e))
+        } catch (e: StackOverflowError) {
+            Result.failure(IllegalStateException("Backup data is too deeply nested", e))
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
     suspend fun import(context: Context, uri: Uri): Result<ImportSummary> = withContext(Dispatchers.IO) {
-        runCatching {
+        try {
             val app = context.applicationContext
-            val text = app.contentResolver.openInputStream(uri)
-                ?.bufferedReader(Charsets.UTF_8)
-                ?.use { it.readText() }
-                ?: error("Could not read the backup file")
+            BackgroundManager.registerFilesDir(app)
+            val text = app.contentResolver.openInputStream(uri)?.use { stream ->
+                readBoundedUtf8(stream, MAX_BACKUP_CHARS)
+            } ?: error("Could not read the backup file")
             val parsed = parseBackup(text)
 
             var imageBytes: ByteArray? = null
             var restoreBackground = false
             if (parsed.backgroundImageBase64 != null) {
+                val maxEncodedLen = ((BackgroundManager.MAX_BACKUP_IMAGE_BYTES * 4L) / 3L) + 1024L
+                if (parsed.backgroundImageBase64.length > maxEncodedLen) {
+                    error("Backup background image is too large")
+                }
                 val decoded = Base64.decode(parsed.backgroundImageBase64, Base64.DEFAULT)
                 if (decoded.size > BackgroundManager.MAX_BACKUP_IMAGE_BYTES) {
                     error("Backup background image is too large")
                 }
                 if (decoded.isNotEmpty()) {
+                    require(BackgroundManager.isValidImageBytes(decoded)) {
+                        "Backup background image is invalid or corrupted"
+                    }
                     imageBytes = decoded
                     restoreBackground = true
                 }
             }
+
+            // Pre-validate customization BEFORE mutating any store so invalid blocks never leave partial state.
+            val customStore = CustomizationStore(app)
+            val preparedCustom = parsed.customization?.let { customStore.prepareImport(it) }
 
             // Apply changes.
             val prefs = PrefsStore(app)
@@ -322,43 +442,62 @@ object BackupManager {
             prefs.saveSpeedDialNumbers(parsed.speedDial)
             prefs.themeMode = parsed.themeMode
             if (parsed.uiPrefs != null) prefs.saveUiPrefs(parsed.uiPrefs)
+            // NotesRepository.replaceAll cancels existing NoteReminders alarms before replacing rows.
             NotesRepository.get(app).replaceAll(parsed.notes)
             RecentlyDeletedRepository.get(app).replaceAll(parsed.deleted)
-            if (parsed.customization != null) {
-                try {
-                    CustomizationStore(app).importJson(parsed.customization)
-                } catch (_: Exception) {
-                    // Ignore malformed optional customisation block; core restore still succeeds.
-                }
+            if (preparedCustom != null) {
+                customStore.save(preparedCustom)
             }
 
             val target = BackgroundManager.file(app)
-            val temp = File(app.filesDir, "${target.name}.tmp")
-            if (restoreBackground && imageBytes != null) {
-                temp.writeBytes(imageBytes)
-                if (target.exists()) target.delete()
-                if (!temp.renameTo(target)) {
-                    temp.delete()
-                    error("Could not restore the background image")
+            when {
+                restoreBackground && imageBytes != null -> {
+                    BackgroundManager.writeBytesAtomic(app, target, imageBytes)
+                    prefs.saveBackground(BackgroundConfig(BackgroundType.IMAGE, target.absolutePath))
                 }
-                prefs.saveBackground(BackgroundConfig(BackgroundType.IMAGE, target.absolutePath))
-            } else {
-                BackgroundManager.remove(app)
-                if (parsed.gradientWallpaperId != null) {
+                parsed.backgroundType == BackgroundType.GRADIENT && parsed.gradientWallpaperId != null -> {
+                    BackgroundManager.remove(app)
                     prefs.saveBackground(BackgroundConfig(BackgroundType.GRADIENT, parsed.gradientWallpaperId))
                 }
+                parsed.backgroundType == BackgroundType.NONE -> {
+                    BackgroundManager.remove(app)
+                }
+                // Keep existing background untouched when backup specifies IMAGE without payload or VIDEO.
             }
 
-            val customData = CustomizationStore(app).load()
-            ImportSummary(
-                favourites = parsed.favourites.size,
-                notes = parsed.notes.size,
-                speedDial = parsed.speedDial.size,
-                hasBackground = restoreBackground || parsed.gradientWallpaperId != null,
-                customProfiles = customData.profiles.size,
-                customContacts = customData.contacts.size,
-                deletedCalls = parsed.deleted.size
+            val customData = preparedCustom ?: customStore.load()
+            Result.success(
+                ImportSummary(
+                    favourites = parsed.favourites.size,
+                    notes = parsed.notes.size,
+                    speedDial = parsed.speedDial.size,
+                    hasBackground = restoreBackground ||
+                        (parsed.backgroundType == BackgroundType.GRADIENT && parsed.gradientWallpaperId != null),
+                    customProfiles = customData.profiles.size,
+                    customContacts = customData.contacts.size,
+                    deletedCalls = parsed.deleted.size
+                )
             )
+        } catch (e: OutOfMemoryError) {
+            Result.failure(IllegalStateException("Backup file is too large to import", e))
+        } catch (e: StackOverflowError) {
+            Result.failure(IllegalStateException("Backup file is too deeply nested", e))
+        } catch (e: Exception) {
+            Result.failure(e)
         }
+    }
+
+    internal fun readBoundedUtf8(stream: java.io.InputStream, maxChars: Int): String {
+        val reader = stream.bufferedReader(Charsets.UTF_8)
+        val out = StringBuilder()
+        val buf = CharArray(8192)
+        while (true) {
+            val n = reader.read(buf)
+            if (n < 0) break
+            if (n == 0) continue
+            if (out.length + n > maxChars) error("Backup file is too large")
+            out.append(buf, 0, n)
+        }
+        return out.toString()
     }
 }

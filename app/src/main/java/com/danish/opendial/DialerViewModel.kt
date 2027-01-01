@@ -37,6 +37,8 @@ import com.danish.opendial.util.PhoneUtils
 import com.danish.opendial.util.RecentCallGroup
 import com.danish.opendial.util.RecentsGrouping
 import com.danish.opendial.util.SystemState
+import com.danish.opendial.util.WhatsAppIndex
+import com.danish.opendial.util.WhatsAppLookup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +50,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class DialerViewModel(application: Application) : AndroidViewModel(application) {
@@ -58,6 +62,9 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
     private val deletedRepo = RecentlyDeletedRepository.get(application)
 
     var contacts by mutableStateOf<List<ContactItem>>(emptyList())
+        private set
+    private var contactsByNormalized: Map<String, ContactItem> = emptyMap()
+    var whatsAppIndex by mutableStateOf(WhatsAppIndex.EMPTY)
         private set
     private val _callLog = MutableStateFlow<List<CallLogItem>>(emptyList())
     val callLog: StateFlow<List<CallLogItem>> = _callLog.asStateFlow()
@@ -100,9 +107,14 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
     private var contactsLoaded = false
     private var callLogLoaded = false
     private var contactsLoading = false
+    private var whatsAppRefreshing = false
+    private var contactsJob: Job? = null
+    private var whatsAppJob: Job? = null
+    private var notesJob: Job? = null
     private var callLogObserverJob: Job? = null
     private var callLogRefreshJob: Job? = null
     private var callLogObserveRequested = false
+    private val appIconMutex = Mutex()
 
     init {
         loadLocalPrefs()
@@ -137,7 +149,15 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
         missingCorePermissions = SystemState.missingCorePermissions(app)
 
         if (!hasContactsPermission) {
+            contactsJob?.cancel()
+            contactsJob = null
+            whatsAppJob?.cancel()
+            whatsAppJob = null
+            contactsLoading = false
+            whatsAppRefreshing = false
             contacts = emptyList()
+            contactsByNormalized = emptyMap()
+            whatsAppIndex = WhatsAppIndex.EMPTY
             contactsLoaded = false
             ContactsRepository.clearAvatarCache()
         }
@@ -163,21 +183,60 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
         loadLocalPrefs()
         custom = customStore.load()
         if (hasContactsPermission && !contactsLoaded) loadContacts()
+        else if (hasContactsPermission) refreshWhatsAppIndex()
         if (hasCallLogPermission) loadCallLog()
         loadNotes()
         loadDeleted()
     }
 
+    /** Instant O(1) lookup against the cached offline WhatsApp index. */
+    fun whatsAppPhone(rawNumber: String): String? =
+        WhatsAppLookup.resolvePhone(rawNumber, whatsAppIndex)
+
+    fun hasWhatsApp(rawNumber: String): Boolean = whatsAppPhone(rawNumber) != null
+
     fun loadContacts() {
         if (contactsLoading) return
         contactsLoading = true
-        viewModelScope.launch {
-            val list = withContext(Dispatchers.IO) {
-                ContactsRepository.loadContacts(getApplication())
+        whatsAppJob?.cancel()
+        whatsAppJob = null
+        whatsAppRefreshing = false
+        contactsJob?.cancel()
+        contactsJob = viewModelScope.launch {
+            val (list, waIndex, indexMap) = withContext(Dispatchers.IO) {
+                val app = getApplication<Application>()
+                val loaded = ContactsRepository.loadContacts(app)
+                val map = HashMap<String, ContactItem>(loaded.size * 2)
+                for (c in loaded) {
+                    if (c.normalized.isNotEmpty() && c.normalized !in map) {
+                        map[c.normalized] = c
+                    }
+                }
+                Triple(loaded, ContactsRepository.loadWhatsAppIndex(app, loaded), map)
+            }
+            if (!hasContactsPermission) {
+                contactsLoading = false
+                return@launch
             }
             contacts = list
+            contactsByNormalized = indexMap
+            whatsAppIndex = waIndex
             contactsLoaded = true
             contactsLoading = false
+        }
+    }
+
+    private fun refreshWhatsAppIndex() {
+        if (whatsAppRefreshing || contactsLoading) return
+        val snapshot = contacts
+        whatsAppRefreshing = true
+        whatsAppJob?.cancel()
+        whatsAppJob = viewModelScope.launch {
+            val waIndex = withContext(Dispatchers.IO) {
+                ContactsRepository.loadWhatsAppIndex(getApplication(), snapshot)
+            }
+            if (hasContactsPermission) whatsAppIndex = waIndex
+            whatsAppRefreshing = false
         }
     }
 
@@ -259,7 +318,8 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun loadNotes() {
-        viewModelScope.launch {
+        notesJob?.cancel()
+        notesJob = viewModelScope.launch {
             val list = withContext(Dispatchers.IO) { notesRepo.getAll() }
             notes = list
             withContext(Dispatchers.IO) { NoteReminders.rescheduleAll(getApplication(), list) }
@@ -292,33 +352,36 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
         if (number.isBlank()) return null
         val key = PhoneUtils.normalize(number)
         if (key.isEmpty()) return null
-        return contacts.firstOrNull { it.normalized == key }
+        return contactsByNormalized[key] ?: contacts.firstOrNull { it.normalized == key }
     }
 
     fun contactName(number: String): String? = findContact(number)?.name
 
+    private fun favKey(number: String): String =
+        PhoneUtils.normalize(number).ifEmpty { number.trim() }
+
     fun isFavourite(number: String): Boolean {
-        val normalized = PhoneUtils.normalize(number)
-        return favourites.any { PhoneUtils.normalize(it.number) == normalized }
+        val key = favKey(number)
+        if (key.isEmpty()) return false
+        return favourites.any { favKey(it.number) == key }
     }
 
     fun toggleFavourite(contact: ContactItem) {
-        val existing = favourites.firstOrNull {
-            PhoneUtils.normalize(it.number) == contact.normalized
-        }
+        val key = favKey(contact.number)
+        val existing = favourites.firstOrNull { favKey(it.number) == key }
         if (existing != null) removeFavourite(existing) else addFavourite(contact)
     }
 
     fun addFavourite(contact: ContactItem) {
         if (isFavourite(contact.number)) return
         favourites = favourites + Favourite(contact.contactId, contact.name, contact.number)
-        prefs.saveFavourites(favourites)
+        persistFavouritesAndSpeedDial()
     }
 
     fun removeFavourite(favourite: Favourite) {
-        val normalized = PhoneUtils.normalize(favourite.number)
-        favourites = favourites.filterNot { PhoneUtils.normalize(it.number) == normalized }
-        speedDial = speedDial.filterValues { PhoneUtils.normalize(it.number) != normalized }
+        val key = favKey(favourite.number)
+        favourites = favourites.filterNot { favKey(it.number) == key }
+        speedDial = speedDial.filterValues { favKey(it.number) != key }
         persistFavouritesAndSpeedDial()
     }
 
@@ -328,7 +391,7 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
         val item = list.removeAt(from)
         list.add(to, item)
         favourites = list
-        prefs.saveFavourites(favourites)
+        persistFavouritesAndSpeedDial()
     }
 
     fun setSpeedDial(key: Int, number: String, name: String) {
@@ -351,6 +414,7 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
     private fun persistFavouritesAndSpeedDial() {
         prefs.saveFavourites(favourites)
         prefs.saveSpeedDialNumbers(speedDial.mapValues { it.value.number })
+        com.danish.opendial.widget.QuickDialWidgetProvider.refreshAll(getApplication())
     }
 
     fun updateThemeMode(mode: String) {
@@ -444,7 +508,7 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
             uiPrefs = prefs.getUiPrefs()
             background = BackgroundConfig()
             custom = customStore.load()
-            AppIcons.apply(getApplication(), custom.settings.appIcon)
+            applyAppIconSerialized(custom.settings.appIcon)
             toast("Default settings restored")
         }
     }
@@ -690,13 +754,20 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private suspend fun applyAppIconSerialized(id: String): Boolean =
+        appIconMutex.withLock {
+            withContext(Dispatchers.IO) { AppIcons.apply(getApplication(), id) }
+        }
+
     fun applyAppIcon(id: String) {
         updateSettings { it.copy(appIcon = id) }
-        val ok = AppIcons.apply(getApplication(), id)
-        toast(
-            if (ok) "App icon changed. It may take a moment to update on the home screen."
-            else "Could not change app icon"
-        )
+        viewModelScope.launch {
+            val ok = applyAppIconSerialized(id)
+            toast(
+                if (ok) "App icon changed. It may take a moment to update on the home screen."
+                else "Could not change app icon"
+            )
+        }
     }
 
     /** Returns the active custom ringtone / video ringtone for a number, if any. */
@@ -752,10 +823,12 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
             val moved = withContext(Dispatchers.IO) {
                 var count = 0
                 items.forEach { item ->
+                    val backupId = deletedRepo.insert(item)
                     val removed = CallLogRepository.deleteFromSystem(getApplication(), item.id)
                     if (removed) {
-                        deletedRepo.insert(item)
                         count++
+                    } else if (backupId > 0L) {
+                        deletedRepo.delete(backupId)
                     }
                 }
                 count
@@ -815,10 +888,11 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
             result.onSuccess { summary ->
                 loadLocalPrefs()
                 custom = customStore.load()
+                com.danish.opendial.widget.QuickDialWidgetProvider.refreshAll(getApplication())
                 loadNotes()
                 loadDeleted()
                 loadCallLog()
-                AppIcons.apply(getApplication(), custom.settings.appIcon)
+                applyAppIconSerialized(custom.settings.appIcon)
                 toast(
                     "Backup restored: ${summary.favourites} favourites, ${summary.notes} notes, " +
                         "${summary.customProfiles} profiles, ${summary.deletedCalls} recently deleted"
@@ -826,6 +900,51 @@ class DialerViewModel(application: Application) : AndroidViewModel(application) 
             }.onFailure {
                 toast("Import failed: ${it.message ?: "unknown error"}")
             }
+        }
+    }
+
+    fun exportZipBackup(
+        uri: Uri,
+        includeMedia: Boolean,
+        includeCallLogs: Boolean,
+        onDone: (Result<Unit>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                com.danish.opendial.data.ZipBackupManager.exportZip(
+                    context = getApplication(),
+                    destination = uri,
+                    includeCallLogs = includeCallLogs,
+                    includeMedia = includeMedia
+                )
+            }
+            onDone(result)
+        }
+    }
+
+    fun importZipBackup(
+        uri: Uri,
+        restoreCallLogs: Boolean,
+        onDone: (Result<com.danish.opendial.data.ZipBackupManager.ZipSummary>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                com.danish.opendial.data.ZipBackupManager.importZip(
+                    context = getApplication(),
+                    source = uri,
+                    restoreCallLogs = restoreCallLogs
+                )
+            }
+            result.onSuccess {
+                loadLocalPrefs()
+                custom = customStore.load()
+                com.danish.opendial.widget.QuickDialWidgetProvider.refreshAll(getApplication())
+                loadNotes()
+                loadDeleted()
+                loadCallLog()
+                applyAppIconSerialized(custom.settings.appIcon)
+            }
+            onDone(result)
         }
     }
 

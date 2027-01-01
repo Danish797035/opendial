@@ -14,8 +14,10 @@ internal object CallNotificationCopy {
         isActive: Boolean,
         isHeld: Boolean,
         isDialing: Boolean,
-        callCount: Int
+        callCount: Int,
+        isDisconnecting: Boolean = false
     ): String = when {
+        isDisconnecting -> "Ending…"
         isConference -> "Conference call"
         isActive -> if (callCount > 1) "Ongoing call · $callCount calls" else "Ongoing call"
         isHeld -> "Call on hold"

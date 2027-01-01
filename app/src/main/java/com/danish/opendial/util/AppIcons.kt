@@ -24,29 +24,82 @@ object AppIcons {
         IconOption("pink", "Rose", ".IconPink")
     )
 
+    private val applyLock = Any()
+
     fun option(id: String): IconOption = options.firstOrNull { it.id == id } ?: options.first()
 
-    /** Returns true when the launcher aliases were toggled. */
-    fun apply(context: Context, id: String): Boolean {
+    /** Returns true when the launcher aliases were toggled without leaving duplicate entries. */
+    fun apply(context: Context, id: String): Boolean = synchronized(applyLock) {
         val target = option(id)
         val pm = context.packageManager
-        return try {
-            // Enable the chosen icon first so the app always has one launcher entry.
+        val pkg = context.packageName
+        fun componentFor(opt: IconOption) = ComponentName(pkg, pkg + opt.alias)
+
+        val prevStates = HashMap<String, Int>(options.size)
+        for (opt in options) {
+            prevStates[opt.id] = try {
+                pm.getComponentEnabledSetting(componentFor(opt))
+            } catch (_: Exception) {
+                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+            }
+        }
+
+        // Enable the chosen icon first so the app always has at least one launcher entry.
+        val targetComp = componentFor(target)
+        try {
             pm.setComponentEnabledSetting(
-                ComponentName(context.packageName, context.packageName + target.alias),
+                targetComp,
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                 PackageManager.DONT_KILL_APP
             )
-            options.filter { it.id != target.id }.forEach { opt ->
+        } catch (_: Exception) {
+            return@synchronized false
+        }
+
+        val disabled = mutableListOf<IconOption>()
+        var disableFailed = false
+        for (opt in options) {
+            if (opt.id == target.id) continue
+            try {
                 pm.setComponentEnabledSetting(
-                    ComponentName(context.packageName, context.packageName + opt.alias),
+                    componentFor(opt),
                     PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                     PackageManager.DONT_KILL_APP
                 )
+                disabled.add(opt)
+            } catch (_: Exception) {
+                disableFailed = true
             }
-            true
-        } catch (_: Exception) {
-            false
         }
+
+        if (disableFailed) {
+            // Roll back so we don't silently leave multiple launcher aliases enabled.
+            var anyRestoreFailed = false
+            for (opt in disabled) {
+                try {
+                    pm.setComponentEnabledSetting(
+                        componentFor(opt),
+                        prevStates[opt.id] ?: PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+                        PackageManager.DONT_KILL_APP
+                    )
+                } catch (_: Exception) {
+                    anyRestoreFailed = true
+                }
+            }
+            val prevTarget = prevStates[target.id] ?: PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+            // Keep target enabled if any restore failed so the app never disappears from the launcher.
+            if (!anyRestoreFailed && prevTarget != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                try {
+                    pm.setComponentEnabledSetting(
+                        targetComp,
+                        prevTarget,
+                        PackageManager.DONT_KILL_APP
+                    )
+                } catch (_: Exception) {
+                }
+            }
+            return@synchronized false
+        }
+        true
     }
 }

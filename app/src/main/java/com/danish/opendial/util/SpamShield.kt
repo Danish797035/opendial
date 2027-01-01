@@ -1,5 +1,7 @@
 package com.danish.opendial.util
 
+import java.util.Locale
+
 /**
  * Pure-Kotlin offline call screening policy engine.
  * Evaluates exact blocked numbers, prefix/wildcard spam rules (e.g. "140*", "+91140"),
@@ -17,6 +19,8 @@ object SpamShield {
         REJECT_PROFILE_UNKNOWN(true, "profile_reject_unknown")
     }
 
+    private val PRIVATE_LABELS: Set<String> = setOf("anonymous", "restricted", "private", "unknown")
+
     /** Common Indian/global telemarketer prefix presets offered as one-tap local rules. */
     val PRESET_RULES: List<Pair<String, String>> = listOf(
         "140*" to "Telemarketers (140)",
@@ -30,24 +34,42 @@ object SpamShield {
         if (trimmed.isEmpty()) return ""
         val digits = trimmed.filter { it.isDigit() }
         if (digits.length < 3) return ""
-        return if (digits.endsWith("*")) digits else "$digits*"
+        return "$digits*"
     }
 
     /**
      * Checks whether [number] matches a prefix rule (with or without trailing `*`).
-     * Handles Indian country-code/trunk prefixes (+91 / 0) automatically when rule has no country code.
+     * Handles Indian country-code/trunk prefixes (+91 / 0) automatically when rule has no country code,
+     * without letting local rules falsely block foreign international numbers (e.g. +1 404..., +1 800...).
      */
     fun matchesRule(number: String, rawRule: String): Boolean {
-        val digits = number.filter { it.isDigit() }
-        val prefix = rawRule.trim().filter { it.isDigit() }
+        val trimmedNumber = number.trim()
+        val trimmedRule = rawRule.trim()
+        val digits = trimmedNumber.filter { it.isDigit() }
+        val prefix = trimmedRule.filter { it.isDigit() }
         if (digits.isEmpty() || prefix.length < 3) return false
+
+        val isIntlNumber = trimmedNumber.startsWith("+") || digits.startsWith("00")
+        if (isIntlNumber) {
+            val intlDigits = if (digits.startsWith("00")) digits.substring(2) else digits
+            if (intlDigits.isEmpty()) return false
+            if (trimmedRule.startsWith("+") || trimmedRule.startsWith("00")) {
+                val intlPrefix = if (trimmedRule.startsWith("00")) prefix.substring(2) else prefix
+                return intlPrefix.length >= 3 && intlDigits.startsWith(intlPrefix)
+            }
+            if (intlDigits.length == 12 && intlDigits.startsWith("91")) {
+                return intlDigits.startsWith(prefix) || intlDigits.substring(2).startsWith(prefix)
+            }
+            return false
+        }
+
         if (digits.startsWith(prefix)) return true
-        // Strip leading country code (e.g. 91) or trunk 0 when comparing a local prefix rule.
-        val withoutTrunkZero = digits.trimStart('0')
-        if (withoutTrunkZero.startsWith(prefix)) return true
-        if (digits.length > 10) {
-            val localTen = digits.takeLast(10)
-            if (localTen.startsWith(prefix)) return true
+        // Strip only local trunk 0 (11 digits) or Indian 91 prefix (12 digits).
+        if (digits.length == 11 && digits.startsWith("0") && digits.substring(1).startsWith(prefix)) {
+            return true
+        }
+        if (digits.length == 12 && digits.startsWith("91") && digits.substring(2).startsWith(prefix)) {
+            return true
         }
         return false
     }
@@ -62,10 +84,21 @@ object SpamShield {
         isVip: Boolean,
         isKnownContact: Boolean,
         profileRejectAll: Boolean,
-        profileRejectUnknown: Boolean
+        profileRejectUnknown: Boolean,
+        isEmergency: Boolean = false,
+        isPrivateOverride: Boolean = false
     ): Decision {
+        // Never block emergency calls under any rule or profile.
+        if (isEmergency) {
+            return Decision.ALLOW
+        }
+
+        val isPrivate = isPrivateOverride ||
+            normalizedKey.isEmpty() ||
+            rawNumber.trim().lowercase(Locale.ROOT) in PRIVATE_LABELS
+
         // Explicit exact block always wins so a user can block any specific number.
-        if (normalizedKey.isNotEmpty() && normalizedKey in blockedNumbers) {
+        if (!isPrivate && normalizedKey in blockedNumbers) {
             return Decision.REJECT_BLOCKED_NUMBER
         }
 
@@ -74,7 +107,7 @@ object SpamShield {
             return Decision.ALLOW_VIP
         }
 
-        if (normalizedKey.isEmpty()) {
+        if (isPrivate) {
             return if (blockPrivateNumbers) Decision.REJECT_PRIVATE else Decision.ALLOW
         }
 

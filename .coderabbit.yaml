@@ -6,11 +6,9 @@
 # Once installed, CodeRabbit reads this file and reviews every PR / push to main.
 language: en-US
 tone_instructions: >-
-  Be concise, constructive and specific. OpenDial is a GPL-3.0 offline-only
-  Android dialer written in Kotlin + Jetpack Compose. Prioritise user-visible
-  bugs, offline/privacy regressions, Compose state mistakes, permission changes
-  and data-loss risks in backup/customization code over style nits. Reply to
-  review comments in the language the PR author used.
+  Be concise and specific. OpenDial is a GPL-3.0 offline-only Kotlin/Compose
+  dialer. Prioritize user-visible bugs, offline/privacy regressions, Compose
+  state bugs, permissions, and backup data-loss risks over style nits.
 
 reviews:
   profile: chill

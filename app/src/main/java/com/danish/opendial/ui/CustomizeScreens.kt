@@ -1,11 +1,15 @@
 package com.danish.opendial.ui
 
+import android.content.ActivityNotFoundException
+import android.net.Uri
+import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,11 +19,13 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,6 +84,7 @@ import com.danish.opendial.ui.components.SwitchRow
 import com.danish.opendial.ui.components.TextEntryDialog
 import com.danish.opendial.ui.components.TopBar
 import com.danish.opendial.ui.components.wallpaperById
+import com.danish.opendial.util.AnimatedThemeCatalog
 import com.danish.opendial.util.AnswerGestureResolve
 import com.danish.opendial.util.AppIcons
 import com.danish.opendial.util.PhoneUtils
@@ -197,6 +204,8 @@ fun profileActionLabel(action: String): String = when (action) {
 
 fun backgroundSummary(type: BackgroundType, path: String?): String = when {
     type == BackgroundType.NONE || path.isNullOrBlank() -> "Default"
+    type == BackgroundType.GRADIENT && AnimatedThemeCatalog.isAnimated(path) ->
+        "Live: ${AnimatedThemeCatalog.labelFor(path)}"
     type == BackgroundType.GRADIENT -> "Built-in: ${wallpaperById(path)?.label ?: "Gradient"}"
     type == BackgroundType.IMAGE -> "Image"
     else -> "Video"
@@ -241,11 +250,44 @@ fun CustomizeCallScreenScreen(
     onOpenProfiles: () -> Unit,
     onRequestCallScreening: () -> Unit
 ) {
+    val context = LocalContext.current
     val settings = vm.custom.settings
+    var draftBlur by remember(settings.blurRadius) { mutableStateOf(settings.blurRadius.toFloat()) }
+    var draftTint by remember(settings.tintPercent) { mutableStateOf(settings.tintPercent.toFloat()) }
     var pickerTarget by remember { mutableStateOf<String?>(null) }
     var pendingContact by remember { mutableStateOf<String?>(null) }
     var pendingPickerForContact by remember { mutableStateOf(false) }
     var showContactPicker by remember { mutableStateOf(false) }
+    var cropImageUri by remember { mutableStateOf<Uri?>(null) }
+    var trimAudioUri by remember { mutableStateOf<Uri?>(null) }
+
+    val cropPickLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) cropImageUri = uri }
+    val trimPickLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) trimAudioUri = uri }
+
+    cropImageUri?.let { uri ->
+        PortraitCropDialog(
+            sourceUri = uri,
+            onSaved = { file ->
+                vm.setBackgroundFromUri(Uri.fromFile(file), BackgroundType.IMAGE)
+                cropImageUri = null
+            },
+            onDismiss = { cropImageUri = null }
+        )
+    }
+    trimAudioUri?.let { uri ->
+        RingtoneTrimmerDialog(
+            sourceUri = uri,
+            onTrimmed = { file ->
+                vm.setDefaultRingtone(Uri.fromFile(file))
+                trimAudioUri = null
+            },
+            onDismiss = { trimAudioUri = null }
+        )
+    }
 
     val bg = vm.background
     val customized = vm.custom.contacts.filter { it.hasBackground }
@@ -262,7 +304,8 @@ fun CustomizeCallScreenScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
-                .height(186.dp)
+                .heightIn(max = 176.dp)
+                .height(176.dp)
                 .clip(RoundedCornerShape(18.dp))
         ) {
             CallBackgroundView(
@@ -270,8 +313,8 @@ fun CustomizeCallScreenScreen(
                 type = bg.type,
                 modifier = Modifier.fillMaxSize(),
                 allowVideo = false,
-                blurRadius = settings.blurRadius,
-                tintPercent = settings.tintPercent,
+                blurRadius = draftBlur.toInt(),
+                tintPercent = draftTint.toInt(),
                 wallpaperId = if (bg.type == BackgroundType.GRADIENT) bg.path else null
             )
             // Mini call overlay stays sharp on top of the blurred / tinted background.
@@ -315,7 +358,7 @@ fun CustomizeCallScreenScreen(
                 }
             }
             Text(
-                "Live preview · ${backgroundSummary(bg.type, bg.path)} · Blur ${settings.blurRadius} · Tint ${settings.tintPercent}%",
+                "Live preview · ${backgroundSummary(bg.type, bg.path)} · Blur ${draftBlur.toInt()} · Tint ${draftTint.toInt()}%",
                 color = Color.White,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Medium,
@@ -329,52 +372,83 @@ fun CustomizeCallScreenScreen(
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             )
         }
-        Column(
+        LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 32.dp)
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 32.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = { pickerTarget = "default" },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Change background") }
-                if (bg.type != BackgroundType.NONE) {
-                    OutlinedButton(onClick = { vm.removeBackground() }) { Text("Remove") }
+            item(key = "bg_actions") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { pickerTarget = "default" },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Change background") }
+                    if (bg.type != BackgroundType.NONE) {
+                        OutlinedButton(onClick = { vm.removeBackground() }) { Text("Remove") }
+                    }
                 }
-            }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                cropPickLauncher.launch(arrayOf("image/*"))
+                            } catch (_: ActivityNotFoundException) {
+                                Toast.makeText(context, "No file picker app available", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Crop 9:16 photo") }
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                trimPickLauncher.launch(arrayOf("audio/*"))
+                            } catch (_: ActivityNotFoundException) {
+                                Toast.makeText(context, "No file picker app available", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Trim ringtone") }
+                }
 
-            SectionTitle("Call groups")
-            SettingRow(
-                title = "Backgrounds for groups",
-                subtitle = "${vm.custom.groups.size} group(s) · assign one background and ringtone to many contacts",
-                iconRes = R.drawable.ic_groups,
-                onClick = onOpenGroups
-            )
-            SectionTitle("Time profiles")
-            SettingRow(
-                title = "Backgrounds by time & day",
-                subtitle = "${vm.custom.profiles.size} profile(s) · active ${vm.custom.profiles.count { it.enabled }} · can also reject calls",
-                iconRes = R.drawable.ic_schedule,
-                onClick = onOpenProfiles
-            )
-
-            SectionTitle("Assigned contacts")
-            if (customized.isEmpty()) {
-                Text(
-                    "No contact has a custom call screen yet. Pick a contact below to give them their own background, ringtone or video ringtone.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                SectionTitle("Call groups")
+                SettingRow(
+                    title = "Backgrounds for groups",
+                    subtitle = "${vm.custom.groups.size} group(s) · assign one background and ringtone to many contacts",
+                    iconRes = R.drawable.ic_groups,
+                    onClick = onOpenGroups
                 )
+                SectionTitle("Time profiles")
+                SettingRow(
+                    title = "Backgrounds by time & day",
+                    subtitle = "${vm.custom.profiles.size} profile(s) · active ${vm.custom.profiles.count { it.enabled }} · can also reject calls",
+                    iconRes = R.drawable.ic_schedule,
+                    onClick = onOpenProfiles
+                )
+
+                SectionTitle("Assigned contacts")
+            }
+            if (customized.isEmpty()) {
+                item(key = "cust_empty") {
+                    Text(
+                        "No contact has a custom call screen yet. Pick a contact below to give them their own background, ringtone or video ringtone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                    )
+                }
             } else {
-                customized.forEach { custom ->
+                itemsIndexed(customized, key = { idx, c -> "cust_${idx}_${c.number}" }) { _, custom ->
                     val contact = vm.findContact(custom.number)
                     SettingRow(
                         title = contact?.name ?: custom.number,
@@ -400,86 +474,94 @@ fun CustomizeCallScreenScreen(
                     )
                 }
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { showContactPicker = true },
-                    modifier = Modifier.fillMaxWidth()
+            item(key = "cust_options") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
-                    Icon(painterResource(R.drawable.ic_person_add), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Assign background to a contact")
+                    OutlinedButton(
+                        onClick = { showContactPicker = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(painterResource(R.drawable.ic_person_add), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Assign background to a contact")
+                    }
                 }
-            }
 
-            SectionTitle("Call screen options")
-            SwitchRow(
-                title = "Show full-screen call screen",
-                subtitle = "Off = incoming and active calls only show the notification",
-                iconRes = R.drawable.ic_call,
-                checked = settings.callScreenEnabled,
-                onCheckedChange = { checked -> vm.updateSettings { it.copy(callScreenEnabled = checked) } }
-            )
-            SwitchRow(
-                title = "Show add note",
-                subtitle = "Show the note button while a call is active",
-                iconRes = R.drawable.ic_notes,
-                checked = settings.showAddNotes,
-                onCheckedChange = { checked -> vm.updateSettings { it.copy(showAddNotes = checked) } }
-            )
-            SwitchRow(
-                title = "Show remind me",
-                subtitle = "Show the remind me button on incoming calls",
-                iconRes = R.drawable.ic_bell,
-                checked = settings.showRemindMe,
-                onCheckedChange = { checked -> vm.updateSettings { it.copy(showRemindMe = checked) } }
-            )
-            SwitchRow(
-                title = "Show full screen after answer",
-                subtitle = "Off = the call screen closes after answering and the call continues in the notification",
-                iconRes = R.drawable.ic_style,
-                checked = settings.showFullScreenAfterAnswer,
-                onCheckedChange = { checked -> vm.updateSettings { it.copy(showFullScreenAfterAnswer = checked) } }
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    "Background blur · ${settings.blurRadius}",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium
+                SectionTitle("Call screen options")
+                SwitchRow(
+                    title = "Show full-screen call screen",
+                    subtitle = "Off = incoming and active calls only show the notification",
+                    iconRes = R.drawable.ic_call,
+                    checked = settings.callScreenEnabled,
+                    onCheckedChange = { checked -> vm.updateSettings { it.copy(callScreenEnabled = checked) } }
                 )
-                Slider(
-                    value = settings.blurRadius.toFloat(),
-                    onValueChange = { value -> vm.updateSettings { it.copy(blurRadius = value.toInt()) } },
-                    valueRange = 0f..25f,
-                    steps = 24
+                SwitchRow(
+                    title = "Show add note",
+                    subtitle = "Show the note button while a call is active",
+                    iconRes = R.drawable.ic_notes,
+                    checked = settings.showAddNotes,
+                    onCheckedChange = { checked -> vm.updateSettings { it.copy(showAddNotes = checked) } }
                 )
-                Text(
-                    "Background tint · ${settings.tintPercent}%",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium
+                SwitchRow(
+                    title = "Show remind me",
+                    subtitle = "Show the remind me button on incoming calls",
+                    iconRes = R.drawable.ic_bell,
+                    checked = settings.showRemindMe,
+                    onCheckedChange = { checked -> vm.updateSettings { it.copy(showRemindMe = checked) } }
                 )
-                Slider(
-                    value = settings.tintPercent.toFloat(),
-                    onValueChange = { value -> vm.updateSettings { it.copy(tintPercent = value.toInt()) } },
-                    valueRange = 0f..80f
+                SwitchRow(
+                    title = "Show full screen after answer",
+                    subtitle = "Off = the call screen closes after answering and the call continues in the notification",
+                    iconRes = R.drawable.ic_style,
+                    checked = settings.showFullScreenAfterAnswer,
+                    onCheckedChange = { checked -> vm.updateSettings { it.copy(showFullScreenAfterAnswer = checked) } }
                 )
-                Text(
-                    "Blur and tint apply to images and videos on the call screen.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (!vm.isCallScreeningRole) {
-                InfoCard("Tip: time profiles can reject unknown or all callers. Grant OpenDial call screening access to enable automatic rejection.")
-                Row(Modifier.padding(horizontal = 16.dp)) {
-                    OutlinedButton(onClick = onRequestCallScreening) { Text("Grant call screening access") }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        "Background blur · ${draftBlur.toInt()}",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Slider(
+                        value = draftBlur,
+                        onValueChange = { draftBlur = it },
+                        onValueChangeFinished = {
+                            vm.updateSettings { it.copy(blurRadius = draftBlur.toInt()) }
+                        },
+                        valueRange = 0f..25f,
+                        steps = 24
+                    )
+                    Text(
+                        "Background tint · ${draftTint.toInt()}%",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Slider(
+                        value = draftTint,
+                        onValueChange = { draftTint = it },
+                        onValueChangeFinished = {
+                            vm.updateSettings { it.copy(tintPercent = draftTint.toInt()) }
+                        },
+                        valueRange = 0f..80f
+                    )
+                    Text(
+                        "Blur and tint apply to images and videos on the call screen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (!vm.isCallScreeningRole) {
+                    InfoCard("Tip: time profiles can reject unknown or all callers. Grant OpenDial call screening access to enable automatic rejection.")
+                    Row(Modifier.padding(horizontal = 16.dp)) {
+                        OutlinedButton(onClick = onRequestCallScreening) { Text("Grant call screening access") }
+                    }
                 }
             }
         }
@@ -556,18 +638,19 @@ fun PersonalizeScreen(
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "Personalize", onBack = onBack)
-        LivePreviewCard(
-            label = "Live preview · ${answerStyleLabel(settings.answerStyle)} · ${AnswerGestureResolve.label(settings.answerGesture, settings.answerStyle)}",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            IncomingCallPreview(style = settings.answerStyle, gesture = settings.answerGesture)
-        }
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp)
         ) {
+            LivePreviewCard(
+                label = "Live preview · ${answerStyleLabel(settings.answerStyle)} · ${AnswerGestureResolve.label(settings.answerGesture, settings.answerStyle)}",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                IncomingCallPreview(style = settings.answerStyle, gesture = settings.answerGesture)
+            }
             SettingRow(
                 title = "Answering style",
                 subtitle = answerStyleLabel(settings.answerStyle),
@@ -616,10 +699,13 @@ fun PersonalizeScreen(
             )
             SwitchRow(
                 title = "Vibrate on connect",
-                subtitle = "Vibrate once when an outgoing call is answered",
+                subtitle = "Short pulse when an outgoing call is answered (synced with Settings)",
                 iconRes = R.drawable.ic_vibration,
-                checked = settings.vibrateOnAnswer,
-                onCheckedChange = { checked -> vm.updateSettings { it.copy(vibrateOnAnswer = checked) } }
+                checked = vm.uiPrefs.vibrateOnConnect,
+                onCheckedChange = { checked ->
+                    vm.updateUiPrefs { it.copy(vibrateOnConnect = checked) }
+                    vm.updateSettings { it.copy(vibrateOnAnswer = checked) }
+                }
             )
             InfoCard("App ringer is local: OpenDial silences the system ringer only for calls that have a custom ringtone, then plays the chosen audio itself.")
         }
@@ -679,18 +765,19 @@ fun AnsweringStylesScreen(vm: DialerViewModel, onBack: () -> Unit, onOpenGesture
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "Answering style", onBack = onBack)
-        LivePreviewCard(
-            label = "Live preview · ${answerStyleLabel(current)} · ${AnswerGestureResolve.label(settings.answerGesture, current)}",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            IncomingCallPreview(style = current, gesture = settings.answerGesture)
-        }
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp)
         ) {
+            LivePreviewCard(
+                label = "Live preview · ${answerStyleLabel(current)} · ${AnswerGestureResolve.label(settings.answerGesture, current)}",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                IncomingCallPreview(style = current, gesture = settings.answerGesture)
+            }
             SettingRow(
                 title = "Call pick gesture",
                 subtitle = if (settings.answerGesture == AnswerGestureResolve.STYLE_PICK_GESTURE) {
@@ -881,18 +968,19 @@ fun AnswerGestureScreen(vm: DialerViewModel, onBack: () -> Unit) {
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "Call pick gesture", onBack = onBack)
-        LivePreviewCard(
-            label = "Live preview · ${answerGestureLabel(current)} · ${AnswerGestureResolve.label(current, settings.answerStyle)}",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            IncomingCallPreview(style = settings.answerStyle, gesture = current)
-        }
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp)
         ) {
+            LivePreviewCard(
+                label = "Live preview · ${answerGestureLabel(current)} · ${AnswerGestureResolve.label(current, settings.answerStyle)}",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                IncomingCallPreview(style = settings.answerStyle, gesture = current)
+            }
             Text(
                 "Choose how you pick up and reject incoming calls. The gesture works with every answering style — explicit gestures override a style's own swipe layout (tapping a style in Answering style switches back to Match answering style).",
                 style = MaterialTheme.typography.bodySmall,
@@ -986,18 +1074,19 @@ fun AppIconScreen(vm: DialerViewModel, onBack: () -> Unit) {
     ) {
         TopBar(title = "App icon", onBack = onBack)
         val currentOption = AppIcons.option(current)
-        LivePreviewCard(
-            label = "Live preview · ${currentOption.label}",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            AppIconLivePreview(iconId = current, label = currentOption.label)
-        }
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp)
         ) {
+            LivePreviewCard(
+                label = "Live preview · ${currentOption.label}",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                AppIconLivePreview(iconId = current, label = currentOption.label)
+            }
             Text(
                 "Pick any of the 12 icons. All icons are free. Some launchers take a few seconds (or a restart) to refresh the home-screen icon.",
                 style = MaterialTheme.typography.bodySmall,
@@ -1086,46 +1175,50 @@ fun CallStatusScreen(vm: DialerViewModel, onBack: () -> Unit) {
     ) {
         TopBar(title = "Call status", onBack = onBack)
         val sample = withStatus.firstOrNull()
-        LivePreviewCard(
-            label = if (sample != null) {
-                "Live preview · ${vm.contactName(sample.number) ?: sample.number}"
-            } else {
-                "Live preview · a contact's status on the call screen"
-            },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            CallStatusLivePreview(emoji = sample?.statusEmoji.orEmpty(), text = sample?.statusText.orEmpty())
-        }
-        Column(
+        LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 32.dp)
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 32.dp)
         ) {
-            InfoCard("Give a contact an emoji and a short status. It shows on the call screen whenever they call. Everything stays on this phone.")
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-            ) {
-                Button(
-                    onClick = { showPicker = true },
-                    modifier = Modifier.fillMaxWidth()
+            item(key = "status_header") {
+                LivePreviewCard(
+                    label = if (sample != null) {
+                        "Live preview · ${vm.contactName(sample.number) ?: sample.number}"
+                    } else {
+                        "Live preview · a contact's status on the call screen"
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
-                    Icon(painterResource(R.drawable.ic_mood), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Set status for a contact")
+                    CallStatusLivePreview(emoji = sample?.statusEmoji.orEmpty(), text = sample?.statusText.orEmpty())
+                }
+                InfoCard("Give a contact an emoji and a short status. It shows on the call screen whenever they call. Everything stays on this phone.")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Button(
+                        onClick = { showPicker = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(painterResource(R.drawable.ic_mood), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Set status for a contact")
+                    }
                 }
             }
             if (withStatus.isEmpty()) {
-                Text(
-                    "No call statuses yet.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-                )
+                item(key = "status_empty") {
+                    Text(
+                        "No call statuses yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                    )
+                }
             } else {
-                withStatus.forEach { custom ->
+                itemsIndexed(withStatus, key = { idx, c -> "status_${idx}_${c.number}" }) { _, custom ->
                     val contact = vm.findContact(custom.number)
                     SettingRow(
                         title = contact?.name ?: custom.number,
@@ -1282,7 +1375,6 @@ fun ProfilesScreen(vm: DialerViewModel, onBack: () -> Unit, onAdd: () -> Unit, o
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)
                 ) {
                     items(vm.custom.profiles, key = { it.id }) { profile ->
-                        val activeNow = profile.enabled && vm.custom.profiles.isNotEmpty()
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1421,25 +1513,26 @@ fun ProfileEditorScreen(
                 ) { Text("Save", fontWeight = FontWeight.SemiBold) }
             }
         )
-        LivePreviewCard(
-            label = "Live preview · ${name.trim().ifEmpty { "Profile" }}",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            ProfileLivePreview(
-                name = name,
-                daysMask = daysMask,
-                startHour = startHour,
-                endHour = endHour,
-                action = action,
-                vibrate = vibrate
-            )
-        }
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp)
         ) {
+            LivePreviewCard(
+                label = "Live preview · ${name.trim().ifEmpty { "Profile" }}",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                ProfileLivePreview(
+                    name = name,
+                    daysMask = daysMask,
+                    startHour = startHour,
+                    endHour = endHour,
+                    action = action,
+                    vibrate = vibrate
+                )
+            }
             Column(Modifier.padding(horizontal = 16.dp)) {
                 OutlinedTextField(
                     value = name,
@@ -1522,13 +1615,21 @@ fun ProfileEditorScreen(
                     OutlinedButton(onClick = onRequestCallScreening) { Text("Grant call screening access") }
                 }
             }
-            SwitchRow(
-                title = "Vibrate",
-                subtitle = "Profile preference for incoming calls in this window",
-                iconRes = R.drawable.ic_vibration,
-                checked = vibrate,
-                onCheckedChange = { vibrate = it }
-            )
+            if (existing != null) {
+                SwitchRow(
+                    title = "Vibrate",
+                    subtitle = "Uses phone's system vibrate setting",
+                    iconRes = R.drawable.ic_vibration,
+                    checked = vibrate,
+                    onCheckedChange = { vibrate = it }
+                )
+            } else {
+                SettingRow(
+                    title = "Vibrate",
+                    subtitle = "Uses phone's system vibrate setting",
+                    iconRes = R.drawable.ic_vibration
+                )
+            }
 
             if (existing != null) {
                 SectionTitle("Profile customization")
@@ -1769,64 +1870,68 @@ fun GroupEditorScreen(vm: DialerViewModel, groupId: String, onBack: () -> Unit) 
                 }
             }
         )
-        LivePreviewCard(
-            label = "Live preview · ${group.name}",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            GroupLivePreview(
-                name = group.name,
-                members = group.numbers.map { number ->
-                    val contact = vm.findContact(number)
-                    (contact?.name ?: number) to (contact?.number ?: number)
-                },
-                backgroundLabel = if (group.hasBackground) backgroundSummary(group.backgroundType, group.backgroundPath) else "None",
-                ringtoneLabel = if (group.hasRingtone) "Custom" else "System default"
-            )
-        }
-        Column(
+        LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 32.dp)
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 32.dp)
         ) {
-            SectionTitle("Group customization")
-            SettingRow(
-                title = "Call screen background",
-                subtitle = if (group.hasBackground) backgroundSummary(group.backgroundType, group.backgroundPath) else "None",
-                iconRes = R.drawable.ic_wallpaper,
-                onClick = { pickerTarget = "background" }
-            )
-            SettingRow(
-                title = "Ringtone",
-                subtitle = group.ringtonePath?.let { "Custom: ${File(it).name}" } ?: "System default",
-                iconRes = R.drawable.ic_music_note,
-                onClick = { pickerTarget = "ringtone" }
-            )
-            SectionTitle("Members (${group.numbers.size})")
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(onClick = { showContactPicker = true }, modifier = Modifier.weight(1f)) {
-                    Icon(painterResource(R.drawable.ic_groups), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Add contacts")
+            item(key = "group_header") {
+                LivePreviewCard(
+                    label = "Live preview · ${group.name}",
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    GroupLivePreview(
+                        name = group.name,
+                        members = group.numbers.map { number ->
+                            val contact = vm.findContact(number)
+                            (contact?.name ?: number) to (contact?.number ?: number)
+                        },
+                        backgroundLabel = if (group.hasBackground) backgroundSummary(group.backgroundType, group.backgroundPath) else "None",
+                        ringtoneLabel = if (group.hasRingtone) "Custom" else "System default"
+                    )
                 }
-                OutlinedButton(onClick = { showAddNumber = true }, modifier = Modifier.weight(1f)) {
-                    Text("Add number")
+                SectionTitle("Group customization")
+                SettingRow(
+                    title = "Call screen background",
+                    subtitle = if (group.hasBackground) backgroundSummary(group.backgroundType, group.backgroundPath) else "None",
+                    iconRes = R.drawable.ic_wallpaper,
+                    onClick = { pickerTarget = "background" }
+                )
+                SettingRow(
+                    title = "Ringtone",
+                    subtitle = group.ringtonePath?.let { "Custom: ${File(it).name}" } ?: "System default",
+                    iconRes = R.drawable.ic_music_note,
+                    onClick = { pickerTarget = "ringtone" }
+                )
+                SectionTitle("Members (${group.numbers.size})")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(onClick = { showContactPicker = true }, modifier = Modifier.weight(1f)) {
+                        Icon(painterResource(R.drawable.ic_groups), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add contacts")
+                    }
+                    OutlinedButton(onClick = { showAddNumber = true }, modifier = Modifier.weight(1f)) {
+                        Text("Add number")
+                    }
                 }
             }
             if (group.numbers.isEmpty()) {
-                Text(
-                    "No members yet. Add contacts or type a number.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-                )
+                item(key = "group_empty") {
+                    Text(
+                        "No members yet. Add contacts or type a number.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                    )
+                }
             } else {
-                group.numbers.forEach { number ->
+                itemsIndexed(group.numbers, key = { idx, num -> "member_${idx}_$num" }) { _, number ->
                     val contact = vm.findContact(number)
                     Row(
                         modifier = Modifier
@@ -1850,7 +1955,9 @@ fun GroupEditorScreen(vm: DialerViewModel, groupId: String, onBack: () -> Unit) 
                     }
                 }
             }
-            InfoCard("Contacts in a group don't need to be assigned one by one. A contact can belong to one group; contact-specific settings win over group settings.")
+            item(key = "group_info") {
+                InfoCard("Contacts in a group don't need to be assigned one by one. A contact can belong to one group; contact-specific settings win over group settings.")
+            }
         }
     }
 
@@ -1882,8 +1989,10 @@ fun GroupEditorScreen(vm: DialerViewModel, groupId: String, onBack: () -> Unit) 
             initiallySelected = group.numbers.toSet(),
             confirmLabel = "Update",
             onConfirm = { selected ->
+                val knownNormalized = vm.contacts.map { it.normalized }.toSet()
                 val picked = selected.map { it.normalized }.distinct()
-                vm.updateGroup(group.copy(numbers = picked))
+                val merged = (group.numbers.filterNot { it in knownNormalized } + picked).distinct()
+                vm.updateGroup(group.copy(numbers = merged))
                 showContactPicker = false
             },
             onDismiss = { showContactPicker = false }
@@ -1934,107 +2043,110 @@ fun BlockedNumbersScreen(vm: DialerViewModel, onBack: () -> Unit, onRequestCallS
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "Spam Shield & Blocked", onBack = onBack)
-        Column(
+        LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 32.dp)
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 32.dp)
         ) {
-            if (!vm.isCallScreeningRole) {
+            item(key = "blocked_header") {
+                if (!vm.isCallScreeningRole) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                    ) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text(
+                                "Allow call screening access",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "OpenDial needs the call screening role on Android 10+ to reject blocked numbers and spam prefixes automatically.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Button(onClick = onRequestCallScreening) { Text("Grant access") }
+                        }
+                    }
+                }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
-                    Column(Modifier.padding(14.dp)) {
+                    Column(Modifier.padding(vertical = 4.dp)) {
                         Text(
-                            "Allow call screening access",
+                            "Offline Spam Shield",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "OpenDial needs the call screening role on Android 10+ to reject blocked numbers and spam prefixes automatically.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        SwitchRow(
+                            title = "Block private / hidden numbers",
+                            subtitle = "Silently reject calls with no caller ID",
+                            checked = settings.blockPrivateNumbers,
+                            onCheckedChange = { vm.setBlockPrivateNumbers(it) }
                         )
-                        Spacer(Modifier.height(8.dp))
-                        Button(onClick = onRequestCallScreening) { Text("Grant access") }
+                        SwitchRow(
+                            title = "VIP favourites bypass",
+                            subtitle = "Always let starred favourites through prefix & profile rules",
+                            checked = settings.vipBypassSpamShield,
+                            onCheckedChange = { vm.setVipBypassSpamShield(it) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Prefix rules (wildcards)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { showAddPrefix = true }) { Text("+ Add prefix") }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    com.danish.opendial.util.SpamShield.PRESET_RULES.forEach { (rule, label) ->
+                        val active = rule in prefixes
+                        androidx.compose.material3.FilterChip(
+                            selected = active,
+                            onClick = {
+                                if (active) vm.removeBlockedPrefix(rule) else vm.addBlockedPrefix(rule)
+                            },
+                            label = {
+                                Text(
+                                    rule,
+                                    maxLines = 1,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        )
                     }
                 }
             }
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(Modifier.padding(vertical = 4.dp)) {
-                    Text(
-                        "Offline Spam Shield",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
-                    SwitchRow(
-                        title = "Block private / hidden numbers",
-                        subtitle = "Silently reject calls with no caller ID",
-                        checked = settings.blockPrivateNumbers,
-                        onCheckedChange = { vm.setBlockPrivateNumbers(it) }
-                    )
-                    SwitchRow(
-                        title = "VIP favourites bypass",
-                        subtitle = "Always let starred favourites through prefix & profile rules",
-                        checked = settings.vipBypassSpamShield,
-                        onCheckedChange = { vm.setVipBypassSpamShield(it) }
-                    )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Prefix rules (wildcards)",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = { showAddPrefix = true }) { Text("+ Add prefix") }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                com.danish.opendial.util.SpamShield.PRESET_RULES.forEach { (rule, label) ->
-                    val active = rule in prefixes
-                    androidx.compose.material3.FilterChip(
-                        selected = active,
-                        onClick = {
-                            if (active) vm.removeBlockedPrefix(rule) else vm.addBlockedPrefix(rule)
-                        },
-                        label = {
-                            Text(
-                                rule,
-                                maxLines = 1,
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                    )
-                }
-            }
             if (prefixes.isNotEmpty()) {
-                prefixes.forEach { rule ->
+                itemsIndexed(prefixes, key = { idx, rule -> "prefix_${idx}_$rule" }) { _, rule ->
                     SettingRow(
                         title = rule,
                         subtitle = "Blocks numbers starting with ${rule.trimEnd('*')}",
@@ -2047,40 +2159,46 @@ fun BlockedNumbersScreen(vm: DialerViewModel, onBack: () -> Unit, onRequestCallS
                     )
                 }
             } else {
-                Text(
-                    "Tap 140*, 1600*, or 1800* above to block common telemarketers offline.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(onClick = { showAdd = true }, modifier = Modifier.weight(1f)) {
-                    Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Add number")
+                item(key = "prefixes_empty") {
+                    Text(
+                        "Tap 140*, 1600*, or 1800* above to block common telemarketers offline.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                    )
                 }
-                OutlinedButton(onClick = { showPick = true }, modifier = Modifier.weight(1f)) {
-                    Icon(painterResource(R.drawable.ic_contacts), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("From contacts")
+            }
+            item(key = "blocked_actions") {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(onClick = { showAdd = true }, modifier = Modifier.weight(1f)) {
+                        Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add number")
+                    }
+                    OutlinedButton(onClick = { showPick = true }, modifier = Modifier.weight(1f)) {
+                        Icon(painterResource(R.drawable.ic_contacts), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("From contacts")
+                    }
                 }
             }
             if (vm.custom.blockedNumbers.isEmpty()) {
-                Text(
-                    "No blocked numbers.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-                )
+                item(key = "blocked_empty") {
+                    Text(
+                        "No blocked numbers.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                    )
+                }
             } else {
-                vm.custom.blockedNumbers.forEach { number ->
+                itemsIndexed(vm.custom.blockedNumbers, key = { idx, number -> "blocked_${idx}_$number" }) { _, number ->
                     val contact = vm.findContact(number)
                     SettingRow(
                         title = contact?.name ?: number,
@@ -2094,7 +2212,9 @@ fun BlockedNumbersScreen(vm: DialerViewModel, onBack: () -> Unit, onRequestCallS
                     )
                 }
             }
-            InfoCard("Blocked callers, prefix rules, and private numbers are rejected silently by OpenDial's call screening service. Everything runs 100% locally with zero internet access.")
+            item(key = "blocked_info") {
+                InfoCard("Blocked callers, prefix rules, and private numbers are rejected silently by OpenDial's call screening service. Everything runs 100% locally with zero internet access.")
+            }
         }
     }
     if (showAdd) {
@@ -2145,22 +2265,23 @@ fun AutoRedialScreen(vm: DialerViewModel, onBack: () -> Unit) {
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "Auto redial", onBack = onBack)
-        LivePreviewCard(
-            label = "Live preview · notification",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            AutoRedialLivePreview(
-                enabled = settings.autoRedial,
-                intervalMs = settings.autoRedialIntervalMs,
-                maxCount = settings.autoRedialMaxCount
-            )
-        }
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp)
         ) {
+            LivePreviewCard(
+                label = "Live preview · notification",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                AutoRedialLivePreview(
+                    enabled = settings.autoRedial,
+                    intervalMs = settings.autoRedialIntervalMs,
+                    maxCount = settings.autoRedialMaxCount
+                )
+            }
             SwitchRow(
                 title = "Auto redial",
                 subtitle = "Redial automatically when an outgoing call ends busy or fails before connecting",
@@ -2200,18 +2321,19 @@ fun SpeedDialScreen(vm: DialerViewModel, onBack: () -> Unit) {
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "Speed dial", onBack = onBack)
-        LivePreviewCard(
-            label = "Live preview · long-press a key 2–9 to call",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            SpeedDialLivePreview(speedDial = vm.speedDial, highlightKey = pickForKey)
-        }
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp)
         ) {
+            LivePreviewCard(
+                label = "Live preview · long-press a key 2–9 to call",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                SpeedDialLivePreview(speedDial = vm.speedDial, highlightKey = pickForKey)
+            }
             InfoCard("Long-press a key 2–9 on the keypad to call its speed-dial contact. Speed-dial contacts are also added to Favourites. Long-press 1 calls voicemail.")
             (2..9).forEach { key ->
                 val fav = vm.speedDial[key]
@@ -2294,18 +2416,19 @@ fun AfterCallSettingsScreen(vm: DialerViewModel, onBack: () -> Unit) {
     ) {
         TopBar(title = "After Call Options", onBack = onBack)
         val effectiveVoicemail = settings.voicemailNumber.ifBlank { systemVoicemail.orEmpty() }
-        LivePreviewCard(
-            label = "Live preview · after-call behaviour & voicemail",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            AfterCallLivePreview(voicemail = effectiveVoicemail, summaryEnabled = settings.callEndedSummary)
-        }
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp)
         ) {
+            LivePreviewCard(
+                label = "Live preview · after-call behaviour & voicemail",
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                AfterCallLivePreview(voicemail = effectiveVoicemail, summaryEnabled = settings.callEndedSummary)
+            }
             SectionTitle("After a call")
             InfoCard(
                 if (settings.callEndedSummary) {

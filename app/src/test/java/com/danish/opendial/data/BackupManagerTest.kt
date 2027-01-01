@@ -79,7 +79,7 @@ class BackupManagerTest {
         assertTrue(!json.getJSONObject("background").has("imageBase64"))
         assertEquals("dark", json.getString("themeMode"))
 
-        val parsed = BackupManager.parseBackup(json.toString(2), now = 999L)
+        val parsed = BackupManager.parseBackup(json.toString(2), now = 5_000L)
         assertEquals(favourites, parsed.favourites)
         assertEquals(speedDial, parsed.speedDial)
         // Restored notes get fresh database ids (replaceAll inserts them again).
@@ -94,6 +94,46 @@ class BackupManagerTest {
             parsed.customization?.getJSONObject("settings")?.getInt("dialPadVerticalPosition")
         )
         assertEquals("mono", parsed.customization?.getJSONObject("settings")?.getString("dialPadFont"))
+    }
+
+    @Test
+    fun parseBackupClampsFutureDeletedTimestampsAndPreservesTabsAndDedupsFavourites() {
+        val json = JSONObject()
+            .put("app", "OpenDial")
+            .put("schema", 2)
+            .put(
+                "favourites",
+                JSONArray()
+                    .put(JSONObject().put("contactId", 1).put("name", "Amit").put("number", "+91 98765 43210"))
+                    .put(JSONObject().put("contactId", 1).put("name", "Amit Dup").put("number", "9876543210"))
+                    .put(JSONObject().put("contactId", 2).put("name", JSONObject.NULL).put("number", JSONObject.NULL))
+            )
+            .put("speedDial", JSONObject().put("2", "9876543210"))
+            .put(
+                "uiPrefs",
+                JSONObject()
+                    .put("tabOrder", "RECENTS,CONTACTS,FAVOURITES,NOTES")
+                    .put("hiddenTabs", "NOTES")
+                    .put("defaultTab", "CONTACTS")
+            )
+            .put(
+                "recentlyDeleted",
+                JSONArray().put(
+                    JSONObject()
+                        .put("number", "12345")
+                        .put("date", 9_999_999L)
+                        .put("deletedAt", 9_999_999L)
+                        .put("type", 99)
+                )
+            )
+        val parsed = BackupManager.parseBackup(json.toString(), now = 1_000L)
+        assertEquals(1, parsed.favourites.size)
+        assertEquals(mapOf(2 to "9876543210"), parsed.speedDial)
+        assertEquals("CONTACTS", parsed.uiPrefs?.defaultTab)
+        assertEquals("NOTES", parsed.uiPrefs?.hiddenTabs)
+        assertEquals(1_000L, parsed.deleted.single().date)
+        assertEquals(1_000L, parsed.deleted.single().deletedAt)
+        assertEquals(0, parsed.deleted.single().type)
     }
 
     @Test
@@ -285,7 +325,10 @@ class BackupManagerTest {
             """{"app":"OpenDial","schema":2,"uiPrefs":{"blackTheme":true,"accentColor":"rose",
                "dialPadTone":false,"showOperator":true,"swipeToCall":false,"flashAlerts":true,
                "flipToSilence":true,"contactImageBackground":true,"disableProximity":true,
-               "callbackSimCheck":true}}"""
+               "callbackSimCheck":true,"dynamicColor":true,"uiDensity":"compact",
+               "listCardStyle":"glass","uiFontScale":"large","uiCornerStyle":"pill",
+               "bottomBarStyle":"standard","vibrateOnConnect":false,"vibrateOnDisconnect":true,
+               "callLimitMinutes":15,"raiseToEarAnswer":true,"lockPrivateSections":true}}"""
         )
         assertEquals(
             UiPrefs(
@@ -298,10 +341,34 @@ class BackupManagerTest {
                 contactImageBackground = true,
                 disableProximity = true,
                 callbackSimCheck = true,
-                accentColor = "rose"
+                accentColor = "rose",
+                dynamicColor = true,
+                uiDensity = "compact",
+                listCardStyle = "glass",
+                uiFontScale = "large",
+                uiCornerStyle = "pill",
+                bottomBarStyle = "standard",
+                vibrateOnConnect = false,
+                vibrateOnDisconnect = true,
+                callLimitMinutes = 15,
+                raiseToEarAnswer = true,
+                lockPrivateSections = true
             ),
             custom.uiPrefs
         )
+    }
+
+    @Test
+    fun readBoundedUtf8RejectsOversizedStreamsBeforeOom() {
+        val ok = BackupManager.readBoundedUtf8("hello".byteInputStream(Charsets.UTF_8), 5)
+        assertEquals("hello", ok)
+        val thrown = try {
+            BackupManager.readBoundedUtf8("hello!".byteInputStream(Charsets.UTF_8), 5)
+            false
+        } catch (e: IllegalStateException) {
+            e.message?.contains("too large") == true
+        }
+        assertTrue(thrown)
     }
 
     @Test

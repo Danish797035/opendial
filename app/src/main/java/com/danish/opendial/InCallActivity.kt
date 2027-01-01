@@ -25,13 +25,23 @@ class InCallActivity : ComponentActivity() {
                     WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             )
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Let InCallScreen control screen wake cleanly while calls are ringing/active.
 
         val prefs = PrefsStore(this)
         val themeMode = prefs.themeMode
         val ui = prefs.getUiPrefs()
         setContent {
-            OpenDialTheme(themeMode = themeMode, blackTheme = ui.blackTheme, accentColor = ui.accentColor) {
+            OpenDialTheme(
+                themeMode = themeMode,
+                blackTheme = ui.blackTheme,
+                accentColor = ui.accentColor,
+                dynamicColor = ui.dynamicColor,
+                uiDensity = ui.uiDensity,
+                listCardStyle = ui.listCardStyle,
+                uiFontScale = ui.uiFontScale,
+                uiCornerStyle = ui.uiCornerStyle,
+                bottomBarStyle = ui.bottomBarStyle
+            ) {
                 InCallScreen()
             }
         }

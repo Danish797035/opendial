@@ -9,11 +9,13 @@ import android.view.HapticFeedbackConstants
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +44,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -105,6 +109,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -116,6 +123,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.danish.opendial.DialerViewModel
+import com.danish.opendial.LocalPrivateLocked
+import com.danish.opendial.LocalRequirePrivateAccess
 import com.danish.opendial.R
 import com.danish.opendial.data.CallLogItem
 import com.danish.opendial.data.ContactItem
@@ -133,6 +142,7 @@ import com.danish.opendial.ui.theme.CallGreen
 import com.danish.opendial.ui.theme.DialpadDark
 import com.danish.opendial.ui.theme.DialpadLight
 import com.danish.opendial.ui.theme.InterFamily
+import com.danish.opendial.ui.theme.LocalUiStyle
 import com.danish.opendial.ui.theme.MissedRed
 import com.danish.opendial.ui.theme.OutgoingGreen
 import com.danish.opendial.util.ContactSections
@@ -197,30 +207,24 @@ fun HomeTopBar(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
-                .then(
-                    if (searchActive) {
-                        Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), shape)
-                    } else {
-                        Modifier
-                    }
-                ),
+                .heightIn(min = 52.dp),
             shape = shape,
             color = if (searchActive) {
                 MaterialTheme.colorScheme.surface
             } else {
-                MaterialTheme.colorScheme.surface
+                MaterialTheme.colorScheme.surfaceContainerHigh
             },
             border = androidx.compose.foundation.BorderStroke(
                 1.dp,
-                if (searchActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                else MaterialTheme.colorScheme.outlineVariant
+                if (searchActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
             ),
-            shadowElevation = if (searchActive) 1.dp else 0.dp
+            shadowElevation = if (searchActive) 2.dp else 0.dp
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -241,7 +245,7 @@ fun HomeTopBar(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
+                        .defaultMinSize(minHeight = 44.dp)
                         .then(
                             if (searchActive) Modifier
                             else Modifier
@@ -359,16 +363,17 @@ private data class RecentsPalette(
 
 @Composable
 private fun recentsPalette(): RecentsPalette {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.background.luminance() < 0.5f
     return RecentsPalette(
-        background = if (dark) Color.Black else MaterialTheme.colorScheme.background,
-        title = if (dark) Color.White else MaterialTheme.colorScheme.onSurface,
-        subtitle = if (dark) Color(0xFF9AA0A6) else MaterialTheme.colorScheme.onSurfaceVariant,
-        divider = if (dark) Color(0xFF222222) else MaterialTheme.colorScheme.outlineVariant,
-        badgeBackground = if (dark) Color(0xFF2A2A2A) else MaterialTheme.colorScheme.surfaceVariant,
-        badgeText = if (dark) Color(0xFFC4C7C5) else MaterialTheme.colorScheme.onSurfaceVariant,
-        missed = if (dark) Color(0xFFF28B82) else MaterialTheme.colorScheme.error,
-        selected = if (dark) Color(0xFF0D0D0D) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        background = scheme.background,
+        title = scheme.onSurface,
+        subtitle = scheme.onSurfaceVariant,
+        divider = scheme.outlineVariant.copy(alpha = if (dark) 0.45f else 0.65f),
+        badgeBackground = scheme.surfaceContainerHigh,
+        badgeText = scheme.onSurfaceVariant,
+        missed = if (dark) Color(0xFFF28B82) else scheme.error,
+        selected = scheme.primaryContainer.copy(alpha = if (dark) 0.42f else 0.55f)
     )
 }
 
@@ -381,11 +386,12 @@ fun RecentsTab(
     onOpenContact: (String) -> Unit,
     onOpenHistory: (String) -> Unit,
     onRequestPermissions: () -> Unit,
-    onRequestDefaultDialer: () -> Unit
+    onRequestDefaultDialer: () -> Unit,
+    onOpenStats: () -> Unit = {},
+    onOpenReminders: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val callLog by vm.callLog.collectAsState()
-    val groupedCallLog by vm.groupedCallLog.collectAsState()
     if (!vm.hasCallLogPermission) {
         PermissionPrompt(
             iconRes = R.drawable.ic_history,
@@ -413,45 +419,78 @@ fun RecentsTab(
         return
     }
 
-    val filtered = remember(callLog, filter) {
-        when (filter) {
+    var activeFilter by remember(filter) { mutableStateOf(filter) }
+
+    val filtered = remember(callLog, activeFilter) {
+        when (activeFilter) {
             RecentFilter.ALL -> callLog
-            RecentFilter.MISSED -> callLog.filter {
-                it.type == CallLog.Calls.MISSED_TYPE || it.type == CallLog.Calls.REJECTED_TYPE
-            }
+            RecentFilter.MISSED -> callLog.filter { RecentsStyle.isMissedType(it.type) }
             RecentFilter.INCOMING -> callLog.filter { it.type == CallLog.Calls.INCOMING_TYPE }
             RecentFilter.OUTGOING -> callLog.filter { it.type == CallLog.Calls.OUTGOING_TYPE }
         }
     }
-    // Collapse repeated calls from the same number into one row, Google Dialer style,
-    // with count badges instead of filling the page with duplicates. The unfiltered list
-    // comes from the ViewModel's grouped StateFlow; filters regroup their matching items.
-    val groups = remember(filter, filtered, groupedCallLog) {
-        if (filter == RecentFilter.ALL) groupedCallLog else RecentsGrouping.group(filtered)
-    }
-    val grouped = remember(groups) {
-        groups.groupBy { PhoneUtils.formatDay(it.latest.date) }
+    // Group calls PER DAY using Google Phone consecutive direction-split streaks:
+    // missed calls stay in their own red row even after you call back, and outgoing
+    // calls ("calls you placed") always show clearly with a blue ↗ arrow.
+    val grouped = remember(filtered) {
+        val byDay = LinkedHashMap<String, MutableList<CallLogItem>>()
+        filtered.sortedByDescending { it.date }.forEach { item ->
+            val day = PhoneUtils.formatDay(item.date)
+            byDay.getOrPut(day) { mutableListOf() }.add(item)
+        }
+        byDay.mapValues { (_, dayItems) -> RecentsGrouping.groupConsecutive(dayItems) }
     }
 
     val palette = recentsPalette()
+    val uiStyle = LocalUiStyle.current
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val rowShape = RoundedCornerShape(uiStyle.cardCorner)
 
     var selection by remember { mutableStateOf(setOf<Long>()) }
     var expanded by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<List<CallLogItem>?>(null) }
-    var statsWeekly by remember { mutableStateOf(false) }
-    val statsNow = remember(callLog.size) { System.currentTimeMillis() }
-    val statsText = remember(callLog, statsWeekly, statsNow) {
-        if (statsWeekly) {
-            com.danish.opendial.util.CallStats.formatSummary(
-                "7 days",
-                com.danish.opendial.util.CallStats.lastSevenDays(callLog, statsNow)
-            )
-        } else {
-            com.danish.opendial.util.CallStats.formatSummary(
-                "Today",
-                com.danish.opendial.util.CallStats.today(callLog, statsNow)
+    var remindTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val simSlotMap = remember(context) { com.danish.opendial.util.SimUtils.resolveSimSlotMap(context) }
+    var statsDayTick by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000L)
+            statsDayTick++
+        }
+    }
+    val statsNow = remember(callLog.size, statsDayTick) { System.currentTimeMillis() }
+    val todayStats = remember(callLog, statsNow) {
+        com.danish.opendial.util.CallStats.today(callLog, statsNow)
+    }
+    val showStatsPill = todayStats.totalCalls > 0
+    val statsText = remember(todayStats) {
+        com.danish.opendial.util.CallStats.formatSummary("Today", todayStats)
+    }
+    val missedTodayCount = remember(callLog, statsNow) {
+        val todayLabel = PhoneUtils.formatDay(statsNow)
+        callLog.count { RecentsStyle.isMissedType(it.type) && PhoneUtils.formatDay(it.date) == todayLabel }
+    }
+    val callbackReminders by androidx.compose.runtime.produceState(
+        initialValue = emptyList<com.danish.opendial.util.CallbackReminder>(),
+        context,
+        callLog.size,
+        statsDayTick
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.danish.opendial.data.CallbackReminderRepository.get(context.applicationContext).getAll()
+        }
+    }
+    val unreturnedCount = remember(callLog, callbackReminders, statsNow) {
+        val events = callLog.map {
+            com.danish.opendial.util.CallEvent(
+                number = it.number,
+                type = it.type,
+                date = it.date,
+                durationSec = it.durationSec,
+                cachedName = it.cachedName
             )
         }
+        com.danish.opendial.util.CallbackReminderLogic.computeUnreturnedMissed(events, callbackReminders, statsNow).size
     }
 
     Box(
@@ -459,12 +498,11 @@ fun RecentsTab(
             .fillMaxSize()
             .background(palette.background)
     ) {
-        if (filtered.isEmpty()) {
+        if (filtered.isEmpty() && activeFilter == RecentFilter.ALL) {
             EmptyState(
                 iconRes = R.drawable.ic_history,
-                title = if (filter == RecentFilter.ALL) "No calls yet" else "No ${filter.label.lowercase()}",
-                message = if (filter == RecentFilter.ALL) "Your call history will appear here. Open the keypad to make your first call."
-                else "Try a different filter from the search bar.",
+                title = "No calls yet",
+                message = "Your call history will appear here. Open the keypad to make your first call.",
                 actionLabel = if (!vm.isDefaultDialer) "Set OpenDial as default dialer" else null,
                 onAction = if (!vm.isDefaultDialer) onRequestDefaultDialer else null,
                 modifier = Modifier.padding(bottom = 80.dp)
@@ -472,8 +510,113 @@ fun RecentsTab(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = uiStyle.listBottomPadding)
             ) {
+                if (selection.isEmpty()) {
+                    item(key = "quick_filter_chips") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RecentFilter.entries.forEach { chip ->
+                                val selected = activeFilter == chip
+                                val chipAccent = when (chip) {
+                                    RecentFilter.MISSED -> callTypeColor(CallLog.Calls.MISSED_TYPE)
+                                    RecentFilter.OUTGOING -> callTypeColor(CallLog.Calls.OUTGOING_TYPE)
+                                    RecentFilter.INCOMING -> callTypeColor(CallLog.Calls.INCOMING_TYPE)
+                                    RecentFilter.ALL -> MaterialTheme.colorScheme.primary
+                                }
+                                val chipBg = if (selected) {
+                                    if (chip == RecentFilter.ALL) MaterialTheme.colorScheme.primaryContainer
+                                    else chipAccent.copy(alpha = if (darkTheme) 0.24f else 0.16f)
+                                } else {
+                                    palette.badgeBackground
+                                }
+                                val chipText = if (selected) {
+                                    if (chip == RecentFilter.ALL) MaterialTheme.colorScheme.onPrimaryContainer
+                                    else chipAccent
+                                } else if (chip == RecentFilter.MISSED && missedTodayCount > 0) {
+                                    palette.missed
+                                } else {
+                                    palette.badgeText
+                                }
+                                val chipLabel = if (chip == RecentFilter.MISSED && missedTodayCount > 0) {
+                                    "Missed ($missedTodayCount)"
+                                } else {
+                                    chip.label
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(chipBg)
+                                        .clickable {
+                                            activeFilter = chip
+                                            expanded = null
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = chipLabel,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = chipText,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            if (unreturnedCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(palette.missed.copy(alpha = if (darkTheme) 0.22f else 0.14f))
+                                        .clickable { onOpenReminders() }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = "Return calls ($unreturnedCount) ›",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.missed,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            if (showStatsPill) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(palette.badgeBackground)
+                                        .clickable { onOpenStats() }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = "$statsText ›",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (filtered.isEmpty()) {
+                    item(key = "filtered_empty") {
+                        EmptyState(
+                            iconRes = R.drawable.ic_history,
+                            title = "No ${activeFilter.label.lowercase()}",
+                            message = "Tap All above to view your complete call history.",
+                            actionLabel = "Show all calls",
+                            onAction = { activeFilter = RecentFilter.ALL },
+                            modifier = Modifier.padding(top = 36.dp, bottom = 80.dp)
+                        )
+                    }
+                }
                 if (!vm.isDefaultDialer) {
                     item(key = "default_dialer_banner") {
                         Column(Modifier.fillMaxWidth()) {
@@ -516,79 +659,47 @@ fun RecentsTab(
                         }
                     }
                 }
-                if (selection.isEmpty() && filter == RecentFilter.ALL) {
-                    if (vm.favourites.isNotEmpty()) {
-                        item(key = "quick_call_strip") {
-                            LazyRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp, bottom = 4.dp),
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                items(vm.favourites, key = { "qfav_${it.contactId}_${it.number}" }) { fav ->
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier
-                                            .width(60.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .combinedClickable(
-                                                onClick = { PhoneUtils.call(context, fav.number) },
-                                                onLongClick = { onOpenContact(fav.number) }
-                                            )
-                                            .padding(vertical = 4.dp)
-                                    ) {
-                                        ContactAvatar(
-                                            name = fav.name,
-                                            number = fav.number,
-                                            contactId = fav.contactId,
-                                            size = 46.dp,
-                                            gradient = true
-                                        )
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            text = fav.name.substringBefore(' ').ifBlank { fav.name },
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = palette.title,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    item(key = "call_stats_pill") {
-                        Row(
+                if (selection.isEmpty() && activeFilter == RecentFilter.ALL && vm.favourites.isNotEmpty()) {
+                    item(key = "quick_call_strip") {
+                        LazyRow(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(top = 4.dp, bottom = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(palette.badgeBackground)
-                                    .clickable { statsWeekly = !statsWeekly }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_history),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = statsText,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = palette.badgeText,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                            items(
+                                vm.favourites.distinctBy { it.contactId to it.number },
+                                key = { "qfav_${it.contactId}_${it.number}" }
+                            ) { fav ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .width(60.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .combinedClickable(
+                                            onClick = { PhoneUtils.call(context, fav.number) },
+                                            onLongClick = { onOpenContact(fav.number) }
+                                        )
+                                        .padding(vertical = 4.dp)
+                                ) {
+                                    ContactAvatar(
+                                        name = fav.name,
+                                        number = fav.number,
+                                        contactId = fav.contactId,
+                                        size = 46.dp,
+                                        gradient = false
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = fav.name.substringBefore(' ').ifBlank { fav.name },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = palette.title,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -618,11 +729,17 @@ fun RecentsTab(
                     item(key = "day_$day") {
                         RecentsDayHeader(day, palette)
                     }
-                    items(dayGroups, key = { it.key }) { group ->
+                    items(dayGroups, key = { "${day}_${it.latest.id}_${it.key}" }) { group ->
                         val item = group.latest
+                        val rowKey = "${day}_${group.latest.id}_${group.key}"
                         val contact = vm.findContact(item.number)
-                        val displayName = contact?.name ?: item.cachedName?.takeIf { it.isNotBlank() } ?: item.number.ifBlank { "Unknown" }
-                        val isExpanded = expanded == group.key
+                        val displayName = contact?.name
+                            ?: item.cachedName?.takeIf { it.isNotBlank() }?.let { PhoneUtils.formatDisplayNumber(it) }
+                            ?: PhoneUtils.formatDisplayNumber(item.number).ifBlank { "Unknown" }
+                        val isLatestMissed = RecentsStyle.isMissedType(item.type)
+                        val arrowTint = callTypeColor(item.type)
+                        val timeText = PhoneUtils.formatTime(item.date)
+                        val isExpanded = expanded == rowKey
                         val selecting = selection.isNotEmpty()
                         val groupIds = group.items.map { it.id }
                         val checked = groupIds.all { it in selection }
@@ -630,14 +747,45 @@ fun RecentsTab(
                         fun toggleGroup() {
                             selection = if (checked) selection - groupIds.toSet() else selection + groupIds
                         }
-                        Column(
-                            modifier = Modifier
+                        val rowModifier = when {
+                            uiStyle.isHairline -> Modifier
                                 .fillMaxWidth()
+                                .background(if (selecting && checked) palette.selected else Color.Transparent)
+                            uiStyle.isGlass -> Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = uiStyle.cardGap / 2)
+                                .clip(rowShape)
                                 .background(
-                                    if (selecting && checked) palette.selected else Color.Transparent
+                                    if (selecting && checked) palette.selected
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (darkTheme) 0.58f else 0.78f),
+                                    rowShape
                                 )
+                                .liquidGlassSurface(
+                                    shape = rowShape,
+                                    alpha = if (darkTheme) 0.08f else 0.14f,
+                                    borderAlpha = if (darkTheme) 0.28f else 0.65f,
+                                    borderWidth = 1.dp
+                                )
+                            else -> Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = uiStyle.cardGap / 2)
+                                .clip(rowShape)
+                                .background(
+                                    if (selecting && checked) palette.selected
+                                    else MaterialTheme.colorScheme.surfaceContainerLow,
+                                    rowShape
+                                )
+                                .border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (darkTheme) 0.35f else 0.55f),
+                                    rowShape
+                                )
+                        }
+                        Column(
+                            modifier = rowModifier
+                                .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
                                 .then(
-                                    if (swipeEnabled) Modifier.pointerInput(group.key, selecting) {
+                                    if (swipeEnabled) Modifier.pointerInput(rowKey, selecting) {
                                         if (selecting) return@pointerInput
                                         var dragged = 0f
                                         detectHorizontalDragGestures(
@@ -646,8 +794,11 @@ fun RecentsTab(
                                             onDragEnd = {
                                                 val threshold = 105.dp.toPx()
                                                 when (RecentsSwipe.resolve(dragged, threshold)) {
-                                                    RecentsSwipeAction.CALL -> PhoneUtils.call(context, item.number)
-                                                    RecentsSwipeAction.DELETE -> vm.deleteCallLogEntries(group.items)
+                                                    RecentsSwipeAction.CALL -> {
+                                                        if (item.number.isNotBlank()) PhoneUtils.call(context, item.number)
+                                                        else Toast.makeText(context, "Private number has no details", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                    RecentsSwipeAction.DELETE -> pendingDelete = group.items
                                                     RecentsSwipeAction.NONE -> Unit
                                                 }
                                                 dragged = 0f
@@ -662,7 +813,7 @@ fun RecentsTab(
                                 .combinedClickable(
                                     onClick = {
                                         if (selecting) toggleGroup()
-                                        else expanded = if (isExpanded) null else group.key
+                                        else expanded = if (isExpanded) null else rowKey
                                     },
                                     onLongClick = { toggleGroup() }
                                 )
@@ -670,7 +821,12 @@ fun RecentsTab(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                                    .padding(
+                                        start = if (uiStyle.isHairline) 16.dp else 12.dp,
+                                        end = 12.dp,
+                                        top = uiStyle.rowVerticalPadding,
+                                        bottom = uiStyle.rowVerticalPadding
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 if (selecting) {
@@ -686,67 +842,115 @@ fun RecentsTab(
                                     name = contact?.name ?: item.cachedName,
                                     number = item.number,
                                     contactId = contact?.contactId ?: -1L,
-                                    size = 42.dp,
-                                    gradient = true,
+                                    size = uiStyle.avatarSize,
+                                    gradient = false,
                                     modifier = Modifier
                                         .clip(CircleShape)
                                         .clickable {
-                                            if (selecting) toggleGroup() else onOpenContact(item.number)
+                                            if (selecting) toggleGroup()
+                                            else if (item.number.isNotBlank()) onOpenContact(item.number)
+                                            else Toast.makeText(context, "Private number has no details", Toast.LENGTH_SHORT).show()
                                         }
                                 )
-                                Spacer(Modifier.width(12.dp))
+                                Spacer(Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = displayName,
                                             fontSize = 16.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = palette.title,
+                                            fontWeight = if (isLatestMissed) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = if (isLatestMissed) palette.missed else palette.title,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false)
                                         )
-                                        Spacer(Modifier.width(6.dp))
-                                        RecentCountBadge(count = group.count, palette = palette)
-                                        if (group.counts.missed > 0) {
-                                            Spacer(Modifier.width(6.dp))
-                                            RecentMissedBadge(count = group.counts.missed, palette = palette)
+                                        if (group.count > 1) {
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(
+                                                text = "(${group.count})",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = if (isLatestMissed) palette.missed.copy(alpha = 0.85f) else palette.subtitle,
+                                                maxLines = 1
+                                            )
                                         }
                                     }
-                                    Spacer(Modifier.height(2.dp))
+                                    Spacer(Modifier.height(3.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
                                             painterResource(callTypeIcon(item.type)),
-                                            contentDescription = null,
-                                            tint = callTypeColor(item.type),
-                                            modifier = Modifier.size(15.dp)
+                                            contentDescription = RecentsStyle.callDirectionLabel(item.type),
+                                            tint = arrowTint,
+                                            modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(Modifier.width(5.dp))
+                                        val dirSummary = RecentsStyle.googleRecordSummary(item.type, item.durationSec)
+                                        val dirText = buildAnnotatedString {
+                                            when {
+                                                isLatestMissed -> withStyle(SpanStyle(color = palette.missed, fontWeight = FontWeight.Medium)) {
+                                                    append(dirSummary)
+                                                }
+                                                item.type == CallLog.Calls.OUTGOING_TYPE -> {
+                                                    withStyle(SpanStyle(color = arrowTint, fontWeight = FontWeight.Medium)) {
+                                                        append("Outgoing")
+                                                    }
+                                                    val rest = dirSummary.removePrefix("Outgoing")
+                                                    if (rest.isNotEmpty()) append(rest)
+                                                }
+                                                item.type == CallLog.Calls.INCOMING_TYPE -> {
+                                                    withStyle(SpanStyle(color = arrowTint, fontWeight = FontWeight.Medium)) {
+                                                        append("Incoming")
+                                                    }
+                                                    val rest = dirSummary.removePrefix("Incoming")
+                                                    if (rest.isNotEmpty()) append(rest)
+                                                }
+                                                else -> append(dirSummary)
+                                            }
+                                        }
                                         Text(
-                                            text = RecentsStyle.callRecordSummary(item.type, item.durationSec),
-                                            fontSize = 13.sp,
-                                            color = palette.subtitle,
+                                            text = dirText,
+                                            fontSize = 12.5.sp,
+                                            color = if (isLatestMissed) palette.missed.copy(alpha = 0.90f) else palette.subtitle,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
+                                        if (timeText.isNotEmpty()) {
+                                            Text(
+                                                text = " · $timeText",
+                                                fontSize = 12.5.sp,
+                                                color = if (isLatestMissed) palette.missed.copy(alpha = 0.85f) else palette.subtitle,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                        val simSlot = item.viaNumber?.let { simSlotMap[it] }
+                                        if (simSlot != null && simSlotMap.size >= 2) {
+                                            Spacer(Modifier.width(6.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(5.dp))
+                                                    .background(palette.badgeBackground)
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                            ) {
+                                                Text(
+                                                    text = "SIM $simSlot",
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = palette.badgeText,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 Spacer(Modifier.width(8.dp))
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = PhoneUtils.formatTime(item.date),
-                                        fontSize = 12.sp,
-                                        color = palette.subtitle,
-                                        maxLines = 1
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    RecentCallBackButton(
-                                        contentDescription = "Call $displayName",
-                                        onClick = {
-                                            if (selecting) toggleGroup() else PhoneUtils.call(context, item.number)
-                                        }
-                                    )
-                                }
+                                RecentCallBackButton(
+                                    contentDescription = "Call $displayName",
+                                    onClick = {
+                                        if (selecting) toggleGroup() else PhoneUtils.call(context, item.number)
+                                    }
+                                )
                             }
                             if (isExpanded && !selecting) {
                                 Box(
@@ -759,12 +963,17 @@ fun RecentsTab(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 70.dp, end = 8.dp, top = 6.dp, bottom = 2.dp)
+                                        .padding(start = 70.dp, end = 8.dp, top = 6.dp, bottom = 4.dp)
                                 ) {
                                     Text(
-                                        text = RecentsStyle.countsSummary(group.counts),
+                                        text = if (group.count > 1) {
+                                            "${group.count} ${RecentsStyle.callDirectionLabel(item.type).lowercase()} calls"
+                                        } else {
+                                            item.number.ifBlank { RecentsStyle.callTypeLabel(item.type) }
+                                        },
                                         fontSize = 12.sp,
-                                        color = palette.subtitle
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (isLatestMissed) palette.missed else palette.subtitle
                                     )
                                     Row(
                                         modifier = Modifier
@@ -777,10 +986,23 @@ fun RecentsTab(
                                         if (contact != null) {
                                             RecentAction(R.drawable.ic_view_contact, "Profile") { onOpenContact(item.number) }
                                         } else {
-                                            RecentAction(R.drawable.ic_person_add, "Save") { onOpenContact(item.number) }
+                                            RecentAction(R.drawable.ic_person_add, "Save") {
+                                                if (item.number.isNotBlank()) onOpenContact(item.number)
+                                                else Toast.makeText(context, "Private number has no details", Toast.LENGTH_SHORT).show()
+                                            }
                                         }
                                         RecentAction(R.drawable.ic_chat, "Message") { PhoneUtils.sendSms(context, item.number) }
-                                        RecentAction(R.drawable.ic_history, "History") { onOpenHistory(item.number) }
+                                        val waPhone = vm.whatsAppPhone(item.number)
+                                        if (waPhone != null) {
+                                            RecentAction(R.drawable.ic_whatsapp, "WhatsApp") { PhoneUtils.openWhatsApp(context, item.number, waPhone) }
+                                        }
+                                        if (item.number.isNotBlank()) {
+                                            RecentAction(R.drawable.ic_alarm, "Remind") { remindTarget = item.number to displayName }
+                                        }
+                                        RecentAction(R.drawable.ic_history, "History") {
+                                            if (item.number.isNotBlank()) onOpenHistory(item.number)
+                                            else Toast.makeText(context, "Private number has no details", Toast.LENGTH_SHORT).show()
+                                        }
                                         if (contact != null) {
                                             val isFav = vm.isFavourite(item.number)
                                             RecentAction(
@@ -790,9 +1012,13 @@ fun RecentsTab(
                                         }
                                         if (item.number.isNotBlank()) {
                                             RecentAction(R.drawable.ic_content_copy_fill, "Copy") {
-                                                val cm = context.getSystemService(android.content.ClipboardManager::class.java)
-                                                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Phone number", item.number))
-                                                Toast.makeText(context, "Number copied", Toast.LENGTH_SHORT).show()
+                                                try {
+                                                    val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Phone number", item.number))
+                                                    Toast.makeText(context, "Number copied", Toast.LENGTH_SHORT).show()
+                                                } catch (_: Exception) {
+                                                    Toast.makeText(context, "Could not copy number", Toast.LENGTH_SHORT).show()
+                                                }
                                             }
                                             val isBlocked = vm.isBlocked(item.number)
                                             RecentAction(
@@ -813,13 +1039,15 @@ fun RecentsTab(
                                     }
                                 }
                             }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 70.dp, end = 16.dp)
-                                    .height(1.dp)
-                                    .background(palette.divider)
-                            )
+                            if (uiStyle.isHairline) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 70.dp, end = 16.dp)
+                                        .height(1.dp)
+                                        .background(palette.divider)
+                                )
+                            }
                         }
                     }
                 }
@@ -829,7 +1057,7 @@ fun RecentsTab(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 16.dp)
+                .padding(end = 16.dp, bottom = uiStyle.fabBottomPadding)
         ) {
             if (selection.isNotEmpty()) {
                 SmallFloatingActionButton(
@@ -854,11 +1082,49 @@ fun RecentsTab(
         }
     }
 
+    remindTarget?.let { (number, label) ->
+        AlertDialog(
+            onDismissRequest = { remindTarget = null },
+            title = { Text("Remind to call back") },
+            text = {
+                Column {
+                    listOf(
+                        "In 15 minutes" to 15L,
+                        "In 30 minutes" to 30L,
+                        "In 1 hour" to 60L,
+                        "In 3 hours" to 180L
+                    ).forEach { (title, mins) ->
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val triggerAt = System.currentTimeMillis() + mins * 60_000L
+                                    vm.addNote(number, label, "Call back $label", reminderAt = triggerAt)
+                                    Toast.makeText(context, "Reminder set: $title", Toast.LENGTH_SHORT).show()
+                                    remindTarget = null
+                                }
+                                .padding(vertical = 12.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { remindTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
     pendingDelete?.let { items ->
-        val label = if (selection.isNotEmpty()) "${items.size} selected call(s)" else "all calls in this list"
+        val deleteTitle = if (items.size == 1) "Delete this call?" else "Delete ${items.size} calls?"
+        val deleteMessage = if (items.size == 1) {
+            "This call can be restored from Settings › Recently deleted within ${vm.custom.settings.recentlyDeletedDays} days."
+        } else {
+            "These calls can be restored from Settings › Recently deleted within ${vm.custom.settings.recentlyDeletedDays} days."
+        }
         ConfirmDialog(
-            title = "Delete calls?",
-            message = "Delete $label? They can be restored from Settings › Recently deleted within ${vm.custom.settings.recentlyDeletedDays} days.",
+            title = deleteTitle,
+            message = deleteMessage,
             confirmLabel = "Delete",
             onConfirm = {
                 vm.deleteCallLogEntries(items)
@@ -874,14 +1140,14 @@ fun RecentsTab(
 @Composable
 private fun RecentsDayHeader(day: String, palette: RecentsPalette) {
     Text(
-        text = day,
-        fontSize = 12.sp,
+        text = day.uppercase(),
+        fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.4.sp,
+        letterSpacing = 0.8.sp,
         color = palette.subtitle,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
     )
 }
 
@@ -889,9 +1155,10 @@ private fun RecentsDayHeader(day: String, palette: RecentsPalette) {
 private fun RecentCountBadge(count: Int, palette: RecentsPalette) {
     Box(
         modifier = Modifier
-            .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
-            .clip(CircleShape)
-            .background(palette.badgeBackground),
+            .defaultMinSize(minWidth = 20.dp, minHeight = 18.dp)
+            .clip(RoundedCornerShape(50))
+            .background(palette.badgeBackground)
+            .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -907,13 +1174,21 @@ private fun RecentCountBadge(count: Int, palette: RecentsPalette) {
 
 @Composable
 private fun RecentMissedBadge(count: Int, palette: RecentsPalette) {
-    Text(
-        text = RecentsStyle.missedBadgeLabel(count),
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Medium,
-        color = palette.missed,
-        maxLines = 1
-    )
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(palette.missed.copy(alpha = 0.16f))
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = RecentsStyle.missedBadgeLabel(count),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.missed,
+            maxLines = 1
+        )
+    }
 }
 
 @Composable
@@ -923,8 +1198,9 @@ private fun RecentCallBackButton(
 ) {
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(38.dp)
             .clip(CircleShape)
+            .background(CallGreen.copy(alpha = 0.14f))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -932,7 +1208,7 @@ private fun RecentCallBackButton(
             painterResource(R.drawable.ic_call),
             contentDescription = contentDescription,
             tint = CallGreen,
-            modifier = Modifier.size(19.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }
@@ -958,11 +1234,16 @@ private fun RecentGroupCallRow(
         )
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
+            val isRowMissed = RecentsStyle.isMissedType(item.type)
             Text(
-                text = RecentsStyle.callRecordSummary(item.type, item.durationSec),
+                text = RecentsStyle.googleRecordSummary(item.type, item.durationSec),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
-                color = palette.title,
+                color = when {
+                    isRowMissed -> palette.missed
+                    item.type == CallLog.Calls.OUTGOING_TYPE || item.type == CallLog.Calls.INCOMING_TYPE -> callTypeColor(item.type)
+                    else -> palette.title
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -992,40 +1273,38 @@ internal data class ListCardPalette(
 
 @Composable
 internal fun listCardPalette(): ListCardPalette {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.background.luminance() < 0.5f
     return ListCardPalette(
-        card = if (dark) Color(0xFF0A0D16) else MaterialTheme.colorScheme.surface,
-        border = if (dark) Color(0xFF232838) else MaterialTheme.colorScheme.outlineVariant,
-        title = if (dark) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.onSurface,
-        subtitle = if (dark) Color(0xFFC8CAD9) else MaterialTheme.colorScheme.onSurfaceVariant,
-        time = if (dark) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.onSurface
+        card = scheme.surfaceContainerLow,
+        border = scheme.outlineVariant.copy(alpha = if (dark) 0.40f else 0.60f),
+        title = scheme.onSurface,
+        subtitle = scheme.onSurfaceVariant,
+        time = scheme.onSurface
     )
 }
 
 @Composable
 internal fun ListPill(text: String) {
+    val scheme = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp)
-            .padding(top = 6.dp, bottom = 4.dp)
+            .padding(horizontal = 12.dp)
+            .padding(top = 8.dp, bottom = 4.dp)
     ) {
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(Color(0xFF0B2F66), Color(0xFF031D45))
-                    )
-                )
-                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .background(scheme.primaryContainer)
+                .padding(horizontal = 14.dp, vertical = 3.dp)
         ) {
             Text(
                 text = text,
-                fontSize = 18.sp,
-                color = Color.White,
+                fontSize = 13.sp,
+                color = scheme.onPrimaryContainer,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.01.sp
+                letterSpacing = 0.2.sp
             )
         }
     }
@@ -1038,18 +1317,17 @@ internal fun ListCallButton(
 ) {
     Box(
         modifier = Modifier
-            .size(42.dp)
+            .size(38.dp)
             .clip(CircleShape)
-            .background(Color(0xFF151A24))
-            .border(1.dp, Color(0xFF3E4457), CircleShape)
+            .background(CallGreen.copy(alpha = 0.14f))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             painterResource(R.drawable.ic_call),
             contentDescription = contentDescription,
-            tint = Color.White,
-            modifier = Modifier.size(22.dp)
+            tint = CallGreen,
+            modifier = Modifier.size(18.dp)
         )
     }
 }
@@ -1088,16 +1366,23 @@ internal fun callTypeIcon(type: Int): Int = when (type) {
     CallLog.Calls.INCOMING_TYPE -> R.drawable.ic_call_received
     CallLog.Calls.OUTGOING_TYPE -> R.drawable.ic_call_made
     CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE -> R.drawable.ic_call_missed
+    CallLog.Calls.BLOCKED_TYPE -> R.drawable.ic_block
     CallLog.Calls.VOICEMAIL_TYPE -> R.drawable.ic_voicemail
     else -> R.drawable.ic_call
 }
 
 @Composable
-internal fun callTypeColor(type: Int): Color = when (type) {
-    CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE -> MissedRed
-    CallLog.Calls.OUTGOING_TYPE -> Color(0xFF1C90E7)
-    CallLog.Calls.INCOMING_TYPE -> Color(0xFFEB2B64)
-    else -> MaterialTheme.colorScheme.onSurfaceVariant
+internal fun callTypeColor(type: Int): Color {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    return when (type) {
+        CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE ->
+            if (dark) Color(0xFFF28B82) else Color(0xFFD93025)
+        CallLog.Calls.OUTGOING_TYPE ->
+            if (dark) Color(0xFF60A5FA) else Color(0xFF1A73E8)
+        CallLog.Calls.INCOMING_TYPE ->
+            if (dark) Color(0xFF4ADE80) else Color(0xFF188038)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
 }
 
 // ---- Contacts ------------------------------------------------------------
@@ -1122,6 +1407,8 @@ fun ContactsTab(
     }
     val context = LocalContext.current
     val cards = listCardPalette()
+    val uiStyle = LocalUiStyle.current
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val grouped = remember(vm.contacts) {
         ContactSections.grouped(vm.contacts) { it.name.ifBlank { it.number } }
     }
@@ -1136,7 +1423,7 @@ fun ContactsTab(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = uiStyle.listBottomPadding)
             ) {
                 grouped.forEach { (letter, contacts) ->
                     item(key = "letter_$letter") {
@@ -1144,51 +1431,98 @@ fun ContactsTab(
                     }
                     items(contacts, key = { "${it.contactId}:${it.normalized}" }) { contact ->
                         val displayName = contact.name.ifBlank { contact.number }
-                        val cardShape = RoundedCornerShape(18.dp)
-                        Row(
-                            modifier = Modifier
+                        val cardShape = RoundedCornerShape(uiStyle.cardCorner)
+                        val rowMod = when {
+                            uiStyle.isHairline -> Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .clickable { onOpenContact(contact.number) }
+                                .padding(
+                                    horizontal = 16.dp,
+                                    vertical = uiStyle.rowVerticalPadding
+                                )
+                            uiStyle.isGlass -> Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = uiStyle.cardGap / 2)
                                 .clip(cardShape)
-                                .background(cards.card)
+                                .background(
+                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (darkTheme) 0.58f else 0.78f),
+                                    cardShape
+                                )
+                                .liquidGlassSurface(
+                                    shape = cardShape,
+                                    alpha = if (darkTheme) 0.08f else 0.14f,
+                                    borderAlpha = if (darkTheme) 0.28f else 0.65f,
+                                    borderWidth = 1.dp
+                                )
+                                .clickable { onOpenContact(contact.number) }
+                                .padding(
+                                    start = 12.dp,
+                                    end = 10.dp,
+                                    top = uiStyle.rowVerticalPadding,
+                                    bottom = uiStyle.rowVerticalPadding
+                                )
+                            else -> Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = uiStyle.cardGap / 2)
+                                .clip(cardShape)
+                                .background(cards.card, cardShape)
                                 .border(1.dp, cards.border, cardShape)
                                 .clickable { onOpenContact(contact.number) }
-                                .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ContactAvatar(
-                                name = contact.name,
-                                number = contact.number,
-                                contactId = contact.contactId,
-                                size = 44.dp,
-                                gradient = true
-                            )
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = displayName,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = cards.title,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                .padding(
+                                    start = 12.dp,
+                                    end = 10.dp,
+                                    top = uiStyle.rowVerticalPadding,
+                                    bottom = uiStyle.rowVerticalPadding
                                 )
-                                if (contact.name.isNotBlank()) {
-                                    Spacer(Modifier.height(3.dp))
+                        }
+                        Column(Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = rowMod,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ContactAvatar(
+                                    name = contact.name,
+                                    number = contact.number,
+                                    contactId = contact.contactId,
+                                    size = uiStyle.avatarSize,
+                                    gradient = false
+                                )
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f)) {
                                     Text(
-                                        text = contact.number,
-                                        fontSize = 13.sp,
-                                        color = cards.subtitle,
+                                        text = displayName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = cards.title,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    if (contact.name.isNotBlank()) {
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = contact.number,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cards.subtitle,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
+                                Spacer(Modifier.width(8.dp))
+                                ListCallButton(
+                                    contentDescription = "Call $displayName",
+                                    onClick = { PhoneUtils.call(context, contact.number) }
+                                )
                             }
-                            Spacer(Modifier.width(8.dp))
-                            ListCallButton(
-                                contentDescription = "Call $displayName",
-                                onClick = { PhoneUtils.call(context, contact.number) }
-                            )
+                            if (uiStyle.isHairline) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 70.dp, end = 16.dp)
+                                        .height(1.dp)
+                                        .background(cards.border.copy(alpha = 0.7f))
+                                )
+                            }
                         }
                     }
                 }
@@ -1198,7 +1532,7 @@ fun ContactsTab(
             onClick = onOpenDialpad,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(16.dp),
+                .padding(end = 16.dp, bottom = uiStyle.fabBottomPadding),
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary
         ) {
@@ -1220,7 +1554,8 @@ fun FavouritesTab(
     var pendingRemove by remember { mutableStateOf<Favourite?>(null) }
     var actionFor by remember { mutableStateOf<Favourite?>(null) }
 
-    val dark = isSystemInDarkTheme()
+    val uiStyle = LocalUiStyle.current
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
     val tertiary = MaterialTheme.colorScheme.tertiary
@@ -1228,49 +1563,57 @@ fun FavouritesTab(
     val surfaceMid = MaterialTheme.colorScheme.surfaceContainerLow
 
     Box(Modifier.fillMaxSize()) {
-        // Beta v2.1.30-beta.8: soft colour field behind the Liquid Glass cards (Favourites tab only).
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    drawRect(Brush.verticalGradient(listOf(surfaceTop, surfaceMid, surfaceTop)))
-                    fun blob(cx: Float, cy: Float, r: Float, color: Color, alpha: Float) {
-                        val center = Offset(size.width * cx, size.height * cy)
-                        val radius = size.width * r
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    color.copy(alpha = alpha),
-                                    color.copy(alpha = alpha * 0.45f),
-                                    Color.Transparent
+        // Soft colour field behind the Liquid Glass cards (Favourites tab).
+        if (uiStyle.isGlass) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        drawRect(Brush.verticalGradient(listOf(surfaceTop, surfaceMid, surfaceTop)))
+                        fun blob(cx: Float, cy: Float, r: Float, color: Color, alpha: Float) {
+                            val center = Offset(size.width * cx, size.height * cy)
+                            val radius = size.width * r
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        color.copy(alpha = alpha),
+                                        color.copy(alpha = alpha * 0.45f),
+                                        Color.Transparent
+                                    ),
+                                    center = center,
+                                    radius = radius
                                 ),
-                                center = center,
-                                radius = radius
-                            ),
-                            radius = radius,
-                            center = center
-                        )
+                                radius = radius,
+                                center = center
+                            )
+                        }
+                        val boost = if (dark) 0.30f else 0.18f
+                        blob(0.12f, 0.08f, 0.86f, primary, boost)
+                        blob(0.94f, 0.24f, 0.76f, tertiary, boost * 0.9f)
+                        blob(0.16f, 0.60f, 0.80f, secondary, boost * 0.72f)
+                        blob(0.90f, 0.90f, 0.86f, primary, boost * 0.62f)
                     }
-                    val boost = if (dark) 0.34f else 0.20f
-                    blob(0.12f, 0.08f, 0.86f, primary, boost)
-                    blob(0.94f, 0.24f, 0.76f, tertiary, boost * 0.9f)
-                    blob(0.16f, 0.60f, 0.80f, secondary, boost * 0.72f)
-                    blob(0.90f, 0.90f, 0.86f, primary, boost * 0.62f)
-                }
-        )
+            )
+        }
         if (vm.favourites.isEmpty()) {
             EmptyState(
                 iconRes = R.drawable.ic_star,
                 title = "No favourites yet",
                 message = "Add contacts you call often. Favourites can be reordered and used for speed dial.",
                 actionLabel = "Add favourite",
-                onAction = { showPicker = true }
+                onAction = { showPicker = true },
+                modifier = Modifier.padding(bottom = if (uiStyle.floatingNav) 96.dp else 0.dp)
             )
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 104.dp),
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = 12.dp,
+                    bottom = if (uiStyle.floatingNav) 136.dp else 104.dp
+                ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -1288,7 +1631,7 @@ fun FavouritesTab(
                 }
                 itemsIndexed(
                     vm.favourites,
-                    key = { _, f -> PhoneUtils.normalize(f.number) + f.number }
+                    key = { index, f -> "${index}_${PhoneUtils.normalize(f.number)}_${f.number}" }
                 ) { _, favourite ->
                     val normalized = PhoneUtils.normalize(favourite.number)
                     val contact = vm.findContact(favourite.number)
@@ -1425,21 +1768,22 @@ private fun FavouriteGlassCard(
     onOptions: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val dark = isSystemInDarkTheme()
-    val shape = RoundedCornerShape(26.dp)
+    val uiStyle = LocalUiStyle.current
+    val dark = scheme.background.luminance() < 0.5f
+    val shape = RoundedCornerShape(uiStyle.cardCorner.coerceAtLeast(14.dp))
     val glassTop = scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.62f else 0.80f)
     val glassBottom = scheme.surfaceContainer.copy(alpha = if (dark) 0.46f else 0.64f)
     val hairline = if (dark) 0.52f else 0.86f
     val pillShape = RoundedCornerShape(50)
-    Column(
-        modifier = Modifier
+    val cardMod = when {
+        uiStyle.isGlass -> Modifier
             .fillMaxWidth()
-            .height(176.dp)
+            .heightIn(min = 176.dp)
             .shadow(
-                elevation = 12.dp,
+                elevation = 10.dp,
                 shape = shape,
-                ambientColor = scheme.primary.copy(alpha = 0.16f),
-                spotColor = scheme.primary.copy(alpha = 0.22f)
+                ambientColor = scheme.primary.copy(alpha = 0.14f),
+                spotColor = scheme.primary.copy(alpha = 0.20f)
             )
             .clip(shape)
             .background(Brush.verticalGradient(listOf(glassTop, glassBottom)), shape)
@@ -1449,23 +1793,21 @@ private fun FavouriteGlassCard(
                 borderAlpha = hairline,
                 borderWidth = 1.2.dp
             )
-            .drawBehind {
-                // Soft top-left sheen so the card reads as curved glass.
-                val radius = size.width * 0.95f
-                val center = Offset(size.width * 0.18f, 0f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = if (dark) 0.16f else 0.42f),
-                            Color.Transparent
-                        ),
-                        center = center,
-                        radius = radius
-                    ),
-                    radius = radius,
-                    center = center
-                )
-            }
+        uiStyle.isHairline -> Modifier
+            .fillMaxWidth()
+            .heightIn(min = 176.dp)
+            .clip(shape)
+            .background(scheme.surface, shape)
+            .border(1.dp, scheme.outlineVariant, shape)
+        else -> Modifier
+            .fillMaxWidth()
+            .heightIn(min = 176.dp)
+            .clip(shape)
+            .background(scheme.surfaceContainerLow, shape)
+            .border(1.dp, scheme.outlineVariant.copy(alpha = if (dark) 0.40f else 0.60f), shape)
+    }
+    Column(
+        modifier = cardMod
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.SpaceBetween
@@ -1495,7 +1837,7 @@ private fun FavouriteGlassCard(
                     number = number,
                     contactId = contactId,
                     size = 52.dp,
-                    gradient = true
+                    gradient = false
                 )
             }
             Spacer(Modifier.weight(1f))
@@ -1600,14 +1942,16 @@ private fun FavouriteGlassCard(
 @Composable
 private fun FavouriteAddGlassCard(onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val dark = isSystemInDarkTheme()
-    val shape = RoundedCornerShape(26.dp)
+    val uiStyle = LocalUiStyle.current
+    val dark = scheme.background.luminance() < 0.5f
+    val cornerDp = uiStyle.cardCorner.coerceAtLeast(14.dp)
+    val shape = RoundedCornerShape(cornerDp)
     val borderColor = scheme.onSurface.copy(alpha = if (dark) 0.34f else 0.30f)
     val sheenCenter = Offset(0f, 0f)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(176.dp)
+            .heightIn(min = 176.dp)
             .clip(shape)
             .background(
                 Brush.verticalGradient(
@@ -1621,7 +1965,7 @@ private fun FavouriteAddGlassCard(onClick: () -> Unit) {
             .drawBehind {
                 val stroke = 1.4.dp.toPx()
                 val inset = stroke / 2f
-                val corner = CornerRadius(26.dp.toPx() - inset, 26.dp.toPx() - inset)
+                val corner = CornerRadius(cornerDp.toPx() - inset, cornerDp.toPx() - inset)
                 val path = Path().apply {
                     addRoundRect(
                         RoundRect(
@@ -1700,6 +2044,8 @@ fun NotesTab(
     onNewNote: () -> Unit
 ) {
     val context = LocalContext.current
+    val uiStyle = LocalUiStyle.current
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
     var pendingDelete by remember { mutableStateOf<Note?>(null) }
 
     Box(Modifier.fillMaxSize()) {
@@ -1710,12 +2056,12 @@ fun NotesTab(
                 message = "Write notes for a number, set a reminder and see them right on the call screen.",
                 actionLabel = "Add note",
                 onAction = onNewNote,
-                modifier = Modifier.padding(bottom = 80.dp)
+                modifier = Modifier.padding(bottom = if (uiStyle.floatingNav) 108.dp else 80.dp)
             )
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 112.dp)
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = uiStyle.listBottomPadding)
             ) {
                 item(key = "note_header") {
                     Text(
@@ -1731,15 +2077,42 @@ fun NotesTab(
                         note.number.isNotBlank() -> note.number
                         else -> "Note"
                     }
-                    Column(
-                        modifier = Modifier
+                    val noteShape = RoundedCornerShape(uiStyle.cardCorner)
+                    val noteMod = when {
+                        uiStyle.isHairline -> Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(MaterialTheme.colorScheme.surface)
                             .clickable { onOpenNote(note.id) }
-                            .padding(start = 16.dp, end = 8.dp, top = 13.dp, bottom = 13.dp)
-                    ) {
+                            .padding(start = 16.dp, end = 8.dp, top = uiStyle.rowVerticalPadding, bottom = uiStyle.rowVerticalPadding)
+                        uiStyle.isGlass -> Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = uiStyle.cardGap / 2)
+                            .clip(noteShape)
+                            .background(
+                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (darkTheme) 0.58f else 0.78f),
+                                noteShape
+                            )
+                            .liquidGlassSurface(
+                                shape = noteShape,
+                                alpha = if (darkTheme) 0.08f else 0.14f,
+                                borderAlpha = if (darkTheme) 0.28f else 0.65f,
+                                borderWidth = 1.dp
+                            )
+                            .clickable { onOpenNote(note.id) }
+                            .padding(start = 16.dp, end = 8.dp, top = uiStyle.rowVerticalPadding + 2.dp, bottom = uiStyle.rowVerticalPadding + 2.dp)
+                        else -> Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = uiStyle.cardGap / 2)
+                            .clip(noteShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow, noteShape)
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (darkTheme) 0.40f else 0.60f),
+                                noteShape
+                            )
+                            .clickable { onOpenNote(note.id) }
+                            .padding(start = 16.dp, end = 8.dp, top = uiStyle.rowVerticalPadding + 2.dp, bottom = uiStyle.rowVerticalPadding + 2.dp)
+                    }
+                    Column(modifier = noteMod) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 title,
@@ -1821,6 +2194,15 @@ fun NotesTab(
                             )
                         }
                     }
+                    if (uiStyle.isHairline) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .height(1.dp)
+                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        )
+                    }
                 }
             }
         }
@@ -1828,7 +2210,7 @@ fun NotesTab(
             onClick = onNewNote,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(16.dp),
+                .padding(end = 16.dp, bottom = uiStyle.fabBottomPadding),
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary
         ) {
@@ -1931,7 +2313,9 @@ fun NoteEditorScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp)
         ) {
             OutlinedTextField(
                 value = name,
@@ -2068,9 +2452,13 @@ fun SearchResults(
     onCall: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val privateLocked = LocalPrivateLocked.current
+    val requirePrivateAccess = LocalRequirePrivateAccess.current
     val callLog by vm.callLog.collectAsState()
     val q = query.trim()
     val digits = q.filter { it.isDigit() }
+    val dialable = q.filter { it.isDigit() || it == '*' || it == '#' }
+    val hasUssd = dialable.contains('*') || dialable.contains('#')
     val contacts = remember(q, vm.contacts) {
         if (q.isEmpty()) emptyList()
         else vm.contacts.filter { c ->
@@ -2078,8 +2466,8 @@ fun SearchResults(
                 (digits.length >= 2 && c.normalized.contains(digits))
         }.take(30)
     }
-    val notes = remember(q, vm.notes) {
-        if (q.isEmpty()) emptyList()
+    val notes = remember(q, vm.notes, privateLocked) {
+        if (q.isEmpty() || privateLocked) emptyList()
         else vm.notes.filter { n ->
             n.text.contains(q, ignoreCase = true) || n.name.contains(q, ignoreCase = true) ||
                 (digits.length >= 2 && PhoneUtils.normalize(n.number).contains(digits))
@@ -2091,11 +2479,14 @@ fun SearchResults(
             .filter { it.isNotBlank() && PhoneUtils.normalize(it).contains(digits) }
             .take(10)
     }
+    val uiStyle = LocalUiStyle.current
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            bottom = if (uiStyle.floatingNav) 48.dp else 24.dp
+        )
     ) {
         if (q.isEmpty()) {
             item {
@@ -2107,8 +2498,9 @@ fun SearchResults(
                 )
             }
         } else {
-            if (digits.length >= 3) {
-                val dialTarget = if (q.trimStart().startsWith("+")) "+$digits" else digits
+            val canDial = digits.length >= 3 || (hasUssd && dialable.length >= 3)
+            if (canDial) {
+                val dialTarget = if (q.trimStart().startsWith("+")) "+$dialable" else dialable
                 item(key = "call_any") {
                     Card(
                         modifier = Modifier
@@ -2127,6 +2519,14 @@ fun SearchResults(
                             Column(Modifier.weight(1f)) {
                                 Text("Call \"$dialTarget\"", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                 Text("Dial this number now", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            }
+                            if (!hasUssd) {
+                                val waPhone = remember(dialTarget, vm.whatsAppIndex) { vm.whatsAppPhone(dialTarget) }
+                                if (waPhone != null) {
+                                    TextButton(onClick = { PhoneUtils.openWhatsApp(context, dialTarget, waPhone) }) {
+                                        Text("WhatsApp", color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
                             }
                         }
                     }
@@ -2181,7 +2581,27 @@ fun SearchResults(
                     }
                 }
             }
-            if (notes.isNotEmpty()) {
+            if (privateLocked) {
+                item(key = "h_notes") { SectionLabel("Notes") }
+                item(key = "notes_locked") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { requirePrivateAccess {} }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(painterResource(R.drawable.ic_lock), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            "Unlock Notes in app to search notes",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            } else if (notes.isNotEmpty()) {
                 item(key = "h_notes") { SectionLabel("Notes") }
                 items(notes, key = { "n_${it.id}" }) { note ->
                     Row(
@@ -2200,7 +2620,7 @@ fun SearchResults(
                     }
                 }
             }
-            if (contacts.isEmpty() && notes.isEmpty() && recentNumbers.isEmpty() && !PhoneUtils.looksLikeNumber(q) && digits.length < 3) {
+            if (contacts.isEmpty() && notes.isEmpty() && recentNumbers.isEmpty() && !privateLocked && !PhoneUtils.looksLikeNumber(q) && !canDial) {
                 item(key = "empty") {
                     Text(
                         "No results for \"$q\"",
@@ -2619,6 +3039,7 @@ internal fun DialpadKey(
     accentColor: Color,
     keyColor: Color,
     size: Dp = 72.dp,
+    width: Dp? = null,
     digitSize: Int = 29,
     shape: Shape = CircleShape,
     showLetters: Boolean = true,
@@ -2633,23 +3054,34 @@ internal fun DialpadKey(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.9f else 1f,
+        targetValue = if (pressed) 0.91f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
         label = "dialpadKeyScale"
     )
+    val pressTint by animateColorAsState(
+        targetValue = if (pressed) digitColor.copy(alpha = 0.12f) else Color.Transparent,
+        label = "dialpadKeyTint"
+    )
     val view = LocalView.current
-    val letterSp = (if (letterSize > 0) letterSize.toFloat() else digitSize * 0.38f).coerceIn(6f, 20f).sp
-    val letterTracking = (letterSp.value * 0.08f).coerceIn(0.3f, 1f).sp
+    val letterSp = (if (letterSize > 0) letterSize.toFloat() else digitSize * 0.36f).coerceIn(6f, 20f).sp
+    val letterTracking = (letterSp.value * 0.12f).coerceIn(0.4f, 1.4f).sp
     val badgeIconSize = (size.value * 0.25f).coerceIn(6f, 22f).dp
     Box(
         modifier = Modifier
-            .size(size)
+            .then(
+                if (width != null) Modifier.size(width = width, height = size)
+                else Modifier.size(size)
+            )
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .clip(shape)
             .background(keyColor)
-            .background(if (pressed) digitColor.copy(alpha = 0.07f) else Color.Transparent)
+            .background(pressTint)
             .then(if (borderColor != null) Modifier.border(1.dp, borderColor, shape) else Modifier)
             .combinedClickable(
                 interactionSource = interactionSource,

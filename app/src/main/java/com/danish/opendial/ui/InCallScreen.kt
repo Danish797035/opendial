@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.view.WindowManager
 import android.widget.Toast
 import android.widget.VideoView
 import androidx.annotation.DrawableRes
@@ -60,6 +61,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -71,6 +73,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -107,6 +110,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -122,6 +126,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.danish.opendial.R
 import com.danish.opendial.call.CallRecorder
 import com.danish.opendial.call.InCallManager
@@ -145,6 +152,8 @@ import com.danish.opendial.ui.theme.PickupDeclineLight
 import com.danish.opendial.ui.theme.PickupDeclineRed
 import com.danish.opendial.util.NoteReminders
 import com.danish.opendial.util.PhoneUtils
+import com.danish.opendial.util.SimUtils
+import com.danish.opendial.util.SystemState
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -178,6 +187,20 @@ fun InCallScreen() {
     }
     val current = state ?: pendingState
 
+    // Keep the screen awake only while a call is ringing, dialing, or active (not on summary).
+    val shouldKeepScreenOn = current != null && (current.isRinging || current.isActive || current.isDialing)
+    DisposableEffect(activity, shouldKeepScreenOn) {
+        val window = activity?.window
+        if (shouldKeepScreenOn && window != null) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            if (shouldKeepScreenOn && window != null) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
+
     if (current == null) {
         // The call is over. By default close the call page immediately and return to the
         // dialer/home (v2.1.18 behaviour). Beta: when the optional call-ended summary is
@@ -200,10 +223,24 @@ fun InCallScreen() {
                     activity?.finish()
                 },
                 onCallBack = {
-                    summaryDismissed = true
-                    InCallManager.clearLastEnded()
+                    // Keep InCallActivity open while PhoneUtils.call displays the dual-SIM picker dialog.
+                    val willShowSimPicker = try {
+                        PrefsStore(context).getUiPrefs().callbackSimCheck &&
+                            SystemState.isDefaultDialer(context) &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) ==
+                            PackageManager.PERMISSION_GRANTED &&
+                            SimUtils.listSimAccounts(context).size >= 2
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!willShowSimPicker) {
+                        summaryDismissed = true
+                        InCallManager.clearLastEnded()
+                    }
                     PhoneUtils.call(context, ended.number)
-                    if (InCallManager.pending.value == null) activity?.finish()
+                    if (!willShowSimPicker && InCallManager.pending.value == null) {
+                        activity?.finish()
+                    }
                 },
                 onSaveNumber = { PhoneUtils.addToContacts(context, ended.number) }
             )
@@ -244,6 +281,14 @@ fun InCallScreen() {
             ResolvedCall()
         }
     }
+    val videoRingtone = resolved.videoRingtonePath
+    val videoRingtoneExists = remember(current.number, videoRingtone) {
+        !videoRingtone.isNullOrBlank() && try {
+            File(videoRingtone).exists()
+        } catch (_: Exception) {
+            false
+        }
+    }
     val contact by androidx.compose.runtime.produceState<com.danish.opendial.data.ContactItem?>(
         initialValue = null,
         current.number
@@ -260,8 +305,9 @@ fun InCallScreen() {
     val recording by CallRecorder.state.collectAsState()
 
     fun startRecording() {
+        if (InCallManager.state.value == null) return
         val label = current.displayName ?: contact?.name ?: current.number
-        if (CallRecorder.start(context, label)) {
+        if (CallRecorder.start(context, label, callKey = InCallManager.activeCallKey())) {
             Toast.makeText(context, "Recording started", Toast.LENGTH_SHORT).show()
         } else {
             Toast.makeText(
@@ -276,8 +322,9 @@ fun InCallScreen() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
+            if (InCallManager.state.value == null) return@rememberLauncherForActivityResult
             val label = current.displayName ?: contact?.name ?: current.number
-            if (CallRecorder.start(context, label)) {
+            if (CallRecorder.start(context, label, callKey = InCallManager.activeCallKey())) {
                 Toast.makeText(
                     context,
                     "Recording started — keep Speaker on for the best chance of capturing both sides",
@@ -351,26 +398,22 @@ fun InCallScreen() {
         if (!current.isRinging && current.callCount > 1) {
             when (settings.callWaitingSound) {
                 "beep" -> {
+                    var tone: ToneGenerator? = null
                     try {
-                        val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
+                        tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
                         tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 250)
                         delay(350)
-                        tone.release()
                     } catch (_: Exception) {
+                    } finally {
+                        try {
+                            tone?.release()
+                        } catch (_: Exception) {
+                        }
                     }
                 }
                 "vibrate" -> vibrateOnce(context, 300L)
             }
         }
-    }
-
-    // Vibrate once when a call becomes active.
-    var wasActive by remember { mutableStateOf(false) }
-    LaunchedEffect(current.isActive) {
-        if (current.isActive && !wasActive && settings.vibrateOnAnswer) {
-            vibrateOnce(context, 60L)
-        }
-        wasActive = current.isActive
     }
 
     // Optional: close the full-screen call screen after answering.
@@ -433,14 +476,16 @@ fun InCallScreen() {
     }
 
     // Proximity screen-off during earpiece calls unless disabled in Settings.
-    DisposableEffect(current.isActive, current.isSpeaker, current.isBluetooth, uiPrefs.disableProximity) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, current.isActive, current.isSpeaker, current.isBluetooth, uiPrefs.disableProximity) {
         val pm = if (current.isActive && !current.isSpeaker && !current.isBluetooth && !uiPrefs.disableProximity) {
             context.getSystemService(PowerManager::class.java)
         } else {
             null
         }
         var lock: PowerManager.WakeLock? = null
-        if (pm != null) {
+        fun acquireLock() {
+            if (pm == null || lock?.isHeld == true) return
             try {
                 @Suppress("DEPRECATION")
                 lock = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "OpenDial:proximity")
@@ -449,11 +494,28 @@ fun InCallScreen() {
                 lock = null
             }
         }
-        onDispose {
+        fun releaseLock() {
             try {
                 if (lock?.isHeld == true) lock?.release()
             } catch (_: Exception) {
+            } finally {
+                lock = null
             }
+        }
+        if (pm != null && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            acquireLock()
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> acquireLock()
+                Lifecycle.Event.ON_STOP -> releaseLock()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            releaseLock()
         }
     }
 
@@ -473,7 +535,7 @@ fun InCallScreen() {
     }
 
     val remindMeAction: () -> Unit = {
-        val id = 10_000 + (kotlin.math.abs(current.number.hashCode()) % 50_000)
+        val id = 10_000 + ((current.number.hashCode() and 0x7FFF_FFFF) % 50_000)
         val name = current.displayName ?: current.number
         NoteReminders.schedule(
             context,
@@ -582,26 +644,13 @@ fun InCallScreen() {
                 }
             }
 
-            val videoRingtone = resolved.videoRingtonePath
-            val showVideoRingtone = current.isRinging && !videoRingtone.isNullOrBlank() && File(videoRingtone).exists()
+            val showVideoRingtone = current.isRinging && videoRingtoneExists
             if (showVideoRingtone && videoRingtone != null) {
                 VideoRingtoneView(
                     path = videoRingtone,
                     modifier = Modifier.fillMaxSize()
                 )
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f)))
-            }
-
-            // Flash alerts: pulse a white overlay while the phone is ringing.
-            if (uiPrefs.flashAlerts && current.isRinging) {
-                val flashTransition = rememberInfiniteTransition(label = "flashAlerts")
-                val flashAlpha by flashTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 0.55f,
-                    animationSpec = infiniteRepeatable(animation = tween(420), repeatMode = RepeatMode.Reverse),
-                    label = "flashAlpha"
-                )
-                Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = flashAlpha)))
             }
 
             Column(
@@ -842,6 +891,18 @@ fun InCallScreen() {
                 )
             }
         }
+
+        // Flash alerts: pulse a white overlay over all incoming styles while ringing.
+        if (uiPrefs.flashAlerts && current.isRinging) {
+            val flashTransition = rememberInfiniteTransition(label = "flashAlerts")
+            val flashAlpha by flashTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 0.55f,
+                animationSpec = infiniteRepeatable(animation = tween(420), repeatMode = RepeatMode.Reverse),
+                label = "flashAlpha"
+            )
+            Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = flashAlpha)))
+        }
     }
 
     if (showNoteDialog) {
@@ -1038,12 +1099,27 @@ private fun CallEndedSummaryScreen(
                 }
                 if (noteSaved) {
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Note saved for this call",
-                        color = CallGreen,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.92f))
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_check),
+                            contentDescription = null,
+                            tint = Color(0xFF15803D),
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "Note saved for this call",
+                            color = Color(0xFF15803D),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
                 Row(
@@ -1399,7 +1475,7 @@ private fun IncomingCallControls(
             onMessage = onRejectMessage,
             onUrgent = {
                 InCallManager.rejectWithMessage("Urgent? Please call me back.")
-                Toast.makeText(context, "Urgent? reply sent", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Quick reply requested", Toast.LENGTH_SHORT).show()
             }
         )
         effective == "glide" -> GlideAnswer(onAnswer = onAnswer, onDecline = onDecline)
@@ -1640,7 +1716,7 @@ private fun SliderAnswer(
     ) {
         val limit = ((maxWidth - knobSize) / 2 - 7.dp).coerceAtLeast(54.dp)
         val limitPx = with(density) { limit.toPx() }
-        val thresholdPx = limitPx * 0.70f
+        val thresholdPx = limitPx * 0.58f
         val offset = remember(limitPx) { Animatable(0f) }
         var handled by remember(limitPx) { mutableStateOf(false) }
         var dragging by remember(limitPx) { mutableStateOf(false) }
@@ -1710,6 +1786,7 @@ private fun SliderAnswer(
                 .background(CallGreen.copy(alpha = 0.24f * positive), shape)
                 .pointerInput(limitPx, thresholdPx) {
                     var lastZone = 0
+                    var dragOffset = 0f
                     fun tick() {
                         try {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1718,19 +1795,28 @@ private fun SliderAnswer(
                     }
                     detectHorizontalDragGestures(
                         onDragStart = {
-                            handled = false
+                            if (handled) return@detectHorizontalDragGestures
                             dragging = true
                             lastZone = 0
+                            dragOffset = offset.value
+                            scope.launch { offset.stop() }
                         },
                         onDragCancel = {
                             dragging = false
                             lastZone = 0
-                            scope.launch { offset.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                            dragOffset = 0f
+                            if (handled) return@detectHorizontalDragGestures
+                            scope.launch {
+                                offset.animateTo(
+                                    0f,
+                                    spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                                )
+                            }
                         },
                         onDragEnd = {
                             dragging = false
                             if (handled) return@detectHorizontalDragGestures
-                            val x = offset.value
+                            val x = dragOffset
                             val decision = when {
                                 x >= thresholdPx -> "answer"
                                 x <= -thresholdPx -> "decline"
@@ -1738,34 +1824,41 @@ private fun SliderAnswer(
                             }
                             if (decision == null) {
                                 lastZone = 0
-                                scope.launch { offset.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                                dragOffset = 0f
+                                scope.launch {
+                                    offset.animateTo(
+                                        0f,
+                                        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                                    )
+                                }
                             } else {
+                                handled = true
                                 tick()
                                 lastZone = 0
                                 scope.launch {
-                                    handled = true
                                     offset.animateTo(
                                         if (decision == "answer") limitPx else -limitPx,
-                                        tween(140, easing = FastOutSlowInEasing)
+                                        tween(130, easing = FastOutSlowInEasing)
                                     )
                                     if (decision == "answer") onAnswer() else onDecline()
                                 }
                             }
                         },
                         onHorizontalDrag = { change, dragAmount ->
+                            if (handled) return@detectHorizontalDragGestures
                             change.consume()
-                            scope.launch {
-                                offset.snapTo((offset.value + dragAmount).coerceIn(-limitPx, limitPx))
-                                val zone = when {
-                                    offset.value >= thresholdPx -> 1
-                                    offset.value <= -thresholdPx -> -1
-                                    else -> 0
-                                }
-                                if (zone != lastZone) {
-                                    lastZone = zone
-                                    if (zone != 0) tick()
-                                }
+                            val next = (dragOffset + dragAmount).coerceIn(-limitPx, limitPx)
+                            dragOffset = next
+                            val zone = when {
+                                next >= thresholdPx -> 1
+                                next <= -thresholdPx -> -1
+                                else -> 0
                             }
+                            if (zone != lastZone) {
+                                lastZone = zone
+                                if (zone != 0) tick()
+                            }
+                            scope.launch { offset.snapTo(next) }
                         }
                     )
                 },
@@ -2045,7 +2138,7 @@ private fun GlideAnswer(
     ) {
         val limit = (maxWidth - knobSize - 16.dp).coerceAtLeast(76.dp)
         val limitPx = with(density) { limit.toPx() }
-        val thresholdPx = limitPx * 0.72f
+        val thresholdPx = limitPx * 0.58f
         val offset = remember(limitPx) { Animatable(0f) }
         var handled by remember(limitPx) { mutableStateOf(false) }
         var dragging by remember(limitPx) { mutableStateOf(false) }
@@ -2109,38 +2202,54 @@ private fun GlideAnswer(
                         }
                         detectHorizontalDragGestures(
                             onDragStart = {
-                                handled = false
+                                if (handled) return@detectHorizontalDragGestures
                                 dragging = true
                                 crossed = false
+                                scope.launch { offset.stop() }
                             },
                             onDragCancel = {
                                 dragging = false
                                 crossed = false
-                                scope.launch { offset.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                                if (handled) return@detectHorizontalDragGestures
+                                scope.launch {
+                                    offset.animateTo(
+                                        0f,
+                                        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                                    )
+                                }
                             },
                             onDragEnd = {
                                 dragging = false
                                 if (handled) return@detectHorizontalDragGestures
                                 val x = offset.value
                                 if (x >= thresholdPx) {
+                                    handled = true
                                     tick()
                                     scope.launch {
-                                        handled = true
-                                        offset.animateTo(limitPx, tween(150, easing = FastOutSlowInEasing))
+                                        offset.animateTo(limitPx, tween(130, easing = FastOutSlowInEasing))
                                         onAnswer()
                                     }
                                 } else {
                                     crossed = false
-                                    scope.launch { offset.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+                                    scope.launch {
+                                        offset.animateTo(
+                                            0f,
+                                            spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                                        )
+                                    }
                                 }
                             },
                             onHorizontalDrag = { change, dragAmount ->
+                                if (handled) return@detectHorizontalDragGestures
                                 change.consume()
                                 scope.launch {
                                     offset.snapTo((offset.value + dragAmount).coerceIn(0f, limitPx))
-                                    if (!crossed && offset.value >= thresholdPx) {
+                                    val nowCrossed = offset.value >= thresholdPx
+                                    if (nowCrossed && !crossed) {
                                         crossed = true
                                         tick()
+                                    } else if (!nowCrossed) {
+                                        crossed = false
                                     }
                                 }
                             }
@@ -2624,47 +2733,75 @@ private fun GestureAnswer(
                 .fillMaxWidth()
                 .height(stageHeight)
                 .pointerInput(gesture) {
+                    var lastDecision: String? = null
+                    fun tick() {
+                        try {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        } catch (_: Exception) {
+                        }
+                    }
                     detectDragGestures(
                         onDragStart = {
-                            handled = false
+                            if (handled) return@detectDragGestures
                             dragging = true
+                            lastDecision = null
+                            scope.launch { offset.stop() }
                         },
                         onDragCancel = {
                             dragging = false
-                            scope.launch { offset.animateTo(Offset.Zero) }
+                            lastDecision = null
+                            if (handled) return@detectDragGestures
+                            scope.launch {
+                                offset.animateTo(
+                                    Offset.Zero,
+                                    spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                                )
+                            }
                         },
                         onDragEnd = {
                             dragging = false
+                            lastDecision = null
                             if (handled) return@detectDragGestures
                             val decision = decide(offset.value)
                             if (decision == null) {
-                                scope.launch { offset.animateTo(Offset.Zero) }
+                                scope.launch {
+                                    offset.animateTo(
+                                        Offset.Zero,
+                                        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                                    )
+                                }
                             } else {
-                                try {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                } catch (_: Exception) {
+                                handled = true
+                                tick()
+                                val start = offset.value
+                                val target = when (gesture) {
+                                    "swipe_up", "swipe_up_only" -> Offset(0f, -limit)
+                                    "swipe_right" -> Offset(limit, 0f)
+                                    "swipe_left" -> Offset(-limit, 0f)
+                                    else -> if (abs(start.x) >= abs(start.y)) {
+                                        Offset(if (start.x >= 0) limit else -limit, 0f)
+                                    } else {
+                                        Offset(0f, if (start.y <= 0) -limit else limit)
+                                    }
                                 }
                                 scope.launch {
-                                    handled = true
-                                    val start = offset.value
-                                    val target = when (gesture) {
-                                        "swipe_up", "swipe_up_only" -> Offset(0f, -limit)
-                                        "swipe_right" -> Offset(limit, 0f)
-                                        "swipe_left" -> Offset(-limit, 0f)
-                                        else -> if (abs(start.x) >= abs(start.y)) {
-                                            Offset(if (start.x >= 0) limit else -limit, 0f)
-                                        } else {
-                                            Offset(0f, if (start.y <= 0) -limit else limit)
-                                        }
-                                    }
-                                    offset.animateTo(target, tween(130))
+                                    offset.animateTo(target, tween(130, easing = FastOutSlowInEasing))
                                     if (decision == "answer") onAnswer() else onDecline()
                                 }
                             }
                         },
                         onDrag = { change, dragAmount ->
+                            if (handled) return@detectDragGestures
                             change.consume()
-                            scope.launch { offset.snapTo(clampDrag(offset.value, dragAmount)) }
+                            scope.launch {
+                                val next = clampDrag(offset.value, dragAmount)
+                                offset.snapTo(next)
+                                val d = decide(next)
+                                if (d != lastDecision) {
+                                    lastDecision = d
+                                    if (d != null) tick()
+                                }
+                            }
                         }
                     )
                 },
@@ -3902,8 +4039,11 @@ private fun InCallKeypadSheet(
     )
     val keyShape = dialPadShapeFor(pad.dialPadShape, keySize.toFloat(), pad.dialPadCorner)
     val sheetInteraction = remember { MutableInteractionSource() }
+    val maxSheetHeight = (LocalConfiguration.current.screenHeightDp - 32).coerceAtLeast(240).dp
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(max = maxSheetHeight),
         shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
         color = sheetBg,
         shadowElevation = 18.dp
@@ -3914,6 +4054,7 @@ private fun InCallKeypadSheet(
                 .clickable(interactionSource = sheetInteraction, indication = null) {}
                 .background(Brush.verticalGradient(listOf(palette.top, palette.bottom)))
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(top = 10.dp, bottom = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally

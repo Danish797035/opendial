@@ -8,6 +8,7 @@
 -keep class com.danish.opendial.call.CallActionReceiver { *; }
 -keep class com.danish.opendial.util.NoteReminderReceiver { *; }
 -keep class com.danish.opendial.util.ReminderBootReceiver { *; }
+-keep class com.danish.opendial.widget.QuickDialWidgetProvider { *; }
 
 # Keep Compose and Kotlin metadata/coroutines safe
 -dontwarn kotlin.reflect.**

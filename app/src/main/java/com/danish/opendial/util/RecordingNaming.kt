@@ -46,7 +46,11 @@ object RecordingNaming {
             }
             if (looksLikeNumber && normalizedDigits(label) == numberDigits) return true
         }
-        if (!contactName.isNullOrBlank() && sanitizeLabel(label) == sanitizeLabel(contactName)) return true
+        if (!contactName.isNullOrBlank()) {
+            val labelKey = sanitizeLabel(label)
+            val nameKey = sanitizeLabel(contactName)
+            if (labelKey != "unknown" && nameKey != "unknown" && labelKey == nameKey) return true
+        }
         return false
     }
 

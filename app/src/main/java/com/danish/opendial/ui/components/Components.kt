@@ -5,6 +5,7 @@ import android.widget.VideoView
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,8 +51,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -66,6 +69,7 @@ import com.danish.opendial.data.BackgroundManager
 import com.danish.opendial.data.BackgroundType
 import com.danish.opendial.data.ContactItem
 import com.danish.opendial.data.ContactsRepository
+import com.danish.opendial.util.AnimatedThemeCatalog
 import com.danish.opendial.util.PhoneUtils
 import com.danish.opendial.util.RecentsStyle
 import kotlinx.coroutines.Dispatchers
@@ -102,6 +106,9 @@ val BuiltInWallpapers: List<Wallpaper> = listOf(
 
 fun wallpaperById(id: String?): Wallpaper? = BuiltInWallpapers.firstOrNull { it.id == id }
 
+fun wallpaperLabel(id: String?): String? =
+    AnimatedThemeCatalog.labelFor(id) ?: wallpaperById(id)?.label
+
 @Composable
 fun GradientWallpaper(wallpaper: Wallpaper, modifier: Modifier = Modifier) {
     Box(
@@ -115,6 +122,8 @@ fun GradientWallpaper(wallpaper: Wallpaper, modifier: Modifier = Modifier) {
 
 private val BlueAvatarGradient = listOf(Color(0xFF00C8FC), Color(0xFF00A0F7), Color(0xFF5848F1))
 private val PinkAvatarGradient = listOf(Color(0xFFF86290), Color(0xFFF34082), Color(0xFFE51F76))
+private val UnknownDarkGradient = listOf(Color(0xFF283444), Color(0xFF1D2632))
+private val UnknownLightGradient = listOf(Color(0xFFEAF1FB), Color(0xFFDCE7F7))
 
 @Composable
 fun ContactAvatar(
@@ -136,34 +145,63 @@ fun ContactAvatar(
             null
         }
     }
-    val displayName = name?.takeIf { it.isNotBlank() } ?: number
+    val cleanName = name?.trim().orEmpty()
+    val isUnknownNumber = contactId <= 0L && (
+        cleanName.isEmpty() ||
+            cleanName.none { it.isLetter() } ||
+            cleanName.equals("Unknown", ignoreCase = true)
+        )
+    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val displayName = cleanName.ifEmpty { number }
     val color = AvatarPalette[(displayName.hashCode() and 0x7fffffff) % AvatarPalette.size]
     val initial = PhoneUtils.initials(name, number)
     val gradientColors = if (RecentsStyle.avatarGradient(initial) == "blue") BlueAvatarGradient else PinkAvatarGradient
+    val bgModifier = when {
+        gradient -> Modifier.background(Brush.linearGradient(gradientColors))
+        isUnknownNumber -> Modifier
+            .background(Brush.linearGradient(if (darkSurface) UnknownDarkGradient else UnknownLightGradient))
+            .border(
+                width = 1.dp,
+                color = if (darkSurface) Color.White.copy(alpha = 0.10f) else Color(0xFF2563EB).copy(alpha = 0.12f),
+                shape = CircleShape
+            )
+        else -> Modifier.background(color)
+    }
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .then(
-                if (gradient) Modifier.background(Brush.linearGradient(gradientColors))
-                else Modifier.background(color)
-            ),
+            .then(bgModifier),
         contentAlignment = Alignment.Center
     ) {
-        if (image != null) {
-            Image(
+        when {
+            image != null -> Image(
                 bitmap = image!!,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-        } else {
-            Text(
-                text = initial,
-                color = Color.White,
-                fontWeight = if (gradient) FontWeight.Bold else FontWeight.SemiBold,
-                fontSize = (size.value * if (gradient) 0.42f else 0.4f).sp
+            isUnknownNumber -> Icon(
+                painter = painterResource(R.drawable.ic_person),
+                contentDescription = null,
+                tint = when {
+                    gradient -> Color.White
+                    darkSurface -> Color(0xFFAFC6E6)
+                    else -> Color(0xFF3E5B82)
+                },
+                modifier = Modifier.size((size.value * 0.56f).dp)
             )
+            else -> {
+                val initialFontSize = with(LocalDensity.current) {
+                    (size * if (gradient) 0.42f else 0.4f).toSp()
+                }
+                Text(
+                    text = initial,
+                    color = Color.White,
+                    fontWeight = if (gradient) FontWeight.Bold else FontWeight.SemiBold,
+                    fontSize = initialFontSize
+                )
+            }
         }
     }
 }
@@ -181,11 +219,7 @@ fun CallBackgroundView(
     wallpaperId: String? = null
 ) {
     Box(
-        modifier = modifier.background(
-            Brush.verticalGradient(
-                listOf(Color(0xFFFF365A), Color(0xFFB3123A), Color(0xFF2B0410))
-            )
-        )
+        modifier = modifier.background(Color(0xFF0F131A))
     ) {
         when {
             type == BackgroundType.IMAGE && path != null -> {
@@ -235,14 +269,19 @@ fun CallBackgroundView(
             type == BackgroundType.VIDEO && path != null -> {
                 val bitmap by produceState<ImageBitmap?>(initialValue = null, path) {
                     value = withContext(Dispatchers.IO) {
+                        var retriever: android.media.MediaMetadataRetriever? = null
                         try {
-                            val retriever = android.media.MediaMetadataRetriever()
+                            retriever = android.media.MediaMetadataRetriever()
                             retriever.setDataSource(path)
                             val frame = retriever.getFrameAtTime(0)
-                            retriever.release()
                             frame?.asImageBitmap()
                         } catch (_: Exception) {
                             null
+                        } finally {
+                            try {
+                                retriever?.release()
+                            } catch (_: Exception) {
+                            }
                         }
                     }
                 }
@@ -254,6 +293,16 @@ fun CallBackgroundView(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+            }
+            type == BackgroundType.GRADIENT &&
+                (AnimatedThemeCatalog.isAnimated(wallpaperId) || AnimatedThemeCatalog.isAnimated(path)) -> {
+                val animId = wallpaperId?.takeIf { AnimatedThemeCatalog.isAnimated(it) }
+                    ?: path?.takeIf { AnimatedThemeCatalog.isAnimated(it) }
+                    ?: AnimatedThemeCatalog.themes.first().id
+                AnimatedCallBackground(
+                    themeId = animId,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
             else -> {
                 val wall = wallpaperById(wallpaperId) ?: BuiltInWallpapers.first()
@@ -443,7 +492,7 @@ fun RadioRow(
                     Modifier
                         .size(9.dp)
                         .clip(CircleShape)
-                        .background(Color.White)
+                        .background(MaterialTheme.colorScheme.onPrimary)
                 )
             }
         }
@@ -692,6 +741,13 @@ fun MultiContactPickerDialog(
 ) {
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(initiallySelected) }
+    val matchedSelected = remember(contacts, selected) {
+        contacts.filter { it.normalized in selected }.distinctBy { it.normalized }
+    }
+    val unmatchedCount = remember(contacts, selected) {
+        val known = contacts.map { it.normalized }.toSet()
+        selected.count { it !in known }
+    }
     val filtered = remember(contacts, query) {
         val q = query.trim()
         if (q.isEmpty()) contacts
@@ -711,6 +767,14 @@ fun MultiContactPickerDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (unmatchedCount > 0) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "$unmatchedCount selected number${if (unmatchedCount == 1) "" else "s"} not in contacts will be omitted.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 if (filtered.isEmpty()) {
                     Text(
@@ -758,8 +822,8 @@ fun MultiContactPickerDialog(
         },
         confirmButton = {
             Button(onClick = {
-                onConfirm(contacts.filter { it.normalized in selected })
-            }) { Text("$confirmLabel (${selected.size})") }
+                onConfirm(matchedSelected)
+            }) { Text("$confirmLabel (${matchedSelected.size})") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }

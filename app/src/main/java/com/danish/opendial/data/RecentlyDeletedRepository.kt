@@ -33,10 +33,21 @@ class RecentlyDeletedRepository private constructor(context: Context) :
             )
             """.trimIndent()
         )
+        createIndexes(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Version 1: initial schema.
+        if (oldVersion < 2) {
+            createIndexes(db)
+        }
+    }
+
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // Keep existing data intact instead of crashing when reverting to an older build.
+    }
+
+    private fun createIndexes(db: SQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_deleted_calls_deleted_at ON $TABLE(deleted_at DESC)")
     }
 
     fun getAll(): List<DeletedCall> {
@@ -46,23 +57,24 @@ class RecentlyDeletedRepository private constructor(context: Context) :
             arrayOf("id", "number", "cached_name", "date", "duration", "type", "deleted_at"),
             null, null, null, null, "deleted_at DESC, id DESC"
         ).use { cursor ->
-            val idIdx = cursor.getColumnIndexOrThrow("id")
-            val numberIdx = cursor.getColumnIndexOrThrow("number")
-            val nameIdx = cursor.getColumnIndexOrThrow("cached_name")
-            val dateIdx = cursor.getColumnIndexOrThrow("date")
-            val durIdx = cursor.getColumnIndexOrThrow("duration")
-            val typeIdx = cursor.getColumnIndexOrThrow("type")
-            val delIdx = cursor.getColumnIndexOrThrow("deleted_at")
+            val idIdx = cursor.getColumnIndex("id")
+            val numberIdx = cursor.getColumnIndex("number")
+            val nameIdx = cursor.getColumnIndex("cached_name")
+            val dateIdx = cursor.getColumnIndex("date")
+            val durIdx = cursor.getColumnIndex("duration")
+            val typeIdx = cursor.getColumnIndex("type")
+            val delIdx = cursor.getColumnIndex("deleted_at")
+            if (idIdx < 0 || numberIdx < 0) return emptyList()
             while (cursor.moveToNext()) {
                 result.add(
                     DeletedCall(
                         id = cursor.getLong(idIdx),
                         number = cursor.getString(numberIdx).orEmpty(),
-                        cachedName = cursor.getString(nameIdx),
-                        date = cursor.getLong(dateIdx),
-                        durationSec = cursor.getLong(durIdx),
-                        type = cursor.getInt(typeIdx),
-                        deletedAt = cursor.getLong(delIdx)
+                        cachedName = if (nameIdx >= 0 && !cursor.isNull(nameIdx)) cursor.getString(nameIdx) else null,
+                        date = if (dateIdx >= 0) cursor.getLong(dateIdx) else 0L,
+                        durationSec = if (durIdx >= 0) cursor.getLong(durIdx) else 0L,
+                        type = if (typeIdx >= 0) cursor.getInt(typeIdx) else 0,
+                        deletedAt = if (delIdx >= 0) cursor.getLong(delIdx) else 0L
                     )
                 )
             }
@@ -71,13 +83,14 @@ class RecentlyDeletedRepository private constructor(context: Context) :
     }
 
     fun insert(item: CallLogItem, deletedAt: Long = System.currentTimeMillis()): Long {
+        val now = System.currentTimeMillis().coerceAtLeast(0L)
         val values = ContentValues().apply {
-            put("number", item.number)
-            put("cached_name", item.cachedName)
-            put("date", item.date)
-            put("duration", item.durationSec)
+            put("number", item.number.trim().take(MAX_NUMBER_LEN))
+            put("cached_name", item.cachedName?.trim()?.take(MAX_NAME_LEN)?.takeIf { it.isNotEmpty() && it != "null" })
+            put("date", item.date.coerceAtLeast(0L))
+            put("duration", item.durationSec.coerceAtLeast(0L))
             put("type", item.type)
-            put("deleted_at", deletedAt)
+            put("deleted_at", deletedAt.coerceIn(0L, now))
         }
         return writableDatabase.insertOrThrow(TABLE, null, values)
     }
@@ -91,18 +104,22 @@ class RecentlyDeletedRepository private constructor(context: Context) :
     }
 
     fun replaceAll(items: List<DeletedCall>) {
+        val now = System.currentTimeMillis().coerceAtLeast(0L)
         val db = writableDatabase
         db.beginTransaction()
         try {
             db.delete(TABLE, null, null)
             items.forEach { item ->
                 val values = ContentValues().apply {
-                    put("number", item.number)
-                    put("cached_name", item.cachedName)
-                    put("date", item.date)
-                    put("duration", item.durationSec)
+                    put("number", item.number.trim().take(MAX_NUMBER_LEN))
+                    put(
+                        "cached_name",
+                        item.cachedName?.trim()?.take(MAX_NAME_LEN)?.takeIf { it.isNotEmpty() && it != "null" }
+                    )
+                    put("date", item.date.coerceAtLeast(0L))
+                    put("duration", item.durationSec.coerceAtLeast(0L))
                     put("type", item.type)
-                    put("deleted_at", item.deletedAt)
+                    put("deleted_at", item.deletedAt.coerceIn(0L, now))
                 }
                 db.insertOrThrow(TABLE, null, values)
             }
@@ -114,8 +131,10 @@ class RecentlyDeletedRepository private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "opendial_deleted.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
         private const val TABLE = "deleted_calls"
+        const val MAX_NUMBER_LEN = 64
+        const val MAX_NAME_LEN = 120
 
         @Volatile
         private var instance: RecentlyDeletedRepository? = null

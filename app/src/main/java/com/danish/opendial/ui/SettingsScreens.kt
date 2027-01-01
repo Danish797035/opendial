@@ -2,6 +2,7 @@ package com.danish.opendial.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -9,7 +10,10 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.danish.opendial.BuildConfigInfo
 import com.danish.opendial.DialerViewModel
+import com.danish.opendial.LocalRequirePrivateAccess
 import com.danish.opendial.R
 import com.danish.opendial.data.RecentlyDeletedRepository
 import com.danish.opendial.ui.components.ConfirmDialog
@@ -72,6 +77,7 @@ import com.danish.opendial.ui.components.TopBar
 import com.danish.opendial.util.AppIcons
 import com.danish.opendial.util.SettingsSearch
 import com.danish.opendial.util.PhoneUtils
+import com.danish.opendial.util.UiStyleConfig
 import com.danish.opendial.ui.theme.AccentPalettes
 import com.danish.opendial.ui.theme.LocalAccentColor
 import com.danish.opendial.ui.theme.accentLabel
@@ -79,6 +85,9 @@ import com.danish.opendial.ui.theme.normalizeAccent
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 private fun SettingsSection(text: String) {
@@ -132,6 +141,7 @@ private fun QuickResponsesEditorDialog(
 ) {
     var items by remember { mutableStateOf(initial) }
     var draft by remember { mutableStateOf("") }
+    var confirmReset by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Quick responses") },
@@ -201,7 +211,7 @@ private fun QuickResponsesEditorDialog(
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-                TextButton(onClick = onReset) { Text("Reset defaults") }
+                TextButton(onClick = { confirmReset = true }) { Text("Reset defaults") }
             }
         },
         dismissButton = {
@@ -221,6 +231,18 @@ private fun QuickResponsesEditorDialog(
             ) { Text("Save") }
         }
     )
+    if (confirmReset) {
+        ConfirmDialog(
+            title = "Reset quick responses?",
+            message = "Replace your custom quick-reject templates with the default replies?",
+            confirmLabel = "Reset",
+            onConfirm = {
+                confirmReset = false
+                onReset()
+            },
+            onDismiss = { confirmReset = false }
+        )
+    }
 }
 
 private data class SettingsEntry(
@@ -300,12 +322,16 @@ fun SettingsScreen(
     onRequestCallScreening: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val requirePrivateAccess = LocalRequirePrivateAccess.current
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var confirmReset by remember { mutableStateOf(false) }
     var themeDialog by remember { mutableStateOf(false) }
     var blurDialog by remember { mutableStateOf(false) }
+    var callLimitDialog by remember { mutableStateOf(false) }
     var incomingDialog by remember { mutableStateOf(false) }
     var languageDialog by remember { mutableStateOf(false) }
+    var tabsDialog by remember { mutableStateOf(false) }
     var quickResponsesDialog by remember { mutableStateOf(false) }
     var bubbleDialog by remember { mutableStateOf(false) }
     var simDialog by remember { mutableStateOf(false) }
@@ -384,9 +410,7 @@ fun SettingsScreen(
                 title = "Tabs",
                 subtitle = "Change visible tabs, order and default tab",
                 iconRes = R.drawable.shelf_auto_hide,
-                onClick = {
-                    infoDialog = "Tabs" to "OpenDial keeps the four home tabs fixed: Notes, Favourites, Recent and Contacts."
-                }
+                onClick = { tabsDialog = true }
             )
         }
     ))
@@ -922,13 +946,13 @@ fun SettingsScreen(
     ))
     entries.add(SettingsEntry(
         title = "Default SIM Card",
-        subtitle = "Always ask",
+        subtitle = "Opens SIM picker when enabled",
         section = "Call",
         keywords = "default sim card dual sim ask call",
         content = {
             SettingRow(
                 title = "Default SIM Card",
-                subtitle = "Always ask",
+                subtitle = "Opens SIM picker when enabled",
                 iconRes = R.drawable.sim_card_2_fill,
                 onClick = { simDialog = true }
             )
@@ -950,6 +974,91 @@ fun SettingsScreen(
         }
     ))
     entries.add(SettingsEntry(
+        title = "Vibrate on call connect",
+        subtitle = "Short pulse when an outgoing call is answered",
+        section = "Call",
+        keywords = "vibrate connect outgoing answer haptic",
+        content = {
+            SwitchRow(
+                title = "Vibrate on call connect",
+                subtitle = "Short pulse when an outgoing call is answered",
+                iconRes = R.drawable.ic_vibration,
+                checked = vm.uiPrefs.vibrateOnConnect,
+                onCheckedChange = { value ->
+                    vm.updateUiPrefs { it.copy(vibrateOnConnect = value) }
+                    vm.updateSettings { it.copy(vibrateOnAnswer = value) }
+                }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Vibrate on call disconnect",
+        subtitle = "Double pulse when a connected call ends",
+        section = "Call",
+        keywords = "vibrate disconnect hangup end haptic",
+        content = {
+            SwitchRow(
+                title = "Vibrate on call disconnect",
+                subtitle = "Double pulse when a connected call ends",
+                iconRes = R.drawable.vibration_fill,
+                checked = vm.uiPrefs.vibrateOnDisconnect,
+                onCheckedChange = { value -> vm.updateUiPrefs { it.copy(vibrateOnDisconnect = value) } }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Call time limit",
+        subtitle = if (vm.uiPrefs.callLimitMinutes <= 0) "Off" else "Beep & auto-hangup at ${vm.uiPrefs.callLimitMinutes} min",
+        section = "Call",
+        keywords = "call timer limit auto hangup beep duration cut",
+        content = {
+            SettingRow(
+                title = "Call time limit",
+                subtitle = if (vm.uiPrefs.callLimitMinutes <= 0) "Off" else "Beep & auto-hangup at ${vm.uiPrefs.callLimitMinutes} min",
+                iconRes = R.drawable.ic_alarm,
+                onClick = { callLimitDialog = true }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Raise to ear to answer",
+        subtitle = "Automatically answer incoming calls when lifted to your ear",
+        section = "Call",
+        keywords = "raise ear proximity auto answer sensor",
+        content = {
+            SwitchRow(
+                title = "Raise to ear to answer",
+                subtitle = "Automatically answer incoming calls when lifted to your ear",
+                iconRes = R.drawable.phone_callback_fill,
+                checked = vm.uiPrefs.raiseToEarAnswer,
+                onCheckedChange = { value -> vm.updateUiPrefs { it.copy(raiseToEarAnswer = value) } }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
+        title = "Lock Recordings & Notes",
+        subtitle = "Require phone PIN, pattern or biometric to open private Notes & Recordings",
+        section = "Call",
+        keywords = "app lock pin biometric password notes recordings privacy",
+        content = {
+            SwitchRow(
+                title = "Lock Recordings & Notes",
+                subtitle = "Uses your phone's built-in screen lock",
+                iconRes = R.drawable.ic_lock,
+                checked = vm.uiPrefs.lockPrivateSections,
+                onCheckedChange = { value ->
+                    if (!value && vm.uiPrefs.lockPrivateSections) {
+                        requirePrivateAccess {
+                            vm.updateUiPrefs { it.copy(lockPrivateSections = false) }
+                        }
+                    } else {
+                        vm.updateUiPrefs { it.copy(lockPrivateSections = value) }
+                    }
+                }
+            )
+        }
+    ))
+    entries.add(SettingsEntry(
         title = "SIM ringtones",
         subtitle = "Choose the ringtone used for calls",
         section = "Call",
@@ -965,13 +1074,13 @@ fun SettingsScreen(
     ))
     entries.add(SettingsEntry(
         title = "Use OpenDial Ringtone",
-        subtitle = "Use the built-in OpenDial ringtone instead of the system ringtone",
+        subtitle = "Play custom contact, group, profile, or app ringtone files instead of the system ringtone",
         section = "Call",
         keywords = "opendial ringtone ringtone sound switch",
         content = {
             SwitchRow(
                 title = "Use OpenDial Ringtone",
-                subtitle = "Use the built-in OpenDial ringtone instead of the system ringtone",
+                subtitle = "Play custom contact, group, profile, or app ringtone files instead of the system ringtone",
                 iconRes = R.drawable.phonelink_ring_fill,
                 checked = dp.appRingerEnabled,
                 onCheckedChange = { value ->
@@ -1026,16 +1135,15 @@ fun SettingsScreen(
     ))
     entries.add(SettingsEntry(
         title = "Call Bubble",
-        subtitle = "Show call in a floating bubble while using other apps",
+        subtitle = "Coming soon / unavailable in this build",
         section = "Call",
         keywords = "call bubble floating popup overlay call",
         content = {
-            SwitchRow(
+            SettingRow(
                 title = "Call Bubble",
-                subtitle = "Show call in a floating bubble while using other apps",
+                subtitle = "Coming soon / unavailable in this build",
                 iconRes = R.drawable.bubbles_fill,
-                checked = false,
-                onCheckedChange = { if (it) bubbleDialog = true }
+                onClick = { bubbleDialog = true }
             )
         }
     ))
@@ -1131,10 +1239,21 @@ fun SettingsScreen(
                 title = "Clear cache",
                 subtitle = "Clear temporary files and free up storage",
                 onClick = {
-                    try {
-                        context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
-                        Toast.makeText(context, "Cache cleared", Toast.LENGTH_SHORT).show()
-                    } catch (_: Exception) {
+                    val appContext = context.applicationContext
+                    scope.launch {
+                        val cleared = withContext(Dispatchers.IO) {
+                            try {
+                                appContext.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+                                true
+                            } catch (_: Exception) {
+                                false
+                            }
+                        }
+                        Toast.makeText(
+                            appContext,
+                            if (cleared) "Cache cleared" else "Could not clear cache",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }
             )
@@ -1321,6 +1440,124 @@ fun SettingsScreen(
             onDismiss = { languageDialog = false }
         )
     }
+    if (callLimitDialog) {
+        SettingsPickerDialog(
+            title = "Call time limit (auto-hangup)",
+            options = listOf(0, 5, 10, 15, 30, 60).map { mins ->
+                val label = if (mins == 0) "Off" else "$mins minutes"
+                label to { vm.updateUiPrefs { it.copy(callLimitMinutes = mins) } }
+            },
+            onDismiss = { callLimitDialog = false }
+        )
+    }
+    if (tabsDialog) {
+        val initialCfg = com.danish.opendial.util.TabConfig.normalize(
+            com.danish.opendial.util.TabConfig.decodeOrder(vm.uiPrefs.tabOrder),
+            com.danish.opendial.util.TabConfig.decodeHidden(vm.uiPrefs.hiddenTabs),
+            vm.uiPrefs.defaultTab
+        )
+        var draftCfg by remember { mutableStateOf(initialCfg) }
+        AlertDialog(
+            onDismissRequest = { tabsDialog = false },
+            title = { Text("Customize home tabs") },
+            text = {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Text(
+                        "Reorder, hide, or pick the startup tab. At least one tab stays visible.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    draftCfg.order.forEachIndexed { index, tab ->
+                        val visible = tab !in draftCfg.hidden
+                        val isDefault = draftCfg.effectiveDefaultTab == tab
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            androidx.compose.material3.Checkbox(
+                                checked = visible,
+                                onCheckedChange = {
+                                    draftCfg = com.danish.opendial.util.TabConfig.toggleVisibility(draftCfg, tab)
+                                }
+                            )
+                            Text(
+                                text = com.danish.opendial.util.TabConfig.labelFor(tab),
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = if (isDefault) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                            IconButton(
+                                enabled = visible && !isDefault,
+                                onClick = {
+                                    draftCfg = com.danish.opendial.util.TabConfig.normalize(
+                                        draftCfg.order, draftCfg.hidden, tab
+                                    )
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        if (isDefault) R.drawable.ic_star_fill else R.drawable.ic_star_outline
+                                    ),
+                                    contentDescription = if (isDefault) "Default tab" else "Set as default tab",
+                                    tint = if (isDefault) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            if (index > 0) {
+                                IconButton(
+                                    onClick = { draftCfg = com.danish.opendial.util.TabConfig.moveUp(draftCfg, tab) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_expand_less_22px),
+                                        contentDescription = "Move up",
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            } else {
+                                Spacer(Modifier.size(32.dp))
+                            }
+                            if (index < draftCfg.order.lastIndex) {
+                                IconButton(
+                                    onClick = { draftCfg = com.danish.opendial.util.TabConfig.moveDown(draftCfg, tab) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_expand_more_22px),
+                                        contentDescription = "Move down",
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            } else {
+                                Spacer(Modifier.size(32.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { tabsDialog = false }) { Text("Cancel") }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.updateUiPrefs {
+                            it.copy(
+                                tabOrder = com.danish.opendial.util.TabConfig.encodeOrder(draftCfg.order),
+                                hiddenTabs = com.danish.opendial.util.TabConfig.encodeHidden(draftCfg.hidden),
+                                defaultTab = draftCfg.effectiveDefaultTab
+                            )
+                        }
+                        tabsDialog = false
+                    }
+                ) { Text("Save") }
+            }
+        )
+    }
     if (quickResponsesDialog) {
         QuickResponsesEditorDialog(
             initial = com.danish.opendial.data.CustomizationStore.resolveQuickRejectMessages(
@@ -1406,20 +1643,26 @@ fun SettingsScreen(
 @Composable
 fun AppearanceScreen(vm: DialerViewModel, onBack: () -> Unit) {
     val current = vm.themeMode
+    val prefs = vm.uiPrefs
+    val supportsDynamic = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    val currentAccent = normalizeAccent(prefs.accentColor)
+    val themeSummary = when (current) {
+        "dark" -> if (prefs.blackTheme) "AMOLED" else "Dark"
+        "light" -> "Light"
+        else -> "System"
+    }
+    val colorSummary = if (prefs.dynamicColor && supportsDynamic) "Material You" else accentLabel(prefs.accentColor)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        TopBar(title = "Appearance", onBack = onBack)
-        val themeSummary = when (current) {
-            "dark" -> "Dark"
-            "light" -> "Light"
-            else -> "System default"
-        }
+        TopBar(title = "Appearance & Look", onBack = onBack)
         LivePreviewCard(
-            label = "Live preview · $themeSummary · ${accentLabel(vm.uiPrefs.accentColor)}",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            label = "Live preview · $themeSummary · $colorSummary · ${UiStyleConfig.cardStyleLabel(prefs.listCardStyle)} · ${UiStyleConfig.densityLabel(prefs.uiDensity)}",
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            frameWidth = 178.dp
         ) {
             ThemeLivePreview()
         }
@@ -1427,69 +1670,191 @@ fun AppearanceScreen(vm: DialerViewModel, onBack: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 32.dp)
+                .padding(bottom = 36.dp)
         ) {
-            SettingsSection("Theme")
-            RadioRow(
-                title = "System default",
-                subtitle = "Follow the phone's light or dark mode",
-                selected = current == "system",
-                onClick = { vm.updateThemeMode("system") }
+            SettingsSection("Theme mode")
+            AppearanceSegmentedRow(
+                options = listOf("system" to "System", "light" to "Light", "dark" to "Dark"),
+                selected = current,
+                onSelect = { vm.updateThemeMode(it) }
             )
-            RadioRow(
-                title = "Light",
-                subtitle = "White surfaces with rose accent",
-                selected = current == "light",
-                onClick = { vm.updateThemeMode("light") }
+            SwitchRow(
+                title = "AMOLED pure black",
+                subtitle = "True #000000 surfaces in Dark mode for OLED battery savings",
+                checked = prefs.blackTheme,
+                onCheckedChange = { value -> vm.updateUiPrefs { it.copy(blackTheme = value) } }
             )
-            RadioRow(
-                title = "Dark",
-                subtitle = "Dark surfaces with rose accent",
-                selected = current == "dark",
-                onClick = { vm.updateThemeMode("dark") }
-            )
-            SettingsSection("Accent colour")
-            val currentAccent = normalizeAccent(vm.uiPrefs.accentColor)
-            AccentPalettes.forEach { spec ->
-                val selected = spec.id == currentAccent
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { vm.updateUiPrefs { it.copy(accentColor = spec.id) } }
-                        .padding(horizontal = 20.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
+
+            SettingsSection("Colours")
+            if (supportsDynamic) {
+                SwitchRow(
+                    title = "Material You (wallpaper colours)",
+                    subtitle = "Automatically tint OpenDial using your Android wallpaper",
+                    checked = prefs.dynamicColor,
+                    onCheckedChange = { value -> vm.updateUiPrefs { it.copy(dynamicColor = value) } }
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AccentPalettes.forEach { spec ->
+                    val selected = !prefs.dynamicColor && spec.id == currentAccent
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(spec.accent)
-                    )
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                vm.updateUiPrefs { it.copy(dynamicColor = false, accentColor = spec.id) }
+                            }
+                            .padding(horizontal = 6.dp, vertical = 6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(spec.accent)
+                                .then(
+                                    if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                    else Modifier
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (selected) {
+                                Icon(
+                                    painterResource(R.drawable.ic_check_circle),
+                                    contentDescription = "Selected",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             spec.label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                        Text(
-                            if (spec.id == "blue") "Default blue" else "${spec.label} accent",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    RadioButton(
-                        selected = selected,
-                        onClick = { vm.updateUiPrefs { it.copy(accentColor = spec.id) } }
-                    )
                 }
             }
+
+            SettingsSection("List & card style")
+            AppearanceSegmentedRow(
+                options = UiStyleConfig.CARD_STYLE_OPTIONS.map { it to UiStyleConfig.cardStyleLabel(it) },
+                selected = UiStyleConfig.normalizeCardStyle(prefs.listCardStyle),
+                onSelect = { value -> vm.updateUiPrefs { it.copy(listCardStyle = value) } }
+            )
             Text(
-                "Accent colour changes buttons, highlights, category headings and the dial pad accent. Call screen background, blur and tint can be changed in Customize call screen.",
+                "Applies to Recents, Contacts, Favourites and Notes. Choose Minimal for classic flat rows, Cards for rounded separation, or Glass for translucent sheen.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
+
+            SettingsSection("Density (spacing & avatar size)")
+            AppearanceSegmentedRow(
+                options = UiStyleConfig.DENSITY_OPTIONS.map { it to UiStyleConfig.densityLabel(it) },
+                selected = UiStyleConfig.normalizeDensity(prefs.uiDensity),
+                onSelect = { value -> vm.updateUiPrefs { it.copy(uiDensity = value) } }
+            )
+
+            SettingsSection("Corner roundness")
+            AppearanceSegmentedRow(
+                options = UiStyleConfig.CORNER_STYLE_OPTIONS.map { it to UiStyleConfig.cornerStyleLabel(it) },
+                selected = UiStyleConfig.normalizeCornerStyle(prefs.uiCornerStyle),
+                onSelect = { value -> vm.updateUiPrefs { it.copy(uiCornerStyle = value) } }
+            )
+
+            SettingsSection("Text size")
+            AppearanceSegmentedRow(
+                options = UiStyleConfig.FONT_SCALE_OPTIONS.map { it to UiStyleConfig.fontScaleLabel(it) },
+                selected = UiStyleConfig.normalizeFontScale(prefs.uiFontScale),
+                onSelect = { value -> vm.updateUiPrefs { it.copy(uiFontScale = value) } }
+            )
+
+            SettingsSection("Bottom navigation bar")
+            AppearanceSegmentedRow(
+                options = listOf("floating" to "Floating pill", "standard" to "Standard"),
+                selected = UiStyleConfig.normalizeBottomBar(prefs.bottomBarStyle),
+                onSelect = { value -> vm.updateUiPrefs { it.copy(bottomBarStyle = value) } }
+            )
+
+            Spacer(Modifier.height(14.dp))
+            OutlinedButton(
+                onClick = {
+                    vm.updateThemeMode("system")
+                    vm.updateUiPrefs {
+                        it.copy(
+                            blackTheme = false,
+                            dynamicColor = false,
+                            accentColor = "blue",
+                            listCardStyle = UiStyleConfig.DEFAULT_CARD_STYLE,
+                            uiDensity = UiStyleConfig.DEFAULT_DENSITY,
+                            uiCornerStyle = UiStyleConfig.DEFAULT_CORNER_STYLE,
+                            uiFontScale = UiStyleConfig.DEFAULT_FONT_SCALE,
+                            bottomBarStyle = UiStyleConfig.DEFAULT_BOTTOM_BAR
+                        )
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
+                Text("Reset look & feel to defaults")
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Tip: To reorder or hide home tabs, go to Settings › Customize tabs. Incoming call screen backgrounds, blur and pickup gestures live in Customize call screen.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSegmentedRow(
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(scheme.surfaceContainerHigh)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        options.forEach { (id, label) ->
+            val isSelected = selected == id
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (isSelected) scheme.primaryContainer else Color.Transparent)
+                    .clickable { onSelect(id) }
+                    .padding(vertical = 10.dp, horizontal = 3.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -1497,6 +1862,7 @@ fun AppearanceScreen(vm: DialerViewModel, onBack: () -> Unit) {
 @Composable
 fun BackupScreen(vm: DialerViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
+    val requirePrivateAccess = LocalRequirePrivateAccess.current
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -1568,8 +1934,19 @@ fun BackupScreen(vm: DialerViewModel, onBack: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = {
-                    val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-                    exportLauncher.launch("opendial-backup-$stamp.json")
+                    val launchExport = {
+                        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                        try {
+                            exportLauncher.launch("opendial-backup-$stamp.json")
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(context, "No file picker app available", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    if (vm.uiPrefs.lockPrivateSections) {
+                        requirePrivateAccess(launchExport)
+                    } else {
+                        launchExport()
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1579,19 +1956,161 @@ fun BackupScreen(vm: DialerViewModel, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(10.dp))
             OutlinedButton(
-                onClick = { importLauncher.launch(arrayOf("*/*")) },
+                onClick = {
+                    val launchImport = {
+                        try {
+                            importLauncher.launch(arrayOf("*/*"))
+                        } catch (_: ActivityNotFoundException) {
+                            Toast.makeText(context, "No file picker app available", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    if (vm.uiPrefs.lockPrivateSections) {
+                        requirePrivateAccess(launchImport)
+                    } else {
+                        launchImport()
+                    }
+                },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(painterResource(R.drawable.ic_backup), contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Import backup")
             }
+            Spacer(Modifier.height(16.dp))
+            ZipBackupSection(vm = vm)
             Spacer(Modifier.height(12.dp))
             Text(
-                "Backups are plain JSON files written wherever you choose with Android's file picker. OpenDial has no internet permission, so nothing is uploaded. Backup files from OpenDial 1.0 are accepted and upgraded.",
+                "Backups are stored locally wherever you choose with Android's file picker. OpenDial has no internet permission, so nothing is uploaded. Backup files from OpenDial 1.0 are accepted and upgraded.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun ZipBackupSection(vm: DialerViewModel) {
+    val context = LocalContext.current
+    val appContext = context.applicationContext
+    val requirePrivateAccess = LocalRequirePrivateAccess.current
+    var includeLogs by remember { mutableStateOf(true) }
+    var includeMedia by remember { mutableStateOf(true) }
+    var restoreLogs by remember { mutableStateOf(false) }
+    var zipBusy by remember { mutableStateOf(false) }
+    var zipStatus by remember { mutableStateOf<String?>(null) }
+
+    val zipExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) {
+            zipBusy = true
+            vm.exportZipBackup(
+                uri = uri,
+                includeMedia = includeMedia,
+                includeCallLogs = includeLogs
+            ) { res ->
+                zipBusy = false
+                val status = res.fold(
+                    onSuccess = { "Full ZIP backup saved" },
+                    onFailure = { "ZIP export failed: ${it.message}" }
+                )
+                zipStatus = status
+                Toast.makeText(appContext, status, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val zipImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            zipBusy = true
+            vm.importZipBackup(
+                uri = uri,
+                restoreCallLogs = restoreLogs
+            ) { res ->
+                zipBusy = false
+                val status = res.fold(
+                    onSuccess = { summary ->
+                        "Restored backup (${summary.restoredMediaFiles} media, ${summary.restoredCallLogs} calls)"
+                    },
+                    onFailure = { "ZIP restore failed: ${it.message}" }
+                )
+                zipStatus = status
+                Toast.makeText(appContext, status, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text("Full ZIP Backup (Offline)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Includes settings, optional system call logs, and custom cropped backgrounds / trimmed ringtones.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(checked = includeLogs, onCheckedChange = { includeLogs = it })
+                Text("Include call logs in export", style = MaterialTheme.typography.bodySmall)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(checked = includeMedia, onCheckedChange = { includeMedia = it })
+                Text("Include custom media in export", style = MaterialTheme.typography.bodySmall)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(checked = restoreLogs, onCheckedChange = { restoreLogs = it })
+                Text("Restore call logs when importing ZIP", style = MaterialTheme.typography.bodySmall)
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = !zipBusy,
+                    onClick = {
+                        val launchExport = {
+                            val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                            try {
+                                zipExportLauncher.launch("opendial-full-$stamp.zip")
+                            } catch (_: ActivityNotFoundException) {
+                                Toast.makeText(context, "No file picker app available", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        if (vm.uiPrefs.lockPrivateSections) {
+                            requirePrivateAccess(launchExport)
+                        } else {
+                            launchExport()
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text(if (zipBusy) "Working..." else "Export ZIP") }
+                OutlinedButton(
+                    enabled = !zipBusy,
+                    onClick = {
+                        val launchImport = {
+                            try {
+                                zipImportLauncher.launch(arrayOf("application/zip", "*/*"))
+                            } catch (_: ActivityNotFoundException) {
+                                Toast.makeText(context, "No file picker app available", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        if (vm.uiPrefs.lockPrivateSections) {
+                            requirePrivateAccess(launchImport)
+                        } else {
+                            launchImport()
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Import ZIP") }
+            }
+            zipStatus?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 }

@@ -1,7 +1,11 @@
 package com.danish.opendial.ui
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
+import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -28,8 +32,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,12 +47,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.danish.opendial.R
 import com.danish.opendial.data.RecordingItem
 import com.danish.opendial.data.RecordingsRepository
 import com.danish.opendial.ui.components.ConfirmDialog
 import com.danish.opendial.ui.components.EmptyState
 import com.danish.opendial.ui.components.TopBar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -55,19 +68,74 @@ class RecordingPlayback internal constructor(private val context: Context) {
     var playingPath by mutableStateOf<String?>(null)
         private set
 
+    private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(AudioManager::class.java)
+    private var focusRequest: AudioFocusRequest? = null
     private var player: MediaPlayer? = null
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> release()
+        }
+    }
+
+    private fun requestFocus(): Boolean {
+        val am = audioManager ?: return true
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(attrs)
+                    .setOnAudioFocusChangeListener(focusChangeListener)
+                    .build()
+                focusRequest = req
+                am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(
+                    focusChangeListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun abandonFocus() {
+        val am = audioManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { am.abandonAudioFocusRequest(it) }
+                focusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(focusChangeListener)
+            }
+        } catch (_: Exception) {
+        }
+    }
 
     fun release() {
-        try {
-            player?.stop()
-        } catch (_: Exception) {
-        }
-        try {
-            player?.release()
-        } catch (_: Exception) {
-        }
+        val current = player
         player = null
         playingPath = null
+        if (current != null) {
+            try {
+                current.stop()
+            } catch (_: Exception) {
+            }
+            try {
+                current.release()
+            } catch (_: Exception) {
+            }
+        }
+        abandonFocus()
     }
 
     fun toggle(item: RecordingItem) {
@@ -76,19 +144,55 @@ class RecordingPlayback internal constructor(private val context: Context) {
             return
         }
         release()
-        try {
-            val mp = MediaPlayer()
-            mp.setDataSource(item.path)
-            mp.prepare()
-            mp.setOnCompletionListener {
-                release()
-            }
-            mp.start()
-            player = mp
-            playingPath = item.path
+        if (!requestFocus()) {
+            abandonFocus()
+            Toast.makeText(appContext, "Audio focus unavailable", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val mp = try {
+            MediaPlayer()
         } catch (_: Exception) {
             release()
-            Toast.makeText(context, "Could not play this recording", Toast.LENGTH_SHORT).show()
+            Toast.makeText(appContext, "Could not play this recording", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            mp.setDataSource(item.path)
+            mp.setOnPreparedListener { ready ->
+                if (player !== ready) {
+                    try { ready.release() } catch (_: Exception) {}
+                    return@setOnPreparedListener
+                }
+                try {
+                    ready.start()
+                } catch (_: Exception) {
+                    release()
+                    Toast.makeText(appContext, "Could not play this recording", Toast.LENGTH_SHORT).show()
+                }
+            }
+            mp.setOnCompletionListener {
+                if (player === mp) release()
+            }
+            mp.setOnErrorListener { _, _, _ ->
+                if (player === mp) {
+                    release()
+                    Toast.makeText(appContext, "Could not play this recording", Toast.LENGTH_SHORT).show()
+                }
+                true
+            }
+            player = mp
+            playingPath = item.path
+            mp.prepareAsync()
+        } catch (_: Exception) {
+            try { mp.release() } catch (_: Exception) {}
+            release()
+            Toast.makeText(appContext, "Could not play this recording", Toast.LENGTH_SHORT).show()
         }
     }
 }
@@ -96,9 +200,19 @@ class RecordingPlayback internal constructor(private val context: Context) {
 @Composable
 fun rememberRecordingPlayback(): RecordingPlayback {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val playback = remember(context) { RecordingPlayback(context) }
-    DisposableEffect(playback) {
-        onDispose { playback.release() }
+    DisposableEffect(playback, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                playback.release()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            playback.release()
+        }
     }
     return playback
 }
@@ -106,7 +220,19 @@ fun rememberRecordingPlayback(): RecordingPlayback {
 @Composable
 fun RecordingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    var recordings by remember { mutableStateOf(RecordingsRepository.list(context)) }
+    val scope = rememberCoroutineScope()
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val recordingsState by produceState<Pair<Boolean, List<RecordingItem>>>(
+        initialValue = true to emptyList(),
+        key1 = context,
+        key2 = refreshTick
+    ) {
+        val loaded = withContext(Dispatchers.IO) {
+            RecordingsRepository.list(context)
+        }
+        value = false to loaded
+    }
+    val (loading, recordings) = recordingsState
     val playback = rememberRecordingPlayback()
     var pendingDelete by remember { mutableStateOf<RecordingItem?>(null) }
 
@@ -116,13 +242,13 @@ fun RecordingsScreen(onBack: () -> Unit) {
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopBar(title = "Recordings", onBack = onBack)
-        if (recordings.isEmpty()) {
+        if (!loading && recordings.isEmpty()) {
             EmptyState(
                 iconRes = R.drawable.ic_record,
                 title = "No recordings",
                 message = "During an active call tap More → Record. Recordings are saved only on this phone and appear here to play or delete."
             )
-        } else {
+        } else if (recordings.isNotEmpty()) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp)
@@ -154,14 +280,19 @@ fun RecordingsScreen(onBack: () -> Unit) {
             message = "${item.title} will be permanently deleted from this phone.",
             onConfirm = {
                 if (playback.playingPath == item.path) playback.release()
-                val deleted = RecordingsRepository.delete(item)
-                recordings = RecordingsRepository.list(context)
-                Toast.makeText(
-                    context,
-                    if (deleted) "Recording deleted" else "Could not delete recording",
-                    Toast.LENGTH_SHORT
-                ).show()
                 pendingDelete = null
+                val appContext = context.applicationContext
+                scope.launch {
+                    val deleted = withContext(Dispatchers.IO) {
+                        RecordingsRepository.delete(item, appContext)
+                    }
+                    refreshTick++
+                    Toast.makeText(
+                        appContext,
+                        if (deleted) "Recording deleted" else "Could not delete recording",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             },
             onDismiss = { pendingDelete = null }
         )
