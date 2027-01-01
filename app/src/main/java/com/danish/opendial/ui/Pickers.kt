@@ -1,6 +1,8 @@
 package com.danish.opendial.ui
 
+import android.content.ActivityNotFoundException
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -11,6 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -37,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,7 +50,9 @@ import com.danish.opendial.ui.components.BuiltInWallpapers
 import com.danish.opendial.ui.components.Wallpaper
 import androidx.compose.ui.unit.sp
 import com.danish.opendial.data.BackgroundType
+import com.danish.opendial.ui.components.AnimatedCallBackground
 import com.danish.opendial.ui.components.GradientWallpaper
+import com.danish.opendial.util.AnimatedThemeCatalog
 import java.io.File
 
 /**
@@ -63,6 +70,7 @@ fun BackgroundPickerDialog(
     onRemove: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val imageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             onPickMedia(uri, BackgroundType.IMAGE)
@@ -86,6 +94,89 @@ fun BackgroundPickerDialog(
                     .heightIn(max = 430.dp)
                     .verticalScroll(rememberScrollState())
             ) {
+                Text(
+                    "Live Animated · 0 MB Offline",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(8.dp))
+                AnimatedThemeCatalog.themes.chunked(4).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowItems.forEach { spec ->
+                            val selected = currentType == BackgroundType.GRADIENT && currentPath == spec.id
+                            val shape = RoundedCornerShape(12.dp)
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        onPickGradient(spec.id)
+                                        onDismiss()
+                                    },
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(0.74f)
+                                        .clip(shape)
+                                        .border(
+                                            width = if (selected) 2.5.dp else 1.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.onSurface
+                                            else Color.White.copy(alpha = 0.14f),
+                                            shape = shape
+                                        )
+                                ) {
+                                    AnimatedCallBackground(
+                                        themeId = spec.id,
+                                        modifier = Modifier.fillMaxSize(),
+                                        animate = true
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(4.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(Color.Black.copy(alpha = 0.56f))
+                                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(4.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(spec.accent1Hex))
+                                        )
+                                        Text(
+                                            text = "LIVE",
+                                            color = Color.White,
+                                            fontSize = 7.sp,
+                                            lineHeight = 8.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.4.sp
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = spec.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                        repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                Spacer(Modifier.height(6.dp))
                 Text(
                     "Built-in gradients",
                     style = MaterialTheme.typography.labelLarge,
@@ -145,11 +236,23 @@ fun BackgroundPickerDialog(
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
-                        onClick = { imageLauncher.launch("image/*") },
+                        onClick = {
+                            try {
+                                imageLauncher.launch("image/*")
+                            } catch (_: ActivityNotFoundException) {
+                                Toast.makeText(context, "No file picker app available", Toast.LENGTH_SHORT).show()
+                            }
+                        },
                         modifier = Modifier.weight(1f)
                     ) { Text("Image", maxLines = 1) }
                     OutlinedButton(
-                        onClick = { videoLauncher.launch("video/*") },
+                        onClick = {
+                            try {
+                                videoLauncher.launch("video/*")
+                            } catch (_: ActivityNotFoundException) {
+                                Toast.makeText(context, "No file picker app available", Toast.LENGTH_SHORT).show()
+                            }
+                        },
                         modifier = Modifier.weight(1f)
                     ) { Text("Video", maxLines = 1) }
                 }
@@ -187,6 +290,7 @@ fun RingtonePickerDialog(
     onRemove: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             onPick(uri)
@@ -208,7 +312,13 @@ fun RingtonePickerDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { launcher.launch(mime) }) { Text("Choose file") }
+            Button(onClick = {
+                try {
+                    launcher.launch(mime)
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(context, "No file picker app available", Toast.LENGTH_SHORT).show()
+                }
+            }) { Text("Choose file") }
         },
         dismissButton = {
             Row {

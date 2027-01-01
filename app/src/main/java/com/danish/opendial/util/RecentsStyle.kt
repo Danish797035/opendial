@@ -50,6 +50,37 @@ object RecentsStyle {
         return if (counts.other > 0) "$base · Other ${counts.other}" else base
     }
 
+    /** True for call types highlighted in red (missed, rejected, blocked). */
+    fun isMissedType(type: Int): Boolean =
+        type == CallLog.Calls.MISSED_TYPE ||
+            type == CallLog.Calls.REJECTED_TYPE ||
+            type == CallLog.Calls.BLOCKED_TYPE
+
+    /**
+     * Google Phone style single-line subtitle with inline timestamp:
+     * - Missed: "Missed · 4:01 pm"
+     * - Outgoing (answered): "Outgoing · 1:25 · 5:39 pm"
+     * - Outgoing (unanswered): "Outgoing · No answer · 5:39 pm"
+     * - Incoming (answered): "Incoming · 2:10 · 4:15 pm"
+     */
+    fun googleRowSubtitle(type: Int, durationSec: Long, timeText: String): String =
+        "${googleRecordSummary(type, durationSec)} · $timeText"
+
+    /** Clear Google Phone summary for expanded history rows and detail screens. */
+    fun googleRecordSummary(type: Int, durationSec: Long): String = when (type) {
+        CallLog.Calls.MISSED_TYPE -> "Missed"
+        CallLog.Calls.REJECTED_TYPE -> "Rejected"
+        CallLog.Calls.BLOCKED_TYPE -> "Blocked"
+        CallLog.Calls.OUTGOING_TYPE ->
+            if (durationSec > 0L) "Outgoing · ${PhoneUtils.formatDuration(durationSec)}"
+            else "Outgoing · No answer"
+        CallLog.Calls.INCOMING_TYPE ->
+            if (durationSec > 0L) "Incoming · ${PhoneUtils.formatDuration(durationSec)}"
+            else "Incoming"
+        CallLog.Calls.VOICEMAIL_TYPE -> "Voicemail"
+        else -> "Call"
+    }
+
     /** Compact missed-call badge label, e.g. "2 missed". */
     fun missedBadgeLabel(count: Int): String = "$count missed"
 

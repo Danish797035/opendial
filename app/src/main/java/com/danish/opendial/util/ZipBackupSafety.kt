@@ -33,4 +33,15 @@ object ZipBackupSafety {
         val cleaned = rawBase.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.')
         return cleaned.take(80).ifEmpty { "asset.bin" }
     }
+
+    private val ROOT_MEDIA_NAME_REGEX = Regex(
+        "^(call_background|(contact_bg|group_bg|profile_bg|ringtone|video_ringtone|default_ringtone|group_ringtone|profile_ringtone)_[A-Za-z0-9_-]+\\.bin)$"
+    )
+
+    /** Allowlist for files permitted directly inside `context.filesDir` during ZIP restore. */
+    fun isAllowedRootMediaName(rawName: String): Boolean {
+        val clean = safeMediaBasename(rawName)
+        if (clean != rawName || clean.contains('/') || clean.contains('\\')) return false
+        return ROOT_MEDIA_NAME_REGEX.matches(clean)
+    }
 }

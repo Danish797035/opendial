@@ -163,6 +163,7 @@ fun DialPadCustomizeSheet(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = accent,
+                        maxLines = 1,
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .clickable(onClick = onOpenFullSettings)
@@ -736,11 +737,11 @@ fun DialPadCustomizeSheet(
                                     dialPadShowLetters = false,
                                     dialPadHaptic = true,
                                     dialPadShowNumberCard = true,
-                                    dialPadShowSuggestion = false,
+                                    dialPadShowSuggestion = true,
                                     dialPadVerticalPosition = 100
                                 )
                             }
-                            vm.updateUiPrefs { it.copy(dialPadTone = true) }
+                            vm.updateUiPrefs { it.copy(dialPadTone = true, showOperator = false) }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {

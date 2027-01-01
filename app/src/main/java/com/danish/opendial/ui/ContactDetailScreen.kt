@@ -1,18 +1,25 @@
 package com.danish.opendial.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.provider.CallLog
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,26 +32,32 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +66,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.danish.opendial.DialerViewModel
+import com.danish.opendial.LocalPrivateLocked
+import com.danish.opendial.LocalRequirePrivateAccess
 import com.danish.opendial.R
 import com.danish.opendial.data.BackgroundType
 import com.danish.opendial.data.CallLogItem
@@ -64,14 +79,18 @@ import com.danish.opendial.ui.components.ContactAvatar
 import com.danish.opendial.ui.components.EmptyState
 import com.danish.opendial.ui.components.SettingRow
 import com.danish.opendial.ui.components.TopBar
-import com.danish.opendial.ui.components.wallpaperById
+import com.danish.opendial.ui.components.wallpaperLabel
 import com.danish.opendial.ui.theme.CallGreen
+import com.danish.opendial.ui.theme.LocalUiStyle
 import com.danish.opendial.ui.theme.MissedRed
 import com.danish.opendial.ui.theme.OutgoingGreen
+import com.danish.opendial.util.ContactShortcuts
 import com.danish.opendial.util.PhoneUtils
 import com.danish.opendial.util.RecentsStyle
 import com.danish.opendial.util.RecordingNaming
+import com.danish.opendial.util.VCardBuilder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -84,10 +103,17 @@ fun ContactDetailScreen(
     onRequestCallScreening: () -> Unit
 ) {
     val context = LocalContext.current
+    val uiStyle = LocalUiStyle.current
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val privateLocked = LocalPrivateLocked.current
+    val requirePrivateAccess = LocalRequirePrivateAccess.current
+
     val normalized = PhoneUtils.normalize(rawNumber)
     val contact = vm.findContact(rawNumber)
     val displayNumber = contact?.number ?: rawNumber
-    val displayName = contact?.name ?: rawNumber
+    val formattedNumber = PhoneUtils.formatDisplayNumber(displayNumber)
+    val hasSavedName = contact != null && contact.name.isNotBlank()
+    val displayName = if (hasSavedName) contact!!.name else formattedNumber.ifBlank { displayNumber.ifBlank { "Unknown" } }
     val custom = vm.custom.contacts.firstOrNull { it.number == normalized }
     val isFavourite = vm.isFavourite(rawNumber)
     val isBlocked = normalized.isNotEmpty() && normalized in vm.custom.blockedNumbers
@@ -102,11 +128,22 @@ fun ContactDetailScreen(
             withContext(Dispatchers.IO) { ContactsRepository.loadEmail(context, c.contactId) }
         } else null
     }
+    val cleanEmail = email?.trim()?.takeIf { it.isNotEmpty() }
 
     val callLog by vm.callLog.collectAsState()
     val history = remember(callLog, normalized) {
-        callLog.filter { PhoneUtils.normalize(it.number) == normalized }
+        if (normalized.isEmpty()) emptyList()
+        else callLog.filter { PhoneUtils.normalize(it.number) == normalized }
     }
+    val matchingNotesCount = remember(vm.notes, normalized) {
+        if (normalized.isEmpty()) 0
+        else vm.notes.count { PhoneUtils.normalize(it.number) == normalized }
+    }
+    val waPhone = remember(displayNumber, vm.whatsAppIndex) { vm.whatsAppPhone(displayNumber) }
+
+    val heroShape = RoundedCornerShape(uiStyle.cardCorner.coerceIn(18.dp, 26.dp))
+    val sectionShape = RoundedCornerShape(uiStyle.cardCorner.coerceIn(16.dp, 22.dp))
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (darkTheme) 0.28f else 0.45f)
 
     Column(
         modifier = Modifier
@@ -127,10 +164,28 @@ fun ContactDetailScreen(
                         )
                     }
                 }
+                if (displayNumber.isNotBlank() || cleanEmail != null) {
+                    IconButton(
+                        onClick = {
+                            shareContact(
+                                context = context,
+                                name = contact?.name.orEmpty(),
+                                phone = formattedNumber.ifBlank { displayNumber },
+                                email = cleanEmail
+                            )
+                        }
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_share),
+                            contentDescription = "Share contact",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 if (displayNumber.isNotBlank()) {
                     IconButton(
                         onClick = {
-                            com.danish.opendial.util.ContactShortcuts.pinContact(context, displayName, displayNumber)
+                            ContactShortcuts.pinContact(context, displayName, displayNumber)
                         }
                     ) {
                         Icon(
@@ -146,78 +201,131 @@ fun ContactDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 32.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding()
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+            Spacer(Modifier.height(4.dp))
+            ProfileSurfaceCard(
+                shape = heroShape,
+                isGlass = uiStyle.isGlass,
+                darkTheme = darkTheme,
+                accentTint = MaterialTheme.colorScheme.primary
             ) {
-                ContactAvatar(
-                    name = contact?.name,
-                    number = displayNumber,
-                    contactId = contact?.contactId ?: -1L,
-                    size = 88.dp
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = displayName,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (contact != null && contact.name.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = contact.number,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (custom != null && custom.hasStatus) {
-                    Spacer(Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .clickable { showStatusDialog = true }
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                            .size(98.dp)
+                            .border(
+                                width = 2.dp,
+                                brush = Brush.linearGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.primary.copy(alpha = if (darkTheme) 0.78f else 0.65f),
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
+                                        CallGreen.copy(alpha = 0.45f)
+                                    )
+                                ),
+                                shape = CircleShape
+                            )
+                            .padding(5.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            listOf(custom.statusEmoji, custom.statusText)
-                                .filter { it.isNotBlank() }.joinToString(" "),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.Medium
+                        ContactAvatar(
+                            name = contact?.name,
+                            number = displayNumber,
+                            contactId = contact?.contactId ?: -1L,
+                            size = 88.dp
                         )
                     }
-                }
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    DetailAction(
-                        icon = R.drawable.ic_call,
-                        label = "Call",
-                        tint = CallGreen
-                    ) { PhoneUtils.call(context, displayNumber) }
-                    DetailAction(
-                        icon = R.drawable.ic_chat,
-                        label = "Message"
-                    ) { PhoneUtils.sendSms(context, displayNumber) }
-                    if (!email.isNullOrBlank()) {
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        text = displayName,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (hasSavedName && formattedNumber.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = formattedNumber,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (custom != null && custom.hasStatus) {
+                        Spacer(Modifier.height(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (uiStyle.isGlass) 0.85f else 1f))
+                                .clickable { showStatusDialog = true }
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = listOf(custom.statusEmoji, custom.statusText)
+                                    .filter { it.isNotBlank() }.joinToString(" "),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         DetailAction(
-                            icon = R.drawable.ic_email,
-                            label = "Mail"
-                        ) { PhoneUtils.sendEmail(context, email!!) }
-                    } else {
+                            icon = R.drawable.ic_call,
+                            label = "Call",
+                            tint = CallGreen,
+                            isGlass = uiStyle.isGlass,
+                            darkTheme = darkTheme,
+                            modifier = Modifier.weight(1f)
+                        ) { PhoneUtils.call(context, displayNumber) }
                         DetailAction(
-                            icon = R.drawable.ic_person_add,
-                            label = if (contact == null) "Save" else "Edit"
+                            icon = R.drawable.ic_chat,
+                            label = "Message",
+                            isGlass = uiStyle.isGlass,
+                            darkTheme = darkTheme,
+                            modifier = Modifier.weight(1f)
+                        ) { PhoneUtils.sendSms(context, displayNumber) }
+                        if (waPhone != null) {
+                            DetailAction(
+                                icon = R.drawable.ic_whatsapp,
+                                label = "WhatsApp",
+                                tint = Color(0xFF25D366),
+                                isGlass = uiStyle.isGlass,
+                                darkTheme = darkTheme,
+                                modifier = Modifier.weight(1f)
+                            ) { PhoneUtils.openWhatsApp(context, displayNumber, waPhone) }
+                        }
+                        if (cleanEmail != null) {
+                            DetailAction(
+                                icon = R.drawable.ic_email,
+                                label = "Mail",
+                                isGlass = uiStyle.isGlass,
+                                darkTheme = darkTheme,
+                                modifier = Modifier.weight(1f)
+                            ) { PhoneUtils.sendEmail(context, cleanEmail) }
+                        }
+                        DetailAction(
+                            icon = if (contact == null) R.drawable.ic_person_add else R.drawable.ic_edit,
+                            label = if (contact == null) "Save" else "Edit",
+                            isGlass = uiStyle.isGlass,
+                            darkTheme = darkTheme,
+                            modifier = Modifier.weight(1f)
                         ) {
                             if (contact == null) PhoneUtils.addToContacts(context, displayNumber)
                             else PhoneUtils.viewContact(context, contact.contactId)
@@ -227,81 +335,184 @@ fun ContactDetailScreen(
             }
 
             Spacer(Modifier.height(16.dp))
-            SectionTitle("Customize call")
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            SectionTitle("Contact info")
+            ProfileSurfaceCard(
+                shape = sectionShape,
+                isGlass = uiStyle.isGlass,
+                darkTheme = darkTheme
             ) {
-                Column {
-                    val bgSummary = when {
-                        custom == null || custom.backgroundType == BackgroundType.NONE -> "Default background"
-                        custom.backgroundType == BackgroundType.GRADIENT ->
-                            "Built-in: ${wallpaperById(custom.backgroundPath)?.label ?: "Gradient"}"
-                        custom.backgroundType == BackgroundType.IMAGE -> "Image background"
-                        else -> "Video background"
-                    }
-                    SettingRow(
-                        title = "Call screen background",
-                        subtitle = bgSummary,
-                        iconRes = R.drawable.ic_wallpaper,
-                        onClick = { pickerTarget = "background" }
-                    )
-                    SettingRow(
-                        title = "Ringtone",
-                        subtitle = custom?.ringtonePath?.let { "Custom: ${File(it).name}" } ?: "System default",
-                        iconRes = R.drawable.ic_music_note,
-                        onClick = { pickerTarget = "ringtone" }
-                    )
-                    SettingRow(
-                        title = "Video ringtone",
-                        subtitle = custom?.videoRingtonePath?.let { "Custom video: ${File(it).name}" } ?: "Off",
-                        iconRes = R.drawable.ic_movie,
-                        onClick = { pickerTarget = "video_ringtone" }
-                    )
-                    SettingRow(
-                        title = "Call status",
-                        subtitle = custom?.takeIf { it.hasStatus }?.let {
-                            listOf(it.statusEmoji, it.statusText).filter { s -> s.isNotBlank() }.joinToString(" ")
-                        } ?: "No emoji or text",
-                        iconRes = R.drawable.ic_mood,
-                        onClick = { showStatusDialog = true }
-                    )
-                    val groupName = custom?.groupId?.let { gid -> vm.custom.groups.firstOrNull { it.id == gid }?.name }
-                        ?: vm.custom.groups.firstOrNull { normalized in it.numbers }?.name
-                    SettingRow(
-                        title = "Call group",
-                        subtitle = groupName ?: "No group",
-                        iconRes = R.drawable.ic_groups,
-                        onClick = { showGroupDialog = true }
-                    )
-                    SettingRow(
-                        title = "Block this number",
-                        subtitle = if (vm.isCallScreeningRole)
-                            "Blocked callers are rejected automatically"
-                        else "Needs call screening access to reject automatically",
-                        iconRes = R.drawable.ic_block,
-                        iconTint = MaterialTheme.colorScheme.error,
-                        onClick = null,
-                        trailing = {
-                            Switch(
-                                checked = isBlocked,
-                                onCheckedChange = { checked -> vm.setBlocked(displayNumber, checked) }
+                if (displayNumber.isNotBlank()) {
+                    ContactInfoRow(
+                        leadingIcon = R.drawable.ic_call,
+                        label = "Mobile",
+                        value = formattedNumber.ifBlank { displayNumber },
+                        primaryActionIcon = R.drawable.ic_call,
+                        primaryActionDesc = "Call $displayName",
+                        primaryActionTint = CallGreen,
+                        onCopy = {
+                            copyToClipboard(
+                                context = context,
+                                label = "Phone number",
+                                value = displayNumber,
+                                okMessage = "Number copied",
+                                errorMessage = "Could not copy number"
                             )
-                        }
+                        },
+                        onPrimaryAction = { PhoneUtils.call(context, displayNumber) }
                     )
                 }
-            }
-
-            if (!vm.isCallScreeningRole) {
-                Spacer(Modifier.height(8.dp))
+                if (cleanEmail != null) {
+                    if (displayNumber.isNotBlank()) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = dividerColor
+                        )
+                    }
+                    ContactInfoRow(
+                        leadingIcon = R.drawable.ic_email,
+                        label = "Email",
+                        value = cleanEmail,
+                        primaryActionIcon = R.drawable.ic_email,
+                        primaryActionDesc = "Send email to $cleanEmail",
+                        primaryActionTint = MaterialTheme.colorScheme.primary,
+                        onCopy = {
+                            copyToClipboard(
+                                context = context,
+                                label = "Email",
+                                value = cleanEmail,
+                                okMessage = "Email copied",
+                                errorMessage = "Could not copy email"
+                            )
+                        },
+                        onPrimaryAction = { PhoneUtils.sendEmail(context, cleanEmail) }
+                    )
+                }
+                if (displayNumber.isNotBlank() || cleanEmail != null) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Recent calls",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (history.isNotEmpty()) {
+                        TextButton(onClick = { onOpenHistory(displayNumber) }) {
+                            Text("See all →", maxLines = 1)
+                        }
+                    }
+                }
+                if (history.isEmpty()) {
+                    Text(
+                        text = "No calls with this number yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
+                    )
+                } else {
+                    history.take(3).forEach { item ->
+                        InlineRecentCallRow(
+                            item = item,
+                            onClick = { onOpenHistory(displayNumber) }
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = dividerColor
+                )
+                NotesSummaryRow(
+                    privateLocked = privateLocked,
+                    noteCount = matchingNotesCount,
+                    onUnlock = { requirePrivateAccess {} }
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+            SectionTitle("Customize call")
+            ProfileSurfaceCard(
+                shape = sectionShape,
+                isGlass = uiStyle.isGlass,
+                darkTheme = darkTheme
+            ) {
+                val bgSummary = when {
+                    custom == null || custom.backgroundType == BackgroundType.NONE -> "Default background"
+                    custom.backgroundType == BackgroundType.GRADIENT -> {
+                        val wallLabel = wallpaperLabel(custom.backgroundPath) ?: "Gradient"
+                        if (custom.backgroundPath?.startsWith("anim:") == true) "Live: $wallLabel"
+                        else "Built-in: $wallLabel"
+                    }
+                    custom.backgroundType == BackgroundType.IMAGE -> "Image background"
+                    else -> "Video background"
+                }
+                SettingRow(
+                    title = "Call screen background",
+                    subtitle = bgSummary,
+                    iconRes = R.drawable.ic_wallpaper,
+                    onClick = { pickerTarget = "background" }
+                )
+                SettingRow(
+                    title = "Ringtone",
+                    subtitle = custom?.ringtonePath?.let { "Custom: ${File(it).name}" } ?: "System default",
+                    iconRes = R.drawable.ic_music_note,
+                    onClick = { pickerTarget = "ringtone" }
+                )
+                SettingRow(
+                    title = "Video ringtone",
+                    subtitle = custom?.videoRingtonePath?.let { "Custom video: ${File(it).name}" } ?: "Off",
+                    iconRes = R.drawable.ic_movie,
+                    onClick = { pickerTarget = "video_ringtone" }
+                )
+                SettingRow(
+                    title = "Call status",
+                    subtitle = custom?.takeIf { it.hasStatus }?.let {
+                        listOf(it.statusEmoji, it.statusText).filter { s -> s.isNotBlank() }.joinToString(" ")
+                    } ?: "No emoji or text",
+                    iconRes = R.drawable.ic_mood,
+                    onClick = { showStatusDialog = true }
+                )
+                val groupName = custom?.groupId?.let { gid -> vm.custom.groups.firstOrNull { it.id == gid }?.name }
+                    ?: vm.custom.groups.firstOrNull { normalized in it.numbers }?.name
+                SettingRow(
+                    title = "Call group",
+                    subtitle = groupName ?: "No group",
+                    iconRes = R.drawable.ic_groups,
+                    onClick = { showGroupDialog = true }
+                )
+                SettingRow(
+                    title = "Block this number",
+                    subtitle = if (vm.isCallScreeningRole)
+                        "Blocked callers are rejected automatically"
+                    else "Needs call screening access to reject automatically",
+                    iconRes = R.drawable.ic_block,
+                    iconTint = MaterialTheme.colorScheme.error,
+                    onClick = null,
+                    trailing = {
+                        Switch(
+                            checked = isBlocked,
+                            onCheckedChange = { checked -> vm.setBlocked(displayNumber, checked) }
+                        )
+                    }
+                )
+            }
+
+            if (!vm.isCallScreeningRole) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -312,36 +523,6 @@ fun ContactDetailScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     OutlinedButton(onClick = onRequestCallScreening) { Text("Allow") }
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Call history",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                if (history.isNotEmpty()) {
-                    TextButton(onClick = { onOpenHistory(displayNumber) }) { Text("View all") }
-                }
-            }
-            if (history.isEmpty()) {
-                Text(
-                    "No calls with this number yet.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-                )
-            } else {
-                history.take(5).forEach { item ->
-                    HistoryRow(item, showCallButton = false, onClick = { onOpenHistory(displayNumber) })
                 }
             }
         }
@@ -453,30 +634,306 @@ private fun GroupChoiceRow(label: String, selected: Boolean, onClick: () -> Unit
 }
 
 @Composable
+private fun ProfileSurfaceCard(
+    shape: Shape,
+    isGlass: Boolean,
+    darkTheme: Boolean,
+    accentTint: Color? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    if (isGlass) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(shape)
+                .liquidGlassCard(
+                    shape = shape,
+                    darkTheme = darkTheme,
+                    accentTint = accentTint,
+                    borderWidth = 1.dp
+                ),
+            content = content
+        )
+    } else {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            shape = shape,
+            color = if (darkTheme) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surface,
+            tonalElevation = if (accentTint != null) 2.dp else 1.dp,
+            shadowElevation = if (darkTheme) 0.dp else 1.dp,
+            border = BorderStroke(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (darkTheme) 0.30f else 0.45f)
+            )
+        ) {
+            Column(modifier = Modifier.fillMaxWidth(), content = content)
+        }
+    }
+}
+
+@Composable
+private fun ContactInfoRow(
+    leadingIcon: Int,
+    label: String,
+    value: String,
+    primaryActionIcon: Int,
+    primaryActionDesc: String,
+    primaryActionTint: Color,
+    onCopy: () -> Unit,
+    onPrimaryAction: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painterResource(leadingIcon),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(onClick = onCopy) {
+            Icon(
+                painterResource(R.drawable.ic_content_copy_fill),
+                contentDescription = "Copy $label",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        IconButton(onClick = onPrimaryAction) {
+            Icon(
+                painterResource(primaryActionIcon),
+                contentDescription = primaryActionDesc,
+                tint = primaryActionTint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun InlineRecentCallRow(
+    item: CallLogItem,
+    onClick: () -> Unit
+) {
+    val summary = RecentsStyle.googleRecordSummary(item.type, item.durationSec)
+    val typeLabel = RecentsStyle.callDirectionLabel(item.type)
+    val icon = callTypeIcon(item.type)
+    val tint = callTypeColor(item.type)
+    val isMissed = RecentsStyle.isMissedType(item.type)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painterResource(icon),
+            contentDescription = typeLabel,
+            tint = tint,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = summary,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = when {
+                isMissed -> tint
+                item.type == CallLog.Calls.OUTGOING_TYPE || item.type == CallLog.Calls.INCOMING_TYPE -> tint
+                else -> MaterialTheme.colorScheme.onSurface
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = PhoneUtils.formatCallDate(item.date),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun NotesSummaryRow(
+    privateLocked: Boolean,
+    noteCount: Int,
+    onUnlock: () -> Unit
+) {
+    val iconRes = if (privateLocked) R.drawable.ic_lock else R.drawable.ic_notes
+    val subtitle = when {
+        privateLocked -> "Locked · tap History/Notes to unlock"
+        noteCount == 0 -> "No notes for this number"
+        noteCount == 1 -> "1 note saved"
+        else -> "$noteCount notes saved"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (privateLocked) Modifier.clickable(onClick = onUnlock) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painterResource(iconRes),
+                contentDescription = if (privateLocked) "Notes locked" else "Notes",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Notes",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (privateLocked) {
+            Icon(
+                painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+private fun copyToClipboard(
+    context: Context,
+    label: String,
+    value: String,
+    okMessage: String,
+    errorMessage: String
+) {
+    try {
+        val cm = context.getSystemService(ClipboardManager::class.java)
+        if (cm == null) {
+            Toast.makeText(context, errorMessage, Toast.LENGTH_SHORT).show()
+            return
+        }
+        cm.setPrimaryClip(ClipData.newPlainText(label, value))
+        Toast.makeText(context, okMessage, Toast.LENGTH_SHORT).show()
+    } catch (_: Exception) {
+        Toast.makeText(context, errorMessage, Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun shareContact(
+    context: Context,
+    name: String,
+    phone: String,
+    email: String?
+) {
+    val shareText = VCardBuilder.buildShareText(name = name, phone = phone, email = email)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, name.ifBlank { phone.ifBlank { "Contact" } })
+        putExtra(Intent.EXTRA_TEXT, shareText)
+    }
+    try {
+        val chooser = Intent.createChooser(intent, "Share contact").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+    } catch (_: Exception) {
+        Toast.makeText(context, "No app available to share contact", Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
 private fun DetailAction(
     icon: Int,
     label: String,
     tint: Color = MaterialTheme.colorScheme.primary,
+    isGlass: Boolean = false,
+    darkTheme: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 2.dp, vertical = 6.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .size(46.dp)
                 .clip(CircleShape)
-                .background(tint.copy(alpha = 0.12f)),
+                .background(tint.copy(alpha = if (darkTheme) 0.18f else 0.12f))
+                .border(
+                    width = 1.dp,
+                    color = tint.copy(alpha = if (isGlass) 0.34f else 0.18f),
+                    shape = CircleShape
+                ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(painterResource(icon), contentDescription = label, tint = tint, modifier = Modifier.size(24.dp))
+            Icon(painterResource(icon), contentDescription = label, tint = tint, modifier = Modifier.size(21.dp))
         }
-        Spacer(Modifier.height(4.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -487,20 +944,18 @@ private fun SectionTitle(text: String) {
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
         fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 6.dp)
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 6.dp)
     )
 }
 
 @Composable
 fun HistoryRow(item: CallLogItem, showCallButton: Boolean, onClick: (() -> Unit)? = null) {
     val context = LocalContext.current
-    val summary = com.danish.opendial.util.RecentsStyle.callRecordSummary(item.type, item.durationSec)
+    val summary = com.danish.opendial.util.RecentsStyle.googleRecordSummary(item.type, item.durationSec)
     val typeLabel = com.danish.opendial.util.RecentsStyle.callDirectionLabel(item.type)
     val icon = callTypeIcon(item.type)
     val tint = callTypeColor(item.type)
-    val isMissed = item.type == CallLog.Calls.MISSED_TYPE ||
-        item.type == CallLog.Calls.REJECTED_TYPE ||
-        item.type == CallLog.Calls.BLOCKED_TYPE
+    val isMissed = com.danish.opendial.util.RecentsStyle.isMissedType(item.type)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -515,7 +970,11 @@ fun HistoryRow(item: CallLogItem, showCallButton: Boolean, onClick: (() -> Unit)
                 summary,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
-                color = if (isMissed) MissedRed else MaterialTheme.colorScheme.onSurface
+                color = when {
+                    isMissed -> tint
+                    item.type == CallLog.Calls.OUTGOING_TYPE || item.type == CallLog.Calls.INCOMING_TYPE -> tint
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
             )
             Text(
                 PhoneUtils.formatCallDate(item.date),
@@ -538,16 +997,35 @@ fun ContactHistoryScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val privateLocked = LocalPrivateLocked.current
+    val requirePrivateAccess = LocalRequirePrivateAccess.current
     val normalized = PhoneUtils.normalize(rawNumber)
     val contact = vm.findContact(rawNumber)
     val callLog by vm.callLog.collectAsState()
     val items = remember(callLog, normalized) {
         callLog.filter { PhoneUtils.normalize(it.number) == normalized }
     }
-    var recordings by remember(rawNumber, contact?.name) {
-        mutableStateOf(RecordingsRepository.listForNumber(context, rawNumber, contact?.name))
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val recordings by produceState(
+        emptyList<RecordingItem>(),
+        rawNumber,
+        contact?.name,
+        privateLocked,
+        refreshTick
+    ) {
+        value = if (privateLocked) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.IO) {
+                RecordingsRepository.listForNumber(context, rawNumber, contact?.name)
+            }
+        }
     }
     val playback = rememberRecordingPlayback()
+    LaunchedEffect(privateLocked) {
+        if (privateLocked) playback.release()
+    }
     var pendingDelete by remember { mutableStateOf<RecordingItem?>(null) }
     val recordingsByPath = remember(recordings) { recordings.associateBy { it.path } }
     val grouped = remember(items) { items.groupBy { PhoneUtils.formatDay(it.date) } }
@@ -595,24 +1073,47 @@ fun ContactHistoryScreen(
                                 onCall = { PhoneUtils.call(context, item.number) }
                             )
                         }
-                        matched[item.id].orEmpty().mapNotNull { recordingsByPath[it] }.forEach { rec ->
-                            item(key = "rec_${rec.path}") {
-                                Box(
-                                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 6.dp)
-                                ) {
-                                    RecordingRow(
-                                        item = rec,
-                                        playing = playback.playingPath == rec.path,
-                                        onPlay = { playback.toggle(rec) },
-                                        onDelete = { pendingDelete = rec }
-                                    )
+                        if (!privateLocked) {
+                            matched[item.id].orEmpty().mapNotNull { recordingsByPath[it] }.forEach { rec ->
+                                item(key = "rec_${rec.path}") {
+                                    Box(
+                                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 6.dp)
+                                    ) {
+                                        RecordingRow(
+                                            item = rec,
+                                            playing = playback.playingPath == rec.path,
+                                            onPlay = { playback.toggle(rec) },
+                                            onDelete = { pendingDelete = rec }
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-            if (unmatchedRecordings.isNotEmpty()) {
+            if (privateLocked) {
+                item(key = "recordings_locked") {
+                    HistorySectionTitle("Recordings")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_lock),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        OutlinedButton(onClick = { requirePrivateAccess {} }) {
+                            Text("Unlock Recordings")
+                        }
+                    }
+                }
+            } else if (unmatchedRecordings.isNotEmpty()) {
                 item(key = "recordings_header") {
                     HistorySectionTitle("Recordings")
                 }
@@ -641,14 +1142,19 @@ fun ContactHistoryScreen(
             message = "${item.title} will be permanently deleted from this phone.",
             onConfirm = {
                 if (playback.playingPath == item.path) playback.release()
-                val deleted = RecordingsRepository.delete(item)
-                recordings = RecordingsRepository.listForNumber(context, rawNumber, contact?.name)
-                Toast.makeText(
-                    context,
-                    if (deleted) "Recording deleted" else "Could not delete recording",
-                    Toast.LENGTH_SHORT
-                ).show()
                 pendingDelete = null
+                val appContext = context.applicationContext
+                scope.launch {
+                    val deleted = withContext(Dispatchers.IO) {
+                        RecordingsRepository.delete(item, appContext)
+                    }
+                    refreshTick++
+                    Toast.makeText(
+                        appContext,
+                        if (deleted) "Recording deleted" else "Could not delete recording",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             },
             onDismiss = { pendingDelete = null }
         )
@@ -682,15 +1188,17 @@ private fun HistoryCallCard(
             number = item.number,
             contactId = contactId,
             size = 44.dp,
-            gradient = true
+            gradient = false
         )
         Spacer(Modifier.width(14.dp))
+        val isMissed = RecentsStyle.isMissedType(item.type)
+        val tint = callTypeColor(item.type)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = displayName,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = cards.title,
+                fontSize = 16.sp,
+                fontWeight = if (isMissed) FontWeight.Bold else FontWeight.SemiBold,
+                color = if (isMissed) tint else cards.title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -698,35 +1206,27 @@ private fun HistoryCallCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     painterResource(callTypeIcon(item.type)),
-                    contentDescription = null,
-                    tint = callTypeColor(item.type),
+                    contentDescription = RecentsStyle.callDirectionLabel(item.type),
+                    tint = tint,
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(Modifier.width(5.dp))
                 Text(
-                    text = RecentsStyle.callTypeWithDuration(item.type, item.durationSec),
+                    text = RecentsStyle.googleRowSubtitle(
+                        item.type,
+                        item.durationSec,
+                        PhoneUtils.formatTime(item.date)
+                    ),
                     fontSize = 13.sp,
-                    color = cards.subtitle,
+                    color = when {
+                        isMissed -> tint
+                        item.type == CallLog.Calls.OUTGOING_TYPE || item.type == CallLog.Calls.INCOMING_TYPE -> tint
+                        else -> cards.subtitle
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-        }
-        Spacer(Modifier.width(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = PhoneUtils.formatTime(item.date),
-                fontSize = 14.sp,
-                color = cards.time,
-                maxLines = 1
-            )
-            Spacer(Modifier.width(5.dp))
-            Icon(
-                painterResource(R.drawable.ic_call_made),
-                contentDescription = null,
-                tint = Color(0xFF32D836),
-                modifier = Modifier.size(20.dp)
-            )
         }
         Spacer(Modifier.width(9.dp))
         ListCallButton(

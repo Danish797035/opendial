@@ -56,7 +56,69 @@ object RecentsGrouping {
         }.sortedByDescending { it.latest.date }
     }
 
-    /** Counts each call type using unique records. Rejected calls count as missed, matching the Missed filter. */
+    /**
+     * Groups calls the exact Google Phone way: only CONSECUTIVE calls from the same
+     * number AND same direction bucket (missed/rejected/blocked vs outgoing vs incoming
+     * vs other) collapse together. This guarantees a callback never hides a missed call
+     * and preserves true chronological order when callers alternate.
+     */
+    fun groupConsecutive(items: List<CallLogItem>): List<RecentCallGroup> {
+        if (items.isEmpty()) return emptyList()
+        val seenIds = HashSet<Long>()
+        val sorted = items.sortedByDescending { it.date }.filter { item ->
+            if (item.id > 0) seenIds.add(item.id) else true
+        }
+        val result = mutableListOf<RecentCallGroup>()
+        var currentKey: String? = null
+        var currentBucket = -1
+        var currentItems = mutableListOf<CallLogItem>()
+
+        fun flush() {
+            val key = currentKey ?: return
+            if (currentItems.isEmpty()) return
+            result.add(
+                RecentCallGroup(
+                    key = "${key}:b$currentBucket:${currentItems.first().id}",
+                    number = currentItems.first().number,
+                    items = currentItems.toList()
+                )
+            )
+            currentItems = mutableListOf()
+        }
+
+        for (item in sorted) {
+            val normalized = PhoneUtils.normalize(item.number)
+            val key = when {
+                normalized.isNotEmpty() -> "num:$normalized"
+                item.number.isNotBlank() -> "raw:${item.number.trim()}"
+                else -> "unknown:${item.id}"
+            }
+            val bucket = directionBucket(item.type)
+            val canMerge = currentKey == key &&
+                currentBucket == bucket &&
+                !key.startsWith("unknown:")
+            if (canMerge) {
+                currentItems.add(item)
+            } else {
+                flush()
+                currentKey = key
+                currentBucket = bucket
+                currentItems.add(item)
+            }
+        }
+        flush()
+        return result
+    }
+
+    /** Separates missed/rejected/blocked, outgoing, incoming, and other calls into distinct visual rows. */
+    fun directionBucket(type: Int): Int = when (type) {
+        CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE, CallLog.Calls.BLOCKED_TYPE -> 1
+        CallLog.Calls.OUTGOING_TYPE -> 2
+        CallLog.Calls.INCOMING_TYPE -> 3
+        else -> 4
+    }
+
+    /** Counts each call type using unique records. Rejected and blocked calls count as missed, matching RecentsStyle.isMissedType. */
     fun counts(items: List<CallLogItem>): RecentCallCounts {
         var incoming = 0
         var outgoing = 0
@@ -65,7 +127,9 @@ object RecentsGrouping {
             when (item.type) {
                 CallLog.Calls.INCOMING_TYPE -> incoming++
                 CallLog.Calls.OUTGOING_TYPE -> outgoing++
-                CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE -> missed++
+                CallLog.Calls.MISSED_TYPE,
+                CallLog.Calls.REJECTED_TYPE,
+                CallLog.Calls.BLOCKED_TYPE -> missed++
             }
         }
         return RecentCallCounts(

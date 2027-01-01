@@ -36,8 +36,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -100,6 +102,7 @@ import kotlin.math.roundToInt
  * swipe/button layout.
  */
 internal val OEM_ANSWER_STYLES = setOf("google", "iphone", "infinix", "nothing")
+private val NothingDotFont = FontFamily(Font(R.font.silkscreen, FontWeight.Normal))
 
 @Composable
 internal fun OemIncomingScreen(
@@ -441,7 +444,12 @@ private fun GoogleSliderBar(
         modifier = modifier.height(barHeight),
         contentAlignment = Alignment.Center
     ) {
-        val travel = ((maxWidth - knobWidth) / 2 - 6.dp).coerceAtLeast(48.dp)
+        val resolvedKnobWidth = minOf(knobWidth, (maxWidth * 0.30f).coerceAtLeast(76.dp))
+        val sideSlotWidth = ((maxWidth - resolvedKnobWidth) / 2 - 4.dp).coerceAtLeast(52.dp)
+        val labelFontSize = with(density) {
+            16f.coerceAtMost(18f / fontScale.coerceAtLeast(1f)).sp
+        }
+        val travel = ((maxWidth - resolvedKnobWidth) / 2 - 6.dp).coerceAtLeast(48.dp)
         val travelPx = with(density) { travel.toPx() }
         val thresholdPx = travelPx * 0.58f
         val offset = remember(travelPx) { Animatable(0f) }
@@ -461,33 +469,45 @@ private fun GoogleSliderBar(
                     Brush.verticalGradient(listOf(Color(0xFFE7E3D4), Color(0xFFDDD9C8)))
                 )
         ) {
-            Text(
-                text = "Decline",
-                color = Color(0xFF1F201B),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
+            Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .padding(start = 24.dp)
+                    .width(sideSlotWidth)
                     .clickable(onClick = onDecline)
-            )
-            Text(
-                text = "Answer",
-                color = Color(0xFF1F201B),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
+                    .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    text = "Decline",
+                    color = Color(0xFF1F201B),
+                    fontSize = labelFontSize,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = 26.dp)
+                    .width(sideSlotWidth)
                     .clickable(onClick = onAnswer)
-            )
+                    .padding(start = 6.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Text(
+                    text = "Answer",
+                    color = Color(0xFF1F201B),
+                    fontSize = labelFontSize,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .offset { IntOffset(value.roundToInt(), 0) }
-                    .width(knobWidth)
+                    .width(resolvedKnobWidth)
                     .height(knobHeight)
                     .graphicsLayer {
                         val s = if (dragging) 1.03f else 1f
@@ -511,6 +531,7 @@ private fun GoogleSliderBar(
                     )
                     .pointerInput(travelPx, thresholdPx) {
                         var lastZone = 0
+                        var dragOffset = 0f
                         fun tick() {
                             try {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -522,11 +543,13 @@ private fun GoogleSliderBar(
                                 if (handled) return@detectHorizontalDragGestures
                                 dragging = true
                                 lastZone = 0
+                                dragOffset = offset.value
                                 scope.launch { offset.stop() }
                             },
                             onDragCancel = {
                                 dragging = false
                                 lastZone = 0
+                                dragOffset = 0f
                                 if (handled) return@detectHorizontalDragGestures
                                 scope.launch {
                                     offset.animateTo(
@@ -538,7 +561,7 @@ private fun GoogleSliderBar(
                             onDragEnd = {
                                 dragging = false
                                 if (handled) return@detectHorizontalDragGestures
-                                val x = offset.value
+                                val x = dragOffset
                                 val decision = when {
                                     x >= thresholdPx -> "answer"
                                     x <= -thresholdPx -> "decline"
@@ -546,6 +569,7 @@ private fun GoogleSliderBar(
                                 }
                                 if (decision == null) {
                                     lastZone = 0
+                                    dragOffset = 0f
                                     scope.launch {
                                         offset.animateTo(
                                             0f,
@@ -568,18 +592,18 @@ private fun GoogleSliderBar(
                             onHorizontalDrag = { change, dragAmount ->
                                 if (handled) return@detectHorizontalDragGestures
                                 change.consume()
-                                scope.launch {
-                                    offset.snapTo((offset.value + dragAmount).coerceIn(-travelPx, travelPx))
-                                    val zone = when {
-                                        offset.value >= thresholdPx -> 1
-                                        offset.value <= -thresholdPx -> -1
-                                        else -> 0
-                                    }
-                                    if (zone != lastZone) {
-                                        lastZone = zone
-                                        if (zone != 0) tick()
-                                    }
+                                val next = (dragOffset + dragAmount).coerceIn(-travelPx, travelPx)
+                                dragOffset = next
+                                val zone = when {
+                                    next >= thresholdPx -> 1
+                                    next <= -thresholdPx -> -1
+                                    else -> 0
                                 }
+                                if (zone != lastZone) {
+                                    lastZone = zone
+                                    if (zone != 0) tick()
+                                }
+                                scope.launch { offset.snapTo(next) }
                             }
                         )
                     },
@@ -656,7 +680,13 @@ private fun IphoneIncomingScreen(
     onMessage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val subtitle = simLabel?.takeIf { it.isNotBlank() } ?: if (title != number) number else ""
+    val cleanSim = simLabel?.takeIf { it.isNotBlank() }
+    val showNumber = title != number
+    val subtitle = buildString {
+        if (cleanSim != null) append(cleanSim)
+        if (cleanSim != null && showNumber) append(" · ")
+        if (showNumber) append(number)
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -704,13 +734,15 @@ private fun IphoneIncomingScreen(
                     if (subtitle.isNotEmpty()) {
                         Spacer(Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                painterResource(R.drawable.sim_card_2_fill),
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.88f),
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
+                            if (cleanSim != null) {
+                                Icon(
+                                    painterResource(R.drawable.sim_card_2_fill),
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.88f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                            }
                             Text(
                                 text = subtitle,
                                 color = Color.White.copy(alpha = 0.88f),
@@ -725,7 +757,7 @@ private fun IphoneIncomingScreen(
             }
             if (silencedFeedback) {
                 Spacer(Modifier.height(10.dp))
-                OemSilencedPill(onLightBackground = true)
+                OemSilencedPill(onLightBackground = false)
             }
             Spacer(Modifier.weight(1f))
             Row(
@@ -856,7 +888,7 @@ private fun IphoneSlideToAnswer(
         ) {
             Text(
                 text = "slide to answer",
-                color = Color(0xFF0B0B0C).copy(alpha = (0.92f - 0.72f * progress).coerceAtLeast(0.20f)),
+                color = Color.White.copy(alpha = (0.92f - 0.72f * progress).coerceAtLeast(0.20f)),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -901,6 +933,7 @@ private fun IphoneSlideToAnswer(
                         )
                         .pointerInput(limitPx, thresholdPx) {
                             var crossed = false
+                            var dragOffset = 0f
                             fun tick() {
                                 try {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -912,11 +945,13 @@ private fun IphoneSlideToAnswer(
                                     if (handled) return@detectHorizontalDragGestures
                                     dragging = true
                                     crossed = false
+                                    dragOffset = offset.value
                                     scope.launch { offset.stop() }
                                 },
                                 onDragCancel = {
                                     dragging = false
                                     crossed = false
+                                    dragOffset = 0f
                                     if (handled) return@detectHorizontalDragGestures
                                     scope.launch {
                                         offset.animateTo(
@@ -928,7 +963,7 @@ private fun IphoneSlideToAnswer(
                                 onDragEnd = {
                                     dragging = false
                                     if (handled) return@detectHorizontalDragGestures
-                                    if (offset.value >= thresholdPx) {
+                                    if (dragOffset >= thresholdPx) {
                                         handled = true
                                         tick()
                                         scope.launch {
@@ -937,6 +972,7 @@ private fun IphoneSlideToAnswer(
                                         }
                                     } else {
                                         crossed = false
+                                        dragOffset = 0f
                                         scope.launch {
                                             offset.animateTo(
                                                 0f,
@@ -948,16 +984,16 @@ private fun IphoneSlideToAnswer(
                                 onHorizontalDrag = { change, dragAmount ->
                                     if (handled) return@detectHorizontalDragGestures
                                     change.consume()
-                                    scope.launch {
-                                        offset.snapTo((offset.value + dragAmount).coerceIn(0f, limitPx))
-                                        val nowCrossed = offset.value >= thresholdPx
-                                        if (nowCrossed && !crossed) {
-                                            crossed = true
-                                            tick()
-                                        } else if (!nowCrossed) {
-                                            crossed = false
-                                        }
+                                    val next = (dragOffset + dragAmount).coerceIn(0f, limitPx)
+                                    dragOffset = next
+                                    val nowCrossed = next >= thresholdPx
+                                    if (nowCrossed && !crossed) {
+                                        crossed = true
+                                        tick()
+                                    } else if (!nowCrossed) {
+                                        crossed = false
                                     }
+                                    scope.launch { offset.snapTo(next) }
                                 }
                             )
                         },
@@ -1278,7 +1314,6 @@ private fun NothingIncomingScreen(
     modifier: Modifier = Modifier
 ) {
     val avatar = rememberOemAvatar(contactId)
-    val dotFont = FontFamily(Font(R.font.silkscreen, FontWeight.Normal))
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -1290,50 +1325,69 @@ private fun NothingIncomingScreen(
     var dragging by remember(maxLiftPx) { mutableStateOf(false) }
     val lift = (-offset.value).coerceAtLeast(0f)
     val progress = (lift / thresholdPx).coerceIn(0f, 1f)
+    val showNumber = title != number
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
+            .statusBarsPadding()
+            .navigationBarsPadding()
     ) {
+        val compact = maxHeight < 600.dp
+        val stageHeight = if (compact) 220.dp else 276.dp
+        val outerRing = if (compact) 204.dp else 256.dp
+        val midRing = if (compact) 160.dp else 200.dp
+        val innerRing = if (compact) 118.dp else 144.dp
+        val topAreaHeight = (maxHeight - stageHeight - 134.dp).coerceAtLeast(210.dp)
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!simLabel.isNullOrBlank()) {
-                    Icon(
-                        painterResource(R.drawable.sim_card_2_fill),
-                        contentDescription = null,
-                        tint = Color(0xFF9A9A9A),
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = simLabel,
-                        color = Color(0xFFB0B0B0),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1
-                    )
-                } else if (title != number) {
-                    Text(
-                        text = number,
-                        color = Color(0xFF9A9A9A),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1
-                    )
+            if (!simLabel.isNullOrBlank() || showNumber) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    if (!simLabel.isNullOrBlank()) {
+                        Icon(
+                            painterResource(R.drawable.sim_card_2_fill),
+                            contentDescription = null,
+                            tint = Color(0xFF9A9A9A),
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = simLabel,
+                            color = Color(0xFFB0B0B0),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+                    if (!simLabel.isNullOrBlank() && showNumber) {
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    if (showNumber) {
+                        Text(
+                            text = number,
+                            color = Color(0xFF9A9A9A),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
+                    .height(topAreaHeight)
                     .padding(top = 6.dp)
             ) {
                 if (avatar != null) {
@@ -1368,7 +1422,7 @@ private fun NothingIncomingScreen(
                         Text(
                             text = PhoneUtils.initials(title, number),
                             color = Color.White,
-                            fontFamily = dotFont,
+                            fontFamily = NothingDotFont,
                             fontSize = 34.sp
                         )
                     }
@@ -1396,7 +1450,7 @@ private fun NothingIncomingScreen(
                     Text(
                         text = title.uppercase(),
                         color = Color.White,
-                        fontFamily = dotFont,
+                        fontFamily = NothingDotFont,
                         fontSize = 29.sp,
                         lineHeight = 36.sp,
                         letterSpacing = 3.sp,
@@ -1429,9 +1483,10 @@ private fun NothingIncomingScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(276.dp)
+                    .height(stageHeight)
                     .pointerInput(maxLiftPx, thresholdPx) {
                         var crossed = false
+                        var dragOffset = 0f
                         fun tick() {
                             try {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1443,11 +1498,13 @@ private fun NothingIncomingScreen(
                                 if (handled) return@detectVerticalDragGestures
                                 dragging = true
                                 crossed = false
+                                dragOffset = offset.value
                                 scope.launch { offset.stop() }
                             },
                             onDragCancel = {
                                 dragging = false
                                 crossed = false
+                                dragOffset = 0f
                                 if (handled) return@detectVerticalDragGestures
                                 scope.launch {
                                     offset.animateTo(
@@ -1459,7 +1516,7 @@ private fun NothingIncomingScreen(
                             onDragEnd = {
                                 dragging = false
                                 if (handled) return@detectVerticalDragGestures
-                                if (-offset.value >= thresholdPx) {
+                                if (-dragOffset >= thresholdPx) {
                                     handled = true
                                     tick()
                                     scope.launch {
@@ -1468,6 +1525,7 @@ private fun NothingIncomingScreen(
                                     }
                                 } else {
                                     crossed = false
+                                    dragOffset = 0f
                                     scope.launch {
                                         offset.animateTo(
                                             0f,
@@ -1479,16 +1537,16 @@ private fun NothingIncomingScreen(
                             onVerticalDrag = { change, dragAmount ->
                                 if (handled) return@detectVerticalDragGestures
                                 change.consume()
-                                scope.launch {
-                                    offset.snapTo((offset.value + dragAmount).coerceIn(-maxLiftPx, 0f))
-                                    val nowCrossed = -offset.value >= thresholdPx
-                                    if (nowCrossed && !crossed) {
-                                        crossed = true
-                                        tick()
-                                    } else if (!nowCrossed) {
-                                        crossed = false
-                                    }
+                                val next = (dragOffset + dragAmount).coerceIn(-maxLiftPx, 0f)
+                                dragOffset = next
+                                val nowCrossed = -next >= thresholdPx
+                                if (nowCrossed && !crossed) {
+                                    crossed = true
+                                    tick()
+                                } else if (!nowCrossed) {
+                                    crossed = false
                                 }
+                                scope.launch { offset.snapTo(next) }
                             }
                         )
                     },
@@ -1497,7 +1555,7 @@ private fun NothingIncomingScreen(
                 val ringScale = 1f + 0.04f * progress
                 Box(
                     modifier = Modifier
-                        .size(256.dp)
+                        .size(outerRing)
                         .graphicsLayer {
                             scaleX = ringScale
                             scaleY = ringScale
@@ -1508,13 +1566,13 @@ private fun NothingIncomingScreen(
                 )
                 Box(
                     modifier = Modifier
-                        .size(200.dp)
+                        .size(midRing)
                         .clip(CircleShape)
                         .background(Color(0xFF121212))
                 )
                 Box(
                     modifier = Modifier
-                        .size(144.dp)
+                        .size(innerRing)
                         .clip(CircleShape)
                         .background(Color(0xFF181818))
                 )

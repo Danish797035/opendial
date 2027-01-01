@@ -30,4 +30,16 @@ class ZipBackupSafetyTest {
         assertEquals("my_photo.jpg", ZipBackupSafety.safeMediaBasename("/data/user/0/x/my photo.jpg"))
         assertEquals("asset.bin", ZipBackupSafety.safeMediaBasename("..."))
     }
+
+    @Test
+    fun rootMediaAllowlistBlocksUnexpectedFiles() {
+        assertTrue(ZipBackupSafety.isAllowedRootMediaName("call_background"))
+        assertTrue(ZipBackupSafety.isAllowedRootMediaName("contact_bg_12345.bin"))
+        assertTrue(ZipBackupSafety.isAllowedRootMediaName("group_bg_ab12cd34.bin"))
+        assertTrue(ZipBackupSafety.isAllowedRootMediaName("profile_ringtone_99.bin"))
+        assertFalse(ZipBackupSafety.isAllowedRootMediaName("contact_123.bin"))
+        assertFalse(ZipBackupSafety.isAllowedRootMediaName("profileInstalled"))
+        assertFalse(ZipBackupSafety.isAllowedRootMediaName("../call_background"))
+        assertFalse(ZipBackupSafety.isAllowedRootMediaName("shared_prefs.xml"))
+    }
 }

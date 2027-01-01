@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.telecom.Call
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -34,7 +35,7 @@ class CallNotifications(private val context: Context) {
                 description = context.getString(R.string.notification_channel_calls_desc)
                 setSound(null, null)
                 enableVibration(false)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                 setShowBadge(false)
             }
             // Ongoing calls use their own default-importance channel so the call card
@@ -47,7 +48,7 @@ class CallNotifications(private val context: Context) {
                 description = context.getString(R.string.notification_channel_calls_ongoing_desc)
                 setSound(null, null)
                 enableVibration(false)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                 setShowBadge(false)
             }
             systemManager?.createNotificationChannels(listOf(ringing, ongoing))
@@ -62,13 +63,13 @@ class CallNotifications(private val context: Context) {
      * caller name as its subtext and did not match OpenDial's design; ongoing calls still
      * keep the native CallStyle panel card.
      */
-    fun buildRinging(state: InCallManager.CallUiState): Notification {
+    fun buildRinging(state: InCallManager.CallUiState, alertOnce: Boolean = true): Notification {
         val caller = callerOf(state)
         val subtitle = CallNotificationCopy.ringingSubtitle(state.simLabel)
         val contentIntent = callScreenIntent()
         val declineIntent = broadcastAction(CallActionReceiver.ACTION_DECLINE, 2)
         val answerIntent = broadcastAction(CallActionReceiver.ACTION_ANSWER, 1)
-        return baseBuilder(CHANNEL_ID)
+        return baseBuilder(CHANNEL_ID, alertOnce = alertOnce)
             .setContentTitle(caller)
             .setContentText(subtitle)
             .setShowWhen(true)
@@ -105,30 +106,27 @@ class CallNotifications(private val context: Context) {
     }
 
     /** Posts the ringing notification through NotificationManagerCompat with safe fallback. */
-    fun notifyRinging(state: InCallManager.CallUiState) {
-        val useCallStyle = CallNotificationCopy.usesCallStyle(Build.VERSION.SDK_INT)
+    fun notifyRinging(state: InCallManager.CallUiState, alertOnce: Boolean = true) {
         try {
-            manager.notify(NOTIFICATION_ID, buildRinging(state))
+            manager.notify(NOTIFICATION_ID, buildRinging(state, alertOnce = alertOnce))
         } catch (_: SecurityException) {
             // Notification permission not granted; the in-call activity is still shown.
         } catch (_: RuntimeException) {
-            // A notification must never crash a live call. If the platform rejected the
-            // CallStyle notification, retry once with plain Answer / Decline actions.
-            if (useCallStyle) {
-                try {
-                    manager.notify(NOTIFICATION_ID, buildRingingPlain(state))
-                } catch (_: RuntimeException) {
-                }
+            // A notification must never crash a live call. Fall back to plain Answer / Decline
+            // actions on all Android versions (including API 24–30).
+            try {
+                manager.notify(NOTIFICATION_ID, buildRingingPlain(state, alertOnce = alertOnce))
+            } catch (_: RuntimeException) {
             }
         }
     }
 
-    private fun buildRingingPlain(state: InCallManager.CallUiState): Notification {
+    private fun buildRingingPlain(state: InCallManager.CallUiState, alertOnce: Boolean = true): Notification {
         val caller = callerOf(state)
         val contentIntent = callScreenIntent()
         val declineIntent = broadcastAction(CallActionReceiver.ACTION_DECLINE, 2)
         val answerIntent = broadcastAction(CallActionReceiver.ACTION_ANSWER, 1)
-        return baseBuilder(CHANNEL_ID)
+        return baseBuilder(CHANNEL_ID, alertOnce = alertOnce)
             .setContentTitle("Incoming call")
             .setContentText(caller)
             .setFullScreenIntent(contentIntent, true)
@@ -176,7 +174,8 @@ class CallNotifications(private val context: Context) {
             isActive = state.isActive,
             isHeld = state.isHeld,
             isDialing = state.isDialing,
-            callCount = state.callCount
+            callCount = state.callCount,
+            isDisconnecting = state.state == Call.STATE_DISCONNECTING
         )
         val builder = baseBuilder(CHANNEL_ID_ONGOING)
             .setContentTitle(caller)
@@ -214,17 +213,29 @@ class CallNotifications(private val context: Context) {
         return builder.build()
     }
 
-    private fun baseBuilder(channelId: String): NotificationCompat.Builder =
-        NotificationCompat.Builder(context, channelId)
+    private fun baseBuilder(channelId: String, alertOnce: Boolean = true): NotificationCompat.Builder {
+        val isRingingChannel = channelId == CHANNEL_ID
+        val priority = if (isRingingChannel) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT
+        return NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_call)
             .setColor(ContextCompat.getColor(context, R.color.call_green))
             .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(priority)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                NotificationCompat.Builder(context, channelId)
+                    .setSmallIcon(R.drawable.ic_call)
+                    .setColor(ContextCompat.getColor(context, R.color.call_green))
+                    .setCategory(NotificationCompat.CATEGORY_CALL)
+                    .setContentTitle(if (isRingingChannel) "Incoming call" else "Ongoing call")
+                    .setContentText("Unlock to view caller details")
+                    .build()
+            )
             .setOngoing(true)
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(alertOnce)
             .setAutoCancel(false)
             .setShowWhen(false)
+    }
 
     private fun callerOf(state: InCallManager.CallUiState): String =
         state.displayName?.takeIf { it.isNotBlank() }

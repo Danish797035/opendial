@@ -3,6 +3,7 @@ package com.danish.opendial.widget
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -19,6 +20,12 @@ import com.danish.opendial.data.PrefsStore
 class QuickDialWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
+        val validIds = manager.getAppWidgetIds(
+            ComponentName(context, QuickDialWidgetProvider::class.java)
+        ).toSet()
+        val targetIds = appWidgetIds.filter { it in validIds }
+        if (targetIds.isEmpty()) return
+
         val favs = try {
             PrefsStore(context).getFavourites().take(4)
         } catch (_: Exception) {
@@ -31,7 +38,7 @@ class QuickDialWidgetProvider : AppWidgetProvider() {
             R.id.widget_fav_4 to R.id.widget_fav_4_name
         )
 
-        appWidgetIds.forEach { widgetId ->
+        targetIds.forEach { widgetId ->
             val views = RemoteViews(context.packageName, R.layout.widget_quick_dial)
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 action = Intent.ACTION_DIAL

@@ -1,22 +1,60 @@
 package com.danish.opendial.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import com.danish.opendial.R
+import com.danish.opendial.util.UiStyleConfig
+
+/** Resolved layout and visual style tokens controlled from Appearance. */
+@Immutable
+data class UiStyle(
+    val density: String = UiStyleConfig.DEFAULT_DENSITY,
+    val cardStyle: String = UiStyleConfig.DEFAULT_CARD_STYLE,
+    val fontScale: String = UiStyleConfig.DEFAULT_FONT_SCALE,
+    val cornerStyle: String = UiStyleConfig.DEFAULT_CORNER_STYLE,
+    val bottomBarStyle: String = UiStyleConfig.DEFAULT_BOTTOM_BAR,
+    val dynamicColor: Boolean = false,
+    val blackTheme: Boolean = false
+) {
+    val rowVerticalPadding: Dp get() = UiStyleConfig.rowVerticalPaddingDp(density).dp
+    val avatarSize: Dp get() = UiStyleConfig.avatarSizeDp(density).dp
+    val cardGap: Dp get() = UiStyleConfig.cardGapDp(density).dp
+    val cardCorner: Dp get() = UiStyleConfig.cornerRadiusDp(cornerStyle).dp
+    val fontMultiplier: Float get() = UiStyleConfig.fontScaleMultiplier(fontScale)
+    val floatingNav: Boolean get() = bottomBarStyle == "floating"
+    val isGlass: Boolean get() = cardStyle == "glass"
+    val isCards: Boolean get() = cardStyle == "cards"
+    val isHairline: Boolean get() = cardStyle == "hairline"
+    val listBottomPadding: Dp get() = if (floatingNav) 168.dp else 140.dp
+    // Extra clearance keeps the FAB above FloatingPillNavBar at large font scales.
+    val fabBottomPadding: Dp get() = if (floatingNav) 108.dp else 16.dp
+}
 
 /** Accent colour currently selected in Appearance; section headings use it. */
 val LocalAccentColor = staticCompositionLocalOf { Color(0xFF2F7DF6) }
+
+/** Active OpenDial v3.0 Look & Feel tokens. */
+val LocalUiStyle = staticCompositionLocalOf { UiStyle() }
 
 /** Selectable accent palettes (Appearance › Accent colour). Blue is the default. */
 data class AccentSpec(
@@ -239,53 +277,121 @@ private val AppTypography = Typography(
     labelSmall = BaseTypography.labelSmall.styled(FontWeight.Medium)
 )
 
+private fun TextStyle.scaled(multiplier: Float): TextStyle =
+    if (multiplier == 1.0f) this else copy(
+        fontSize = if (fontSize.isSpecified) fontSize * multiplier else fontSize,
+        lineHeight = if (lineHeight.isSpecified) lineHeight * multiplier else lineHeight
+    )
+
+private fun scaledTypography(multiplier: Float): Typography =
+    if (multiplier == 1.0f) AppTypography else Typography(
+        displayLarge = AppTypography.displayLarge.scaled(multiplier),
+        displayMedium = AppTypography.displayMedium.scaled(multiplier),
+        displaySmall = AppTypography.displaySmall.scaled(multiplier),
+        headlineLarge = AppTypography.headlineLarge.scaled(multiplier),
+        headlineMedium = AppTypography.headlineMedium.scaled(multiplier),
+        headlineSmall = AppTypography.headlineSmall.scaled(multiplier),
+        titleLarge = AppTypography.titleLarge.scaled(multiplier),
+        titleMedium = AppTypography.titleMedium.scaled(multiplier),
+        titleSmall = AppTypography.titleSmall.scaled(multiplier),
+        bodyLarge = AppTypography.bodyLarge.scaled(multiplier),
+        bodyMedium = AppTypography.bodyMedium.scaled(multiplier),
+        bodySmall = AppTypography.bodySmall.scaled(multiplier),
+        labelLarge = AppTypography.labelLarge.scaled(multiplier),
+        labelMedium = AppTypography.labelMedium.scaled(multiplier),
+        labelSmall = AppTypography.labelSmall.scaled(multiplier)
+    )
+
 @Composable
 fun OpenDialTheme(
     themeMode: String,
     blackTheme: Boolean = false,
     accentColor: String = "blue",
+    dynamicColor: Boolean = false,
+    uiDensity: String = UiStyleConfig.DEFAULT_DENSITY,
+    listCardStyle: String = UiStyleConfig.DEFAULT_CARD_STYLE,
+    uiFontScale: String = UiStyleConfig.DEFAULT_FONT_SCALE,
+    uiCornerStyle: String = UiStyleConfig.DEFAULT_CORNER_STYLE,
+    bottomBarStyle: String = UiStyleConfig.DEFAULT_BOTTOM_BAR,
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
     val darkTheme = when (themeMode) {
         "dark" -> true
         "light" -> false
         else -> isSystemInDarkTheme()
     }
+    val useDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val accent = AccentPalettes.firstOrNull { it.id == accentColor }
         ?: AccentPalettes.firstOrNull { it.id == "blue" }
         ?: AccentPalettes.first()
-    val light = LightColors.copy(
-        primary = accent.lightPrimary,
-        onPrimary = accent.lightOnPrimary,
-        primaryContainer = accent.lightPrimaryContainer,
-        onPrimaryContainer = accent.lightOnPrimaryContainer,
-        surfaceTint = accent.lightPrimary,
-        inversePrimary = accent.darkPrimary
-    )
-    val dark = DarkColors.copy(
-        primary = accent.darkPrimary,
-        onPrimary = accent.darkOnPrimary,
-        primaryContainer = accent.darkPrimaryContainer,
-        onPrimaryContainer = accent.darkOnPrimaryContainer,
-        surfaceTint = accent.darkPrimary,
-        inversePrimary = accent.lightPrimary
-    )
-    val black = BlackColors.copy(
-        primary = accent.darkPrimary,
-        onPrimary = accent.darkOnPrimary,
-        primaryContainer = accent.darkPrimaryContainer,
-        onPrimaryContainer = accent.darkOnPrimaryContainer,
-        surfaceTint = accent.darkPrimary,
-        inversePrimary = accent.lightPrimary
-    )
-    CompositionLocalProvider(LocalAccentColor provides accent.accent) {
+    val scheme = if (useDynamic) {
+        val base = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        if (darkTheme && blackTheme) {
+            base.copy(
+                background = Color(0xFF000000),
+                surface = Color(0xFF000000),
+                surfaceBright = Color(0xFF1C1B1F),
+                surfaceDim = Color(0xFF000000),
+                surfaceContainerLowest = Color(0xFF000000),
+                surfaceContainerLow = Color(0xFF0A0A0A),
+                surfaceContainer = Color(0xFF101010),
+                surfaceContainerHigh = Color(0xFF161616),
+                surfaceContainerHighest = Color(0xFF1E1E1E)
+            )
+        } else {
+            base
+        }
+    } else {
+        when {
+            darkTheme && blackTheme -> BlackColors.copy(
+                primary = accent.darkPrimary,
+                onPrimary = accent.darkOnPrimary,
+                primaryContainer = accent.darkPrimaryContainer,
+                onPrimaryContainer = accent.darkOnPrimaryContainer,
+                surfaceTint = accent.darkPrimary,
+                inversePrimary = accent.lightPrimary
+            )
+            darkTheme -> DarkColors.copy(
+                primary = accent.darkPrimary,
+                onPrimary = accent.darkOnPrimary,
+                primaryContainer = accent.darkPrimaryContainer,
+                onPrimaryContainer = accent.darkOnPrimaryContainer,
+                surfaceTint = accent.darkPrimary,
+                inversePrimary = accent.lightPrimary
+            )
+            else -> LightColors.copy(
+                primary = accent.lightPrimary,
+                onPrimary = accent.lightOnPrimary,
+                primaryContainer = accent.lightPrimaryContainer,
+                onPrimaryContainer = accent.lightOnPrimaryContainer,
+                surfaceTint = accent.lightPrimary,
+                inversePrimary = accent.darkPrimary
+            )
+        }
+    }
+    val uiStyle = remember(
+        uiDensity, listCardStyle, uiFontScale, uiCornerStyle, bottomBarStyle, useDynamic, blackTheme
+    ) {
+        UiStyle(
+            density = UiStyleConfig.normalizeDensity(uiDensity),
+            cardStyle = UiStyleConfig.normalizeCardStyle(listCardStyle),
+            fontScale = UiStyleConfig.normalizeFontScale(uiFontScale),
+            cornerStyle = UiStyleConfig.normalizeCornerStyle(uiCornerStyle),
+            bottomBarStyle = UiStyleConfig.normalizeBottomBar(bottomBarStyle),
+            dynamicColor = useDynamic,
+            blackTheme = blackTheme
+        )
+    }
+    val typography = remember(uiStyle.fontMultiplier) { scaledTypography(uiStyle.fontMultiplier) }
+    val resolvedAccent = if (useDynamic) scheme.primary else accent.accent
+    CompositionLocalProvider(
+        LocalAccentColor provides resolvedAccent,
+        LocalUiStyle provides uiStyle
+    ) {
         MaterialTheme(
-            colorScheme = when {
-                darkTheme && blackTheme -> black
-                darkTheme -> dark
-                else -> light
-            },
-            typography = AppTypography,
+            colorScheme = scheme,
+            typography = typography,
             content = content
         )
     }

@@ -1,16 +1,24 @@
 package com.danish.opendial.call
 
 import android.content.Context
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.DisconnectCause
 import android.telecom.TelecomManager
+import android.telephony.PhoneNumberUtils
+import android.telephony.TelephonyManager
 import com.danish.opendial.data.ContactsRepository
 import com.danish.opendial.data.CustomizationStore
+import com.danish.opendial.data.PrefsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,7 +47,8 @@ object InCallManager {
         val canMerge: Boolean = false,
         val canAddCall: Boolean = true,
         val isBluetooth: Boolean = false,
-        val simLabel: String? = null
+        val simLabel: String? = null,
+        val isWiredHeadset: Boolean = false
     ) {
         val isRinging: Boolean get() = state == Call.STATE_RINGING || state == Call.STATE_SIMULATED_RINGING
         val isActive: Boolean get() = state == Call.STATE_ACTIVE
@@ -82,6 +91,7 @@ object InCallManager {
     private val calls = mutableListOf<Call>()
     private val callbacks = mutableMapOf<Call, Call.Callback>()
     private val everActiveCalls = mutableSetOf<Call>()
+    private val activeSinceByCall = mutableMapOf<Call, Long>()
     private val resolvedNames = mutableMapOf<String, String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -91,8 +101,14 @@ object InCallManager {
     private var isMuted = false
     private var speakerOn = false
     private var bluetoothOn = false
-    private var activeSince: Long? = null
-    private var lastNumber: String? = null
+    private var wiredHeadsetOn = false
+    private var lastAttemptedCall: Call? = null
+    private var vibratedConnectFor = mutableSetOf<Call>()
+    private var autoCompletedCallbackCalls = mutableSetOf<Call>()
+    private var callLimitTargetCall: Call? = null
+    private var callLimitGeneration = 0L
+    private var callLimitWarnRunnable: Runnable? = null
+    private var callLimitHangupRunnable: Runnable? = null
 
     fun bindService(service: OpenDialInCallService) {
         this.service = service
@@ -100,27 +116,49 @@ object InCallManager {
     }
 
     fun onServiceDestroyed(service: OpenDialInCallService) {
-        calls.forEach { call -> callbacks.remove(call)?.let { call.unregisterCallback(it) } }
+        if (this.service !== service) return
+        cancelCallLimitTimers()
+        calls.forEach { call ->
+            callbacks.remove(call)?.let { cb ->
+                try {
+                    call.unregisterCallback(cb)
+                } catch (_: Exception) {
+                }
+            }
+        }
         calls.clear()
         callbacks.clear()
         everActiveCalls.clear()
+        activeSinceByCall.clear()
+        vibratedConnectFor.clear()
+        autoCompletedCallbackCalls.clear()
         resolvedNames.clear()
-        activeSince = null
         isMuted = false
         speakerOn = false
         bluetoothOn = false
-        lastNumber = null
-        if (this.service === service) this.service = null
+        wiredHeadsetOn = false
+        lastAttemptedCall = null
+        this.service = null
         _pending.value = null
         _state.value = null
         CallRecorder.stopIfRecording()
     }
 
+    fun activeCallKey(): String? = primaryCall()?.let { System.identityHashCode(it).toString() }
+
     fun addCall(call: Call) {
         if (calls.any { it === call }) return
         val freshSession = calls.isEmpty()
         calls.add(call)
-        if (freshSession) _lastEnded.value = null
+        if (freshSession) {
+            _lastEnded.value = null
+            everActiveCalls.clear()
+            activeSinceByCall.clear()
+            vibratedConnectFor.clear()
+            autoCompletedCallbackCalls.clear()
+            resolvedNames.clear()
+            lastAttemptedCall = null
+        }
         val callback = object : Call.Callback() {
             override fun onStateChanged(call: Call, state: Int) {
                 if (state == Call.STATE_ACTIVE || state == Call.STATE_HOLDING) {
@@ -143,162 +181,238 @@ object InCallManager {
             isMuted = false
             speakerOn = false
             bluetoothOn = false
-            activeSince = null
+            wiredHeadsetOn = false
         }
         publish()
     }
 
     fun removeCall(call: Call) {
-        val details = call.details
-        val causeCode = details.disconnectCause?.code
+        val details = detailsOf(call)
+        val causeCode = details?.disconnectCause?.code
         val wasCallActive = everActiveCalls.remove(call)
-        val callIsIncoming = details.callDirection == Call.Details.DIRECTION_INCOMING
-        val callRawNumber = try {
-            details.handle?.schemeSpecificPart?.let { Uri.decode(it) }?.trim().orEmpty()
-        } catch (_: Exception) {
-            ""
+        val startedAt = activeSinceByCall.remove(call)
+        vibratedConnectFor.remove(call)
+        autoCompletedCallbackCalls.remove(call)
+        if (lastAttemptedCall === call) lastAttemptedCall = null
+        if (callLimitTargetCall === call) cancelCallLimitTimers()
+
+        val callIsIncoming = directionOf(details) == Call.Details.DIRECTION_INCOMING
+        val callIsOutgoing = directionOf(details) == Call.Details.DIRECTION_OUTGOING
+        val callRawNumber = numberOf(details)
+        val callId = System.identityHashCode(call).toString()
+
+        callbacks.remove(call)?.let { cb ->
+            try {
+                call.unregisterCallback(cb)
+            } catch (_: Exception) {
+            }
         }
-        callbacks.remove(call)?.let { call.unregisterCallback(it) }
         val ended = _state.value
         calls.remove(call)
 
-        // Check missed call PER removed call (covers Call Waiting AND private callers, skips blocked/rejected/answered-elsewhere).
+        // Check missed call PER removed call using a strict DisconnectCause.MISSED allowlist.
         val ctxForMissed = appContext
-        if (ctxForMissed != null && callIsIncoming && !wasCallActive) {
-            val isMissedCause = causeCode == DisconnectCause.MISSED || (
-                causeCode != DisconnectCause.REJECTED &&
-                    causeCode != DisconnectCause.LOCAL &&
-                    causeCode != DisconnectCause.RESTRICTED &&
-                    causeCode != DisconnectCause.ANSWERED_ELSEWHERE
-                )
-            if (isMissedCause) {
-                val resolvedLabel = resolvedNames[callRawNumber]
-                    ?: ended?.takeIf { it.number == callRawNumber }?.displayName
-                    ?: details.callerDisplayName?.takeIf { it.isNotBlank() }
-                MissedCallNotifier.show(ctxForMissed, callRawNumber, resolvedLabel)
-            }
+        if (ctxForMissed != null && callIsIncoming && !wasCallActive && causeCode == DisconnectCause.MISSED) {
+            val resolvedLabel = resolvedNames[callRawNumber]?.takeIf { it.isNotBlank() }
+                ?: ended?.takeIf { it.number == callRawNumber }?.displayName?.takeIf { it.isNotBlank() }
+                ?: details?.callerDisplayName?.takeIf { it.isNotBlank() }
+            MissedCallNotifier.show(ctxForMissed, callRawNumber, resolvedLabel)
         }
 
         if (calls.isEmpty()) {
+            cancelCallLimitTimers()
             val now = System.currentTimeMillis()
-            val startedAt = activeSince
             val wasConnected = startedAt != null || wasCallActive
+            val ctx = appContext
+            if (wasConnected && ctx != null) {
+                scope.launch {
+                    try {
+                        if (PrefsStore(ctx).getUiPrefs().vibrateOnDisconnect) {
+                            vibratePattern(ctx, longArrayOf(0L, 45L, 50L, 45L))
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            }
             val durationSeconds = if (startedAt != null) {
                 ((now - startedAt) / 1000L).coerceAtLeast(0L)
             } else {
                 0L
             }
             val savedRecording = CallRecorder.stopIfRecording()
-            val number = ended?.number?.takeIf { it.isNotBlank() && it != "Unknown" }
-            val ctx = appContext
-            if (ctx != null && ended != null && number != null) {
-                val settings = CustomizationStore(ctx).load().settings
-                val shouldRedial = settings.autoRedial && ended.isOutgoing && !wasConnected &&
-                    causeCode != null && causeCode in REDIAL_CAUSES
-                if (shouldRedial) {
-                    CallAutoRedial.schedule(ctx, number, settings.autoRedialIntervalMs, settings.autoRedialMaxCount)
+            val redialNumber = callRawNumber.takeIf { it.isNotBlank() && it != "Unknown" }
+                ?: ended?.number?.takeIf { it.isNotBlank() && it != "Unknown" }
+            val wasOutgoing = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                callIsOutgoing
+            } else {
+                ended?.isOutgoing == true
+            }
+            if (ctx != null && redialNumber != null && wasOutgoing && !wasConnected &&
+                causeCode != null && causeCode in REDIAL_CAUSES
+            ) {
+                scope.launch {
+                    val settings = try {
+                        CustomizationStore(ctx).load().settings
+                    } catch (_: Exception) {
+                        null
+                    } ?: return@launch
+                    if (!settings.autoRedial) return@launch
+                    withContext(Dispatchers.Main) {
+                        if (calls.isEmpty()) {
+                            CallAutoRedial.schedule(
+                                ctx,
+                                redialNumber,
+                                settings.autoRedialIntervalMs,
+                                settings.autoRedialMaxCount
+                            )
+                        }
+                    }
                 }
             }
             if (ended != null) {
                 _lastEnded.value = EndedCallSummary(
                     number = ended.number.takeIf { it.isNotBlank() } ?: "Unknown",
                     displayName = ended.displayName,
-                    isIncoming = ended.direction == Call.Details.DIRECTION_INCOMING,
+                    isIncoming = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) callIsIncoming else ended.isIncoming,
                     wasConnected = wasConnected,
                     durationSeconds = durationSeconds,
                     timestampMillis = now,
                     recordingPath = savedRecording
                 )
             }
-            activeSince = null
+            activeSinceByCall.clear()
             isMuted = false
             speakerOn = false
             bluetoothOn = false
+            wiredHeadsetOn = false
+            lastAttemptedCall = null
             _pending.value = null
             _state.value = null
             service?.onCallStateChanged(null)
         } else {
+            CallRecorder.stopIfRecordingForCall(callId)
             publish()
         }
     }
 
+    private fun topLevelCalls(): List<Call> = calls.filter { call ->
+        try {
+            call.parent == null
+        } catch (_: Exception) {
+            true
+        }
+    }
+
     private fun primaryCall(): Call? {
+        val candidates = topLevelCalls().ifEmpty { calls }
         // A waiting call that is ringing takes priority so its answer/decline screen is shown.
-        val ringing = calls.firstOrNull {
-            val s = it.details.state
+        val ringing = candidates.firstOrNull {
+            val s = stateOf(it)
             s == Call.STATE_RINGING || s == Call.STATE_SIMULATED_RINGING
         }
         if (ringing != null) return ringing
-        val active = calls.firstOrNull { it.details.state == Call.STATE_ACTIVE }
+        val active = candidates.firstOrNull { stateOf(it) == Call.STATE_ACTIVE }
         if (active != null) return active
-        val dialing = calls.firstOrNull {
-            val s = it.details.state
+        val dialing = candidates.firstOrNull {
+            val s = stateOf(it)
             s == Call.STATE_NEW || s == Call.STATE_DIALING || s == Call.STATE_CONNECTING ||
                 s == Call.STATE_SELECT_PHONE_ACCOUNT
         }
         if (dialing != null) return dialing
-        val holding = calls.firstOrNull { it.details.state == Call.STATE_HOLDING }
+        val holding = candidates.firstOrNull { stateOf(it) == Call.STATE_HOLDING }
         if (holding != null) return holding
-        return calls.firstOrNull { it.details.state != Call.STATE_DISCONNECTED } ?: calls.firstOrNull()
+        return candidates.firstOrNull { stateOf(it) != Call.STATE_DISCONNECTED } ?: candidates.firstOrNull()
     }
-
-    private fun audioRoute(): Int =
-        try {
-            service?.callAudioState?.route ?: CallAudioState.ROUTE_EARPIECE
-        } catch (_: Exception) {
-            CallAudioState.ROUTE_EARPIECE
-        }
 
     private fun publish() {
         val primary = primaryCall()
         if (primary == null) {
+            cancelCallLimitTimers()
             _state.value = null
             service?.onCallStateChanged(null)
             return
         }
         // Telecom has reported the real call; the placeholder is no longer needed.
         _pending.value = null
-        val details = primary.details
-        val state = details.state
-        val rawNumber = details.handle?.schemeSpecificPart
-            ?.let { Uri.decode(it) }
-            ?.trim()
-            .orEmpty()
+        val details = detailsOf(primary)
+        val state = details?.state ?: Call.STATE_NEW
+        val rawNumber = numberOf(details)
         val displayNumber = rawNumber.ifEmpty { "Unknown" }
-        if (rawNumber.isNotEmpty() && rawNumber != lastNumber) {
-            lastNumber = rawNumber
-            CallAutoRedial.onCallAttempted(rawNumber)
+        if (primary !== lastAttemptedCall) {
+            lastAttemptedCall = primary
+            CallAutoRedial.onCallAttempted(rawNumber, appContext)
+        }
+        val isOutgoingOrDialing = directionOf(details) == Call.Details.DIRECTION_OUTGOING ||
+            state == Call.STATE_DIALING ||
+            state == Call.STATE_CONNECTING ||
+            state == Call.STATE_SELECT_PHONE_ACCOUNT
+        if (isOutgoingOrDialing && rawNumber.isNotBlank() && autoCompletedCallbackCalls.add(primary)) {
+            autoCompleteCallbacks(appContext, rawNumber)
         }
 
-        var name: String? = details.callerDisplayName?.trim()
+        var name: String? = details?.callerDisplayName?.trim()
             ?.takeIf { it.isNotEmpty() && it != rawNumber }
         if (name == null && rawNumber.isNotEmpty()) {
             if (resolvedNames.containsKey(rawNumber)) {
-                name = resolvedNames[rawNumber]
+                name = resolvedNames[rawNumber]?.takeIf { it.isNotBlank() }
             } else {
                 resolvedNames[rawNumber] = ""
                 resolveName(rawNumber)
             }
         }
 
-        if (state == Call.STATE_ACTIVE) {
-            if (activeSince == null) activeSince = System.currentTimeMillis()
-            CallAutoRedial.onCallConnected(appContext, rawNumber)
-        } else if (state == Call.STATE_DISCONNECTED || state == Call.STATE_DISCONNECTING) {
-            activeSince = null
+        val currentLimitTarget = callLimitTargetCall
+        if (currentLimitTarget != null &&
+            (calls.none { it === currentLimitTarget } || stateOf(currentLimitTarget) != Call.STATE_ACTIVE)
+        ) {
+            cancelCallLimitTimers()
         }
 
-        val activeCalls = calls.count { it.details.state != Call.STATE_DISCONNECTED }
-        val route = audioRoute()
+        if (state == Call.STATE_ACTIVE) {
+            activeSinceByCall.getOrPut(primary) { System.currentTimeMillis() }
+            if (directionOf(details) == Call.Details.DIRECTION_OUTGOING && vibratedConnectFor.add(primary)) {
+                appContext?.let { ctx ->
+                    scope.launch {
+                        try {
+                            if (PrefsStore(ctx).getUiPrefs().vibrateOnConnect) {
+                                vibrateOneShot(ctx, 60L)
+                            }
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+            }
+            if (callLimitTargetCall !== primary) {
+                cancelCallLimitTimers()
+                scheduleCallLimitIfEnabled(primary, details, rawNumber)
+            }
+            CallAutoRedial.onCallConnected(appContext, rawNumber)
+        } else if (state == Call.STATE_DISCONNECTED || state == Call.STATE_DISCONNECTING) {
+            activeSinceByCall.remove(primary)
+            if (callLimitTargetCall === primary) cancelCallLimitTimers()
+        }
+
+        val visibleCalls = topLevelCalls()
+        val activeCalls = visibleCalls.count { stateOf(it) != Call.STATE_DISCONNECTED }
+        val audioState = try {
+            service?.callAudioState
+        } catch (_: Exception) {
+            null
+        }
+        if (audioState != null) {
+            isMuted = audioState.isMuted
+        }
+        val route = audioState?.route ?: CallAudioState.ROUTE_EARPIECE
         speakerOn = route == CallAudioState.ROUTE_SPEAKER
         bluetoothOn = route == CallAudioState.ROUTE_BLUETOOTH
+        wiredHeadsetOn = route == CallAudioState.ROUTE_WIRED_HEADSET
         val isConference = try {
-            (details.callProperties and Call.Details.PROPERTY_CONFERENCE) != 0
+            ((details?.callProperties ?: 0) and Call.Details.PROPERTY_CONFERENCE) != 0
         } catch (_: Exception) {
             false
         }
-        val canMerge = activeCalls >= 2 && !isConference && calls.any { other ->
-            other !== primary && other.details.state != Call.STATE_DISCONNECTED
+        val canMerge = activeCalls >= 2 && !isConference && visibleCalls.any { other ->
+            other !== primary && stateOf(other) != Call.STATE_DISCONNECTED
         }
         val canAdd = try {
             service?.canAddCall() ?: true
@@ -307,7 +421,7 @@ object InCallManager {
         }
         // SIM / phone-account label for the caller card (device dependent; null when unavailable).
         val simLabel = try {
-            details.accountHandle?.let { handle ->
+            details?.accountHandle?.let { handle ->
                 appContext?.getSystemService(TelecomManager::class.java)
                     ?.getPhoneAccount(handle)?.label?.toString()?.trim()
             }?.takeIf { it.isNotEmpty() }
@@ -319,16 +433,17 @@ object InCallManager {
             number = displayNumber,
             displayName = name?.takeIf { it.isNotBlank() },
             state = state,
-            direction = details.callDirection,
+            direction = directionOf(details),
             isMuted = isMuted,
             isSpeaker = speakerOn,
-            activeSinceMillis = activeSince,
+            activeSinceMillis = activeSinceByCall[primary],
             callCount = activeCalls.coerceAtLeast(1),
             isConference = isConference,
             canMerge = canMerge,
             canAddCall = canAdd,
             isBluetooth = bluetoothOn,
-            simLabel = simLabel
+            simLabel = simLabel,
+            isWiredHeadset = wiredHeadsetOn
         )
         _state.value = newState
         service?.onCallStateChanged(newState)
@@ -355,7 +470,14 @@ object InCallManager {
     }
 
     fun answer() {
-        primaryCall()?.takeIf { it.details.state == Call.STATE_RINGING || it.details.state == Call.STATE_SIMULATED_RINGING }?.answer(0)
+        val call = primaryCall() ?: return
+        val st = stateOf(call)
+        if (st == Call.STATE_RINGING || st == Call.STATE_SIMULATED_RINGING) {
+            try {
+                call.answer(0)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     /** Stops the custom app ringtone (used by Flip to silence). */
@@ -368,28 +490,39 @@ object InCallManager {
 
     fun reject() {
         val call = primaryCall() ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            call.reject(Call.REJECT_REASON_DECLINED)
-        } else {
-            @Suppress("DEPRECATION")
-            call.reject(false, null)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                call.reject(Call.REJECT_REASON_DECLINED)
+            } else {
+                @Suppress("DEPRECATION")
+                call.reject(false, null)
+            }
+        } catch (_: Exception) {
         }
     }
 
     fun rejectWithMessage(message: String) {
         val call = primaryCall() ?: return
-        @Suppress("DEPRECATION")
-        call.reject(true, message)
+        val st = stateOf(call)
+        if (st != Call.STATE_RINGING && st != Call.STATE_SIMULATED_RINGING) return
+        try {
+            @Suppress("DEPRECATION")
+            call.reject(true, message)
+        } catch (_: Exception) {
+        }
     }
 
     fun hangup() {
-        primaryCall()?.disconnect()
+        try {
+            primaryCall()?.disconnect()
+        } catch (_: Exception) {
+        }
     }
 
     fun hangupAll() {
         calls.toList().forEach { call ->
             try {
-                if (call.details.state != Call.STATE_DISCONNECTED) call.disconnect()
+                if (stateOf(call) != Call.STATE_DISCONNECTED) call.disconnect()
             } catch (_: Exception) {
             }
         }
@@ -397,9 +530,12 @@ object InCallManager {
 
     fun toggleHold() {
         val call = primaryCall() ?: return
-        when (call.details.state) {
-            Call.STATE_ACTIVE -> call.hold()
-            Call.STATE_HOLDING -> call.unhold()
+        try {
+            when (stateOf(call)) {
+                Call.STATE_ACTIVE -> call.hold()
+                Call.STATE_HOLDING -> call.unhold()
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -407,28 +543,48 @@ object InCallManager {
         val svc = service ?: return
         if (calls.isEmpty()) return
         isMuted = !isMuted
-        svc.setMuted(isMuted)
+        try {
+            svc.setMuted(isMuted)
+        } catch (_: Exception) {
+        }
         publish()
     }
 
     fun toggleSpeaker() {
         val svc = service ?: return
         if (calls.isEmpty()) return
-        speakerOn = !speakerOn
-        val route = if (speakerOn) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_EARPIECE
-        svc.setAudioRoute(route)
+        val audioState = try {
+            svc.callAudioState
+        } catch (_: Exception) {
+            null
+        }
+        val currentlySpeaker = (audioState?.route ?: if (speakerOn) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_EARPIECE) ==
+            CallAudioState.ROUTE_SPEAKER
+        val supported = audioState?.supportedRouteMask ?: 0
+        val targetRoute = if (!currentlySpeaker) {
+            CallAudioState.ROUTE_SPEAKER
+        } else if ((supported and CallAudioState.ROUTE_BLUETOOTH) != 0) {
+            CallAudioState.ROUTE_BLUETOOTH
+        } else {
+            CallAudioState.ROUTE_WIRED_OR_EARPIECE
+        }
+        speakerOn = targetRoute == CallAudioState.ROUTE_SPEAKER
+        try {
+            svc.setAudioRoute(targetRoute)
+        } catch (_: Exception) {
+        }
         publish()
     }
 
     fun mergeCalls() {
-        val active = calls.firstOrNull { call ->
-            val s = call.details.state
+        val candidates = topLevelCalls()
+        val active = candidates.firstOrNull { call ->
+            val s = stateOf(call)
             s == Call.STATE_ACTIVE || s == Call.STATE_HOLDING
         } ?: return
-        val other = calls.firstOrNull { call ->
-            call !== active && (call.details.state == Call.STATE_ACTIVE ||
-                call.details.state == Call.STATE_HOLDING ||
-                call.details.state == Call.STATE_DIALING)
+        val other = candidates.firstOrNull { call ->
+            val s = stateOf(call)
+            call !== active && (s == Call.STATE_ACTIVE || s == Call.STATE_HOLDING || s == Call.STATE_DIALING)
         } ?: return
         try {
             active.conference(other)
@@ -437,10 +593,14 @@ object InCallManager {
     }
 
     fun swapCalls() {
-        val active = calls.firstOrNull { it.details.state == Call.STATE_ACTIVE }
-        val held = calls.firstOrNull { it.details.state == Call.STATE_HOLDING }
-        if (held != null) held.unhold()
-        if (active != null && held != null) active.hold()
+        val candidates = topLevelCalls()
+        val active = candidates.firstOrNull { stateOf(it) == Call.STATE_ACTIVE }
+        val held = candidates.firstOrNull { stateOf(it) == Call.STATE_HOLDING }
+        try {
+            if (held != null) held.unhold()
+            if (active != null && held != null) active.hold()
+        } catch (_: Exception) {
+        }
     }
 
     /**
@@ -460,10 +620,11 @@ object InCallManager {
     /** Cancels a pending outgoing call before Telecom has reported it (best effort). */
     fun cancelPendingOutgoing(context: Context) {
         _pending.value = null
+        if (calls.isNotEmpty()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 @Suppress("DEPRECATION")
-                context.applicationContext.getSystemService(android.telecom.TelecomManager::class.java)?.endCall()
+                context.applicationContext.getSystemService(TelecomManager::class.java)?.endCall()
             } catch (_: Exception) {
             }
         }
@@ -476,9 +637,25 @@ object InCallManager {
         val app = context.applicationContext
         CallAutoRedial.cancel(app)
         try {
-            val telecom = app.getSystemService(android.telecom.TelecomManager::class.java)
+            val telecom = app.getSystemService(TelecomManager::class.java)
             telecom?.placeCall(Uri.fromParts("tel", number, null), android.os.Bundle())
+            if (telecom != null) autoCompleteCallbacks(app, number)
         } catch (_: Exception) {
+        }
+    }
+
+    private fun autoCompleteCallbacks(context: Context?, rawNumber: String) {
+        val ctx = context?.applicationContext ?: return
+        val clean = rawNumber.trim()
+        if (clean.isEmpty() || clean.equals("Unknown", ignoreCase = true)) return
+        scope.launch {
+            try {
+                val doneIds = com.danish.opendial.data.CallbackReminderRepository.get(ctx)
+                    .markDoneForNumber(clean)
+                doneIds.forEach { id -> CallbackReminderNotifier.cancel(ctx, id) }
+                MissedCallNotifier.dismiss(ctx, MissedCallNotifier.NOTIFICATION_ID, clean)
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -496,9 +673,172 @@ object InCallManager {
         }
     }
 
+    private fun scheduleCallLimitIfEnabled(target: Call, details: Call.Details?, rawNumber: String) {
+        val ctx = appContext ?: return
+        if (isEmergencyCall(ctx, details, rawNumber)) return
+        cancelCallLimitTimers()
+        callLimitTargetCall = target
+        val myGen = ++callLimitGeneration
+        scope.launch {
+            val minutes = try {
+                PrefsStore(ctx).getUiPrefs().callLimitMinutes
+            } catch (_: Exception) {
+                0
+            }
+            if (minutes <= 0) {
+                withContext(Dispatchers.Main) {
+                    if (myGen == callLimitGeneration && callLimitTargetCall === target) {
+                        callLimitTargetCall = null
+                    }
+                }
+                return@launch
+            }
+            withContext(Dispatchers.Main) {
+                if (myGen != callLimitGeneration || callLimitTargetCall !== target) return@withContext
+                val liveDetails = detailsOf(target)
+                if (calls.none { it === target } || liveDetails?.state != Call.STATE_ACTIVE) {
+                    callLimitTargetCall = null
+                    return@withContext
+                }
+                if (isEmergencyCall(appContext, liveDetails, numberOf(liveDetails))) {
+                    callLimitTargetCall = null
+                    return@withContext
+                }
+                val totalMs = minutes * 60_000L
+                val warnMs = (totalMs - 10_000L).coerceAtLeast(1_000L)
+                val warn = Runnable {
+                    callLimitWarnRunnable = null
+                    if (myGen != callLimitGeneration || callLimitTargetCall !== target) return@Runnable
+                    val currentDetails = detailsOf(target)
+                    if (calls.none { it === target } || currentDetails?.state != Call.STATE_ACTIVE) return@Runnable
+                    if (isEmergencyCall(appContext, currentDetails, numberOf(currentDetails))) return@Runnable
+                    var tg: ToneGenerator? = null
+                    try {
+                        val generator = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70)
+                        tg = generator
+                        generator.startTone(ToneGenerator.TONE_PROP_BEEP2, 260)
+                        mainHandler.postDelayed({ try { generator.release() } catch (_: Exception) {} }, 400L)
+                        tg = null
+                    } catch (_: Exception) {
+                        try {
+                            tg?.release()
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+                val end = Runnable {
+                    callLimitHangupRunnable = null
+                    if (myGen != callLimitGeneration || callLimitTargetCall !== target) return@Runnable
+                    callLimitTargetCall = null
+                    val currentDetails = detailsOf(target)
+                    if (calls.none { it === target } || currentDetails?.state != Call.STATE_ACTIVE) return@Runnable
+                    if (isEmergencyCall(appContext, currentDetails, numberOf(currentDetails))) return@Runnable
+                    try {
+                        target.disconnect()
+                    } catch (_: Exception) {
+                    }
+                }
+                callLimitWarnRunnable = warn
+                callLimitHangupRunnable = end
+                mainHandler.postDelayed(warn, warnMs)
+                mainHandler.postDelayed(end, totalMs)
+            }
+        }
+    }
+
+    private fun cancelCallLimitTimers() {
+        callLimitGeneration++
+        callLimitTargetCall = null
+        callLimitWarnRunnable?.let { mainHandler.removeCallbacks(it) }
+        callLimitHangupRunnable?.let { mainHandler.removeCallbacks(it) }
+        callLimitWarnRunnable = null
+        callLimitHangupRunnable = null
+    }
+
+    private fun detailsOf(call: Call): Call.Details? = try {
+        call.details
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun stateOf(call: Call): Int? = detailsOf(call)?.state
+
+    private fun directionOf(details: Call.Details?): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            details?.callDirection ?: Call.Details.DIRECTION_UNKNOWN
+        } else {
+            Call.Details.DIRECTION_UNKNOWN
+        }
+
+    private fun numberOf(details: Call.Details?): String = try {
+        details?.handle?.schemeSpecificPart?.let { Uri.decode(it) }?.trim().orEmpty()
+    } catch (_: Exception) {
+        ""
+    }
+
+    private fun isEmergencyCall(context: Context?, details: Call.Details?, rawNumber: String): Boolean {
+        val isEcbm = try {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1 &&
+                ((details?.callProperties ?: 0) and Call.Details.PROPERTY_EMERGENCY_CALLBACK_MODE) != 0
+        } catch (_: Exception) {
+            true
+        }
+        if (isEcbm) return true
+        if (context == null || rawNumber.isBlank()) return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                context.getSystemService(TelephonyManager::class.java)?.isEmergencyNumber(rawNumber) == true
+            } else {
+                @Suppress("DEPRECATION")
+                PhoneNumberUtils.isEmergencyNumber(rawNumber)
+            }
+        } catch (_: Exception) {
+            // Fail safe: never auto-disconnect when emergency status cannot be verified.
+            true
+        }
+    }
+
+    private fun vibrateOneShot(context: Context, durationMs: Long) {
+        val vibrator = getVibrator(context) ?: return
+        try {
+            if (!vibrator.hasVibrator()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(durationMs)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun vibratePattern(context: Context, timings: LongArray) {
+        val vibrator = getVibrator(context) ?: return
+        try {
+            if (!vibrator.hasVibrator()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createWaveform(timings, -1))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(timings, -1)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun getVibrator(context: Context): Vibrator? = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Vibrator::class.java)
+        }
+    } catch (_: Exception) {
+        null
+    }
+
     private val REDIAL_CAUSES = setOf(
         DisconnectCause.BUSY,
-        DisconnectCause.ERROR,
-        DisconnectCause.REMOTE
+        DisconnectCause.ERROR
     )
 }

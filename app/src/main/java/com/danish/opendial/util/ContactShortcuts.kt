@@ -29,13 +29,19 @@ object ContactShortcuts {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val label = name.trim().ifBlank { number }
-        val shortcut = ShortcutInfoCompat.Builder(context, "opendial_contact_${PhoneUtils.normalize(number).ifBlank { number.hashCode() }}")
+        val digits = number.filter { it.isDigit() }
+        val idPart = digits.ifEmpty { (number.hashCode() and 0x7FFF_FFFF).toString() }
+        val shortcut = ShortcutInfoCompat.Builder(context, "opendial_contact_$idPart")
             .setShortLabel(label.take(24))
-            .setLongLabel(label)
+            .setLongLabel(label.take(40))
             .setIcon(IconCompat.createWithResource(context, R.drawable.ic_call))
             .setIntent(dialIntent)
             .build()
-        val ok = ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
+        val ok = try {
+            ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
+        } catch (_: SecurityException) {
+            false
+        }
         if (!ok) {
             Toast.makeText(context, "Could not pin shortcut", Toast.LENGTH_SHORT).show()
         }

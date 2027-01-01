@@ -161,7 +161,10 @@ internal fun DialPadCallButton(
             }
             .shadow(if (enabled) elevation else 0.dp, shape, clip = false)
             .clip(shape)
-            .background(if (enabled) background else disabledBackground)
+            .then(
+                if (enabled) Modifier.liquidColorFill(background, shape, borderAlpha = 0.55f, borderWidth = 1.dp)
+                else Modifier.background(disabledBackground)
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = if (enabled) LocalIndication.current else null

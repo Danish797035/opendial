@@ -67,6 +67,7 @@ import com.danish.opendial.ui.components.ContactAvatar
 import com.danish.opendial.ui.theme.CallGreen
 import com.danish.opendial.ui.theme.CallRed
 import com.danish.opendial.ui.theme.LocalAccentColor
+import com.danish.opendial.ui.theme.LocalUiStyle
 import com.danish.opendial.ui.theme.PickupAnswerDeep
 import com.danish.opendial.ui.theme.PickupAnswerGreen
 import com.danish.opendial.ui.theme.PickupAnswerLight
@@ -1220,54 +1221,33 @@ fun IncomingCallPreview(
 fun ThemeLivePreview(modifier: Modifier = Modifier) {
     val accent = LocalAccentColor.current
     val scheme = MaterialTheme.colorScheme
+    val uiStyle = LocalUiStyle.current
+    val dark = scheme.background.red * 0.299f + scheme.background.green * 0.587f + scheme.background.blue * 0.114f < 0.5f
+    val rowCorner = RoundedCornerShape(uiStyle.cardCorner)
+    val rowPadV = uiStyle.rowVerticalPadding
+    val rowAvatar = uiStyle.avatarSize
+    val fontMul = uiStyle.fontMultiplier
+
+    val previewItems = listOf(
+        Triple("M", "Mom", "Incoming · 1:42 · 4:15 pm"),
+        Triple("R", "Rahul (2)", "Missed · 4:01 pm"),
+        Triple("A", "Arjun", "Outgoing · No answer · 3:12 pm")
+    )
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(scheme.background)
-            .padding(horizontal = 20.dp, vertical = 26.dp)
+            .padding(top = 24.dp, bottom = if (uiStyle.floatingNav) 18.dp else 0.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(accent),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_call),
-                    contentDescription = null,
-                    tint = scheme.onPrimary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "OpenDial",
-                    color = scheme.onSurface,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp
-                )
-                Text(
-                    "Theme preview",
-                    color = scheme.onSurfaceVariant,
-                    fontSize = 13.sp
-                )
-            }
-            Box(
-                Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(scheme.primaryContainer)
-            )
-        }
-        Spacer(Modifier.height(18.dp))
+        // Search pill
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(scheme.surface)
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(50))
+                .background(scheme.surfaceContainerHigh)
+                .border(1.dp, scheme.outlineVariant.copy(alpha = 0.55f), RoundedCornerShape(50))
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1275,114 +1255,238 @@ fun ThemeLivePreview(modifier: Modifier = Modifier) {
                 painterResource(R.drawable.ic_search),
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
             Spacer(Modifier.width(10.dp))
-            Text("Search contacts", color = scheme.onSurfaceVariant, fontSize = 14.sp)
+            Text(
+                "Search name or number",
+                color = scheme.onSurfaceVariant,
+                fontSize = (14f * fontMul).sp,
+                maxLines = 1
+            )
         }
         Spacer(Modifier.height(14.dp))
+        // Filter chips preview
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(scheme.surface)
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.20f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("M", color = accent, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Mom", color = scheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                Text("Mobile · 2 min ago", color = scheme.onSurfaceVariant, fontSize = 12.sp)
-            }
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(CallGreen),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_call),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(scheme.surfaceVariant)
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(scheme.primaryContainer)
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                "Accent colour",
-                color = scheme.onSurfaceVariant,
-                fontSize = 15.sp,
-                modifier = Modifier.weight(1f)
-            )
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(accent)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .background(scheme.primaryContainer)
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
             ) {
                 Text(
-                    "Call",
-                    color = scheme.onPrimary,
-                    fontSize = 13.sp,
+                    "All",
+                    color = scheme.onPrimaryContainer,
+                    fontSize = (12f * fontMul).sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(scheme.surfaceContainerHigh)
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    "Missed (1)",
+                    color = if (dark) Color(0xFFF28B82) else scheme.error,
+                    fontSize = (12f * fontMul).sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
         }
+        Spacer(Modifier.height(14.dp))
+        // List rows preview reflecting density / card style / corners / font scale
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.spacedBy(if (uiStyle.isHairline) 0.dp else uiStyle.cardGap)
         ) {
-            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9").chunked(3).forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    row.forEach { key ->
+            previewItems.forEachIndexed { idx, (initial, name, sub) ->
+                val isMissed = idx == 1
+                val avatarColors = listOf(Color(0xFF2563EB), Color(0xFFEA580C), Color(0xFF16A34A))
+                val itemMod = when {
+                    uiStyle.isHairline -> Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = rowPadV)
+                    uiStyle.isGlass -> Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .clip(rowCorner)
+                        .background(
+                            scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.58f else 0.78f),
+                            rowCorner
+                        )
+                        .liquidGlassSurface(
+                            shape = rowCorner,
+                            alpha = if (dark) 0.08f else 0.14f,
+                            borderAlpha = if (dark) 0.28f else 0.65f,
+                            borderWidth = 1.dp
+                        )
+                        .padding(horizontal = 12.dp, vertical = rowPadV)
+                    else -> Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .clip(rowCorner)
+                        .background(scheme.surfaceContainerLow, rowCorner)
+                        .border(
+                            1.dp,
+                            scheme.outlineVariant.copy(alpha = if (dark) 0.35f else 0.55f),
+                            rowCorner
+                        )
+                        .padding(horizontal = 12.dp, vertical = rowPadV)
+                }
+                Column {
+                    Row(
+                        modifier = itemMod,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Box(
-                            modifier = Modifier
-                                .size(60.dp)
+                            Modifier
+                                .size(rowAvatar)
                                 .clip(CircleShape)
-                                .background(scheme.surface),
+                                .background(avatarColors[idx]),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                key,
-                                color = scheme.onSurface,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Medium
+                                initial,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = (16f * fontMul).sp
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                name,
+                                color = if (isMissed) (if (dark) Color(0xFFF28B82) else scheme.error) else scheme.onSurface,
+                                fontSize = (15f * fontMul).sp,
+                                fontWeight = if (isMissed) FontWeight.Bold else FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Text(
+                                sub,
+                                color = when (idx) {
+                                    1 -> if (dark) Color(0xFFF28B82) else Color(0xFFD93025)
+                                    2 -> if (dark) Color(0xFF60A5FA) else Color(0xFF1A73E8)
+                                    else -> if (dark) Color(0xFF4ADE80) else Color(0xFF188038)
+                                },
+                                fontSize = (12f * fontMul).sp,
+                                maxLines = 1
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(CallGreen.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_call),
+                                contentDescription = null,
+                                tint = CallGreen,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
+                    if (uiStyle.isHairline) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 68.dp, end = 16.dp)
+                                .height(1.dp)
+                                .background(scheme.outlineVariant.copy(alpha = 0.55f))
+                        )
+                    }
                 }
-                Spacer(Modifier.height(10.dp))
+            }
+        }
+        // Bottom nav bar preview
+        val navTabs = listOf(
+            R.drawable.ic_star to "Favs",
+            R.drawable.ic_history to "Recents",
+            R.drawable.ic_contacts to "Contacts"
+        )
+        if (uiStyle.floatingNav) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .shadow(8.dp, RoundedCornerShape(28.dp))
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(scheme.surfaceContainerHigh)
+                    .border(
+                        1.dp,
+                        if (dark) Color.White.copy(alpha = 0.12f) else scheme.outlineVariant,
+                        RoundedCornerShape(28.dp)
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                navTabs.forEachIndexed { idx, (icon, label) ->
+                    val active = idx == 1
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(if (active) scheme.primaryContainer else Color.Transparent)
+                            .padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            painterResource(icon),
+                            contentDescription = null,
+                            tint = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            label,
+                            color = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(scheme.surface)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                navTabs.forEachIndexed { idx, (icon, label) ->
+                    val active = idx == 1
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (active) scheme.primaryContainer else Color.Transparent)
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                painterResource(icon),
+                                contentDescription = null,
+                                tint = if (active) accent else scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Text(
+                            label,
+                            color = if (active) accent else scheme.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
             }
         }
     }

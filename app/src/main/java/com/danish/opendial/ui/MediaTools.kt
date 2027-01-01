@@ -61,35 +61,59 @@ fun PortraitCropDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var hFocus by remember { mutableFloatStateOf(0.5f) }
-    var vFocus by remember { mutableFloatStateOf(0.5f) }
-    var zoom by remember { mutableFloatStateOf(1f) }
+    var hFocus by remember(sourceUri) { mutableFloatStateOf(0.5f) }
+    var vFocus by remember(sourceUri) { mutableFloatStateOf(0.5f) }
+    var zoom by remember(sourceUri) { mutableFloatStateOf(1f) }
     var busy by remember { mutableStateOf(false) }
     var previewSource by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
 
-    LaunchedEffect(sourceUri) {
-        previewSource = withContext(Dispatchers.IO) {
-            try {
-                MediaTrimmer.decodeSampledBitmap(context, sourceUri, maxDimension = 640)
-            } catch (_: Exception) {
-                null
+    DisposableEffect(previewSource) {
+        val bmp = previewSource
+        onDispose {
+            if (bmp != null && !bmp.isRecycled) {
+                try { bmp.recycle() } catch (_: Exception) {}
             }
         }
     }
-    DisposableEffect(Unit) {
-        onDispose {
-            try { previewSource?.recycle() } catch (_: Exception) {}
-            previewSource = null
+    LaunchedEffect(sourceUri) {
+        var decoded: android.graphics.Bitmap? = null
+        var assigned = false
+        try {
+            decoded = withContext(Dispatchers.IO) {
+                try {
+                    MediaTrimmer.decodeSampledBitmap(context, sourceUri, maxDimension = 640)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            previewSource = decoded
+            assigned = true
+        } finally {
+            if (!assigned && decoded != null && !decoded.isRecycled) {
+                try { decoded.recycle() } catch (_: Exception) {}
+            }
         }
     }
-    val previewCrop = remember(previewSource, hFocus, vFocus, zoom) {
+    val croppedBitmap = remember(previewSource, hFocus, vFocus, zoom) {
         val src = previewSource ?: return@remember null
         if (src.isRecycled) return@remember null
         try {
-            MediaTrimmer.cropRegionBitmap(src, hFocus, vFocus, zoom).asImageBitmap()
+            MediaTrimmer.cropRegionBitmap(src, hFocus, vFocus, zoom)
         } catch (_: Exception) {
             null
         }
+    }
+    DisposableEffect(croppedBitmap) {
+        val bmp = croppedBitmap
+        val src = previewSource
+        onDispose {
+            if (bmp != null && bmp !== src && !bmp.isRecycled) {
+                try { bmp.recycle() } catch (_: Exception) {}
+            }
+        }
+    }
+    val previewCrop = remember(croppedBitmap) {
+        croppedBitmap?.takeUnless { it.isRecycled }?.asImageBitmap()
     }
 
     AlertDialog(
@@ -163,12 +187,24 @@ fun RingtoneTrimmerDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var durationMs by remember { mutableLongStateOf(30_000L) }
-    var startFrac by remember { mutableFloatStateOf(0f) }
-    var endFrac by remember { mutableFloatStateOf(1f) }
+    var durationMs by remember(sourceUri) { mutableLongStateOf(30_000L) }
+    var startFrac by remember(sourceUri) { mutableFloatStateOf(0f) }
+    var endFrac by remember(sourceUri) { mutableFloatStateOf(1f) }
     var busy by remember { mutableStateOf(false) }
-    var playing by remember { mutableStateOf(false) }
-    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    var playing by remember(sourceUri) { mutableStateOf(false) }
+    var preparing by remember(sourceUri) { mutableStateOf(false) }
+    var player by remember(sourceUri) { mutableStateOf<MediaPlayer?>(null) }
+
+    fun stopPlayer() {
+        val current = player
+        player = null
+        playing = false
+        preparing = false
+        if (current != null) {
+            try { current.stop() } catch (_: Exception) {}
+            try { current.release() } catch (_: Exception) {}
+        }
+    }
 
     LaunchedEffect(sourceUri) {
         val dur = withContext(Dispatchers.IO) {
@@ -183,18 +219,17 @@ fun RingtoneTrimmerDialog(
             }
         }
         durationMs = dur.coerceAtLeast(1000L)
+        startFrac = 0f
         endFrac = minOf(1f, 30_000f / durationMs.toFloat())
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            try { player?.release() } catch (_: Exception) {}
-            player = null
-        }
+    DisposableEffect(sourceUri) {
+        onDispose { stopPlayer() }
     }
 
-    val startMs = (durationMs * startFrac).toLong()
-    val endMs = (durationMs * endFrac).toLong().coerceAtLeast(startMs + 500L)
+    val safeDuration = durationMs.coerceAtLeast(500L)
+    val startMs = (safeDuration * startFrac).toLong().coerceIn(0L, (safeDuration - 500L).coerceAtLeast(0L))
+    val endMs = (safeDuration * endFrac).toLong().coerceIn((startMs + 500L).coerceAtMost(safeDuration), safeDuration)
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -243,28 +278,55 @@ fun RingtoneTrimmerDialog(
                 )
                 OutlinedButton(
                     onClick = {
-                        if (playing) {
-                            try { player?.stop(); player?.release() } catch (_: Exception) {}
-                            player = null
-                            playing = false
+                        if (playing || preparing) {
+                            stopPlayer()
                         } else {
+                            val mp = MediaPlayer()
                             try {
-                                val mp = MediaPlayer().apply {
-                                    setDataSource(context, sourceUri)
-                                    prepare()
-                                    seekTo(startMs.toInt())
-                                    setOnCompletionListener { playing = false }
-                                    start()
-                                }
                                 player = mp
-                                playing = true
+                                preparing = true
+                                val seekTarget = startMs
+                                mp.setDataSource(context, sourceUri)
+                                mp.setOnPreparedListener { ready ->
+                                    if (player !== ready) {
+                                        try { ready.release() } catch (_: Exception) {}
+                                        return@setOnPreparedListener
+                                    }
+                                    try {
+                                        val actualDur = ready.duration.coerceAtLeast(0)
+                                        if (actualDur > 0) durationMs = actualDur.toLong().coerceAtLeast(1000L)
+                                        val clampedSeek = if (actualDur > 0) {
+                                            seekTarget.toInt().coerceIn(0, (actualDur - 1).coerceAtLeast(0))
+                                        } else 0
+                                        ready.seekTo(clampedSeek)
+                                        ready.start()
+                                        preparing = false
+                                        playing = true
+                                    } catch (e: Exception) {
+                                        stopPlayer()
+                                        Toast.makeText(context, "Preview failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                                mp.setOnCompletionListener {
+                                    if (player === mp) stopPlayer()
+                                }
+                                mp.setOnErrorListener { _, _, _ ->
+                                    if (player === mp) {
+                                        stopPlayer()
+                                        Toast.makeText(context, "Preview failed", Toast.LENGTH_SHORT).show()
+                                    }
+                                    true
+                                }
+                                mp.prepareAsync()
                             } catch (e: Exception) {
+                                try { mp.release() } catch (_: Exception) {}
+                                stopPlayer()
                                 Toast.makeText(context, "Preview failed: ${e.message}", Toast.LENGTH_SHORT).show()
                             }
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
-                ) { Text(if (playing) "Stop preview" else "Preview from start") }
+                ) { Text(if (playing || preparing) "Stop preview" else "Preview from start") }
             }
         },
         dismissButton = {
@@ -274,9 +336,7 @@ fun RingtoneTrimmerDialog(
             Button(
                 enabled = !busy,
                 onClick = {
-                    try { player?.stop(); player?.release() } catch (_: Exception) {}
-                    player = null
-                    playing = false
+                    stopPlayer()
                     busy = true
                     scope.launch {
                         val res = withContext(Dispatchers.IO) {

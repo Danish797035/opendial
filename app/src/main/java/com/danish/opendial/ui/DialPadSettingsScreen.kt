@@ -737,7 +737,7 @@ fun DialPadSettingsScreen(
                         valueText = "${corner.roundToInt()}%",
                         value = corner,
                         range = 8f..50f,
-                        steps = 20,
+                        steps = 41,
                         onValueChange = { corner = it },
                         onFinished = { vm.updateSettings { it.copy(dialPadCorner = corner.roundToInt()) } }
                     )
@@ -973,7 +973,7 @@ fun DialPadSettingsScreen(
                                     dialPadShowLetters = false,
                                     dialPadHaptic = true,
                                     dialPadShowNumberCard = true,
-                                    dialPadShowSuggestion = false,
+                                    dialPadShowSuggestion = true,
                                     dialPadVerticalPosition = 100
                                 )
                             }

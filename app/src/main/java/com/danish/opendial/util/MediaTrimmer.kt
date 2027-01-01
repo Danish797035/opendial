@@ -3,6 +3,8 @@ package com.danish.opendial.util
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -21,9 +23,11 @@ object MediaTrimmer {
 
     /**
      * Decodes a memory-safe down-sampled bitmap using two-pass inJustDecodeBounds/inSampleSize
-     * so 12MP-50MP gallery photos never trigger OutOfMemoryError.
+     * and applies EXIF orientation so 12MP-50MP gallery photos never trigger OutOfMemoryError
+     * or appear rotated.
      */
     fun decodeSampledBitmap(context: Context, sourceUri: Uri, maxDimension: Int = 2048): Bitmap? {
+        require(maxDimension > 0) { "maxDimension must be positive" }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(sourceUri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, bounds)
@@ -37,8 +41,46 @@ object MediaTrimmer {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        return context.contentResolver.openInputStream(sourceUri)?.use { stream ->
+        val decoded = context.contentResolver.openInputStream(sourceUri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, opts)
+        } ?: return null
+
+        val orientation = try {
+            context.contentResolver.openInputStream(sourceUri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        } catch (_: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+
+        val matrix = Matrix().apply {
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    postRotate(90f)
+                    postScale(-1f, 1f)
+                }
+                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    postRotate(270f)
+                    postScale(-1f, 1f)
+                }
+                else -> return decoded
+            }
+        }
+        return try {
+            val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+            if (rotated !== decoded && !decoded.isRecycled) decoded.recycle()
+            rotated
+        } catch (t: Throwable) {
+            if (!decoded.isRecycled) decoded.recycle()
+            throw t
         }
     }
 
@@ -83,24 +125,33 @@ object MediaTrimmer {
         verticalFocus: Float = 0.5f,
         zoom: Float = 1f
     ): Result<File> = runCatching {
-        val raw = decodeSampledBitmap(context, sourceUri, maxDimension = 2048)
-            ?: error("Could not decode image")
-        val cropped = cropRegionBitmap(raw, horizontalFocus, verticalFocus, zoom)
-        val maxH = 1920
-        val finalBmp = if (cropped.height > maxH) {
-            val w = (cropped.width.toFloat() * maxH / cropped.height).toInt().coerceAtLeast(1)
-            Bitmap.createScaledBitmap(cropped, w, maxH, true)
-        } else cropped
+        var raw: Bitmap? = null
+        var cropped: Bitmap? = null
+        var finalBmp: Bitmap? = null
+        try {
+            val decoded = decodeSampledBitmap(context, sourceUri, maxDimension = 2048)
+                ?: error("Could not decode image")
+            raw = decoded
+            val region = cropRegionBitmap(decoded, horizontalFocus, verticalFocus, zoom)
+            cropped = region
+            val maxH = 1920
+            val scaled = if (region.height > maxH) {
+                val w = (region.width.toFloat() * maxH / region.height).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(region, w, maxH, true)
+            } else region
+            finalBmp = scaled
 
-        val outDir = File(context.filesDir, "custom_media").apply { mkdirs() }
-        val outFile = File(outDir, "cropped_bg_${System.currentTimeMillis()}.jpg")
-        FileOutputStream(outFile).use { fos ->
-            finalBmp.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+            val outDir = File(context.filesDir, "custom_media").apply { mkdirs() }
+            val outFile = File(outDir, "cropped_bg_${System.nanoTime()}.jpg")
+            FileOutputStream(outFile).use { fos ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+            }
+            outFile
+        } finally {
+            finalBmp?.let { if (it !== cropped && !it.isRecycled) it.recycle() }
+            cropped?.let { if (it !== raw && !it.isRecycled) it.recycle() }
+            raw?.let { if (!it.isRecycled) it.recycle() }
         }
-        if (finalBmp !== cropped) finalBmp.recycle()
-        if (cropped !== raw) cropped.recycle()
-        raw.recycle()
-        outFile
     }
 
     /**
@@ -113,10 +164,14 @@ object MediaTrimmer {
         startMs: Long,
         endMs: Long
     ): Result<File> = runCatching {
+        require(startMs >= 0L) { "Start time must be non-negative" }
         require(endMs > startMs + 500L) { "Clip must be at least 0.5 seconds long" }
+        require(startMs <= Long.MAX_VALUE / 1000L && endMs <= Long.MAX_VALUE / 1000L) {
+            "Clip timestamps are too large"
+        }
         val extractor = MediaExtractor()
         val outDir = File(context.filesDir, "custom_media").apply { mkdirs() }
-        val outFile = File(outDir, "ringtone_trim_${System.currentTimeMillis()}.m4a")
+        val outFile = File(outDir, "ringtone_trim_${System.nanoTime()}.m4a")
         var muxer: MediaMuxer? = null
         try {
             extractor.setDataSource(context, sourceUri, null)
@@ -142,13 +197,26 @@ object MediaTrimmer {
             val endUs = endMs * 1000L
             extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
 
+            val rawMaxInput = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                try {
+                    format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
+                } catch (_: Exception) {
+                    256 * 1024
+                }
+            } else {
+                256 * 1024
+            }
+            val bufferSize = rawMaxInput.coerceIn(64 * 1024, 2 * 1024 * 1024)
+
             muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             val outTrack = muxer.addTrack(format)
             muxer.start()
 
-            val buffer = ByteBuffer.allocate(256 * 1024)
+            val buffer = ByteBuffer.allocate(bufferSize)
             val info = MediaCodec.BufferInfo()
+            var wroteSamples = 0
             while (true) {
+                buffer.clear()
                 info.offset = 0
                 info.size = extractor.readSampleData(buffer, 0)
                 if (info.size < 0) break
@@ -158,15 +226,17 @@ object MediaTrimmer {
                     info.presentationTimeUs = (sampleTime - startUs).coerceAtLeast(0L)
                     info.flags = extractor.sampleFlags
                     muxer.writeSampleData(outTrack, buffer, info)
+                    wroteSamples++
                 }
                 extractor.advance()
             }
+            if (wroteSamples == 0) error("No audio samples found in the selected range")
+            muxer.stop()
             outFile
         } catch (t: Throwable) {
             if (outFile.exists()) outFile.delete()
             throw t
         } finally {
-            try { muxer?.stop() } catch (_: Exception) {}
             try { muxer?.release() } catch (_: Exception) {}
             try { extractor.release() } catch (_: Exception) {}
         }

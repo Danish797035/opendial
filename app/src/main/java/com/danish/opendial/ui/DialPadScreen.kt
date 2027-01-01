@@ -12,9 +12,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -98,6 +100,7 @@ fun DialPadScreen(
  * card, suggestion row, fully customisable key grid and Material bottom actions.
  * Tapping outside closes it; dragging never moves it, the top handle resizes keys.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ClassicDialPadScreen(
     vm: DialerViewModel,
@@ -438,21 +441,28 @@ private fun ClassicDialPadScreen(
                                                     letterSpacing = 0.4.sp,
                                                     color = digitColor,
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
                                                 )
                                                 Spacer(Modifier.width(2.dp))
                                                 BlinkingCursor(color = digitColor, height = 22.dp)
                                             }
                                         }
                                     }
-                                    IconButton(
-                                        onClick = { if (vm.dialDraft.isNotEmpty()) vm.dialDraft = vm.dialDraft.dropLast(1) },
-                                        enabled = draft.isNotEmpty(),
-                                        modifier = Modifier.size(36.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .combinedClickable(
+                                                enabled = draft.isNotEmpty(),
+                                                onClick = { if (vm.dialDraft.isNotEmpty()) vm.dialDraft = vm.dialDraft.dropLast(1) },
+                                                onLongClick = { vm.dialDraft = "" }
+                                            ),
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             painterResource(R.drawable.ic_round_backspace_24),
-                                            contentDescription = "Delete digit",
+                                            contentDescription = "Delete digit (hold to clear)",
                                             tint = if (draft.isNotEmpty()) subtleText
                                             else subtleText.copy(alpha = 0.32f),
                                             modifier = Modifier.size(19.dp)
@@ -480,7 +490,8 @@ private fun ClassicDialPadScreen(
                                         letterSpacing = 0.4.sp,
                                         color = digitColor,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     Spacer(Modifier.width(2.dp))
                                     BlinkingCursor(color = digitColor, height = 22.dp)
@@ -500,6 +511,7 @@ private fun ClassicDialPadScreen(
                         }
 
                         if (dpSettings.dialPadShowSuggestion) {
+                            val waPhone = remember(draft, vm.whatsAppIndex) { vm.whatsAppPhone(draft) }
                             DialPadSuggestionRow(
                                 matched = matched,
                                 draft = draft,
@@ -513,6 +525,9 @@ private fun ClassicDialPadScreen(
                                     onBack()
                                 },
                                 onAddContact = { PhoneUtils.addToContacts(context, draft) },
+                                onOpenSms = { PhoneUtils.sendSms(context, draft) },
+                                onOpenWhatsApp = { PhoneUtils.openWhatsApp(context, draft, waPhone) },
+                                showWhatsApp = waPhone != null,
                                 matchTag = matchedTag,
                                 extraMatches = extraMatches,
                                 onCallContact = { contact ->

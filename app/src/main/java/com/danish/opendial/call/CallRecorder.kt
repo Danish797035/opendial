@@ -1,10 +1,12 @@
 package com.danish.opendial.call
 
+import android.Manifest
 import android.content.Context
 import android.media.MediaRecorder
 import android.os.Build
 import com.danish.opendial.data.RecordingsRepository
 import com.danish.opendial.util.RecordingNaming
+import com.danish.opendial.util.SystemState
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -35,16 +37,20 @@ object CallRecorder {
 
     private var recorder: MediaRecorder? = null
     private var outputFile: File? = null
+    private var ownerCallKey: String? = null
 
     @Synchronized
-    fun start(context: Context, label: String): Boolean {
+    fun start(context: Context, label: String, callKey: String? = null): Boolean {
         if (_state.value.isRecording) return true
-        val dir = RecordingsRepository.recordingsDir(context)
+        val app = context.applicationContext
+        if (!SystemState.isGranted(app, Manifest.permission.RECORD_AUDIO)) return false
+        val effectiveCallKey = callKey ?: InCallManager.activeCallKey() ?: return false
+        val dir = RecordingsRepository.recordingsDir(app)
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
         val file = File(dir, RecordingNaming.fileName(label, stamp))
         val mediaRecorder = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(context)
+                MediaRecorder(app)
             } else {
                 @Suppress("DEPRECATION")
                 MediaRecorder()
@@ -64,6 +70,16 @@ object CallRecorder {
             mediaRecorder.setAudioEncodingBitRate(128_000)
             mediaRecorder.setAudioSamplingRate(44_100)
             mediaRecorder.setOutputFile(file.absolutePath)
+            mediaRecorder.setOnErrorListener { mr, _, _ ->
+                handleRecorderError(mr)
+            }
+            mediaRecorder.setOnInfoListener { mr, what, _ ->
+                if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED ||
+                    what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED
+                ) {
+                    stopIfInstance(mr)
+                }
+            }
             mediaRecorder.prepare()
             mediaRecorder.start()
         } catch (_: Exception) {
@@ -79,6 +95,7 @@ object CallRecorder {
         }
         recorder = mediaRecorder
         outputFile = file
+        ownerCallKey = effectiveCallKey
         _state.value = RecordingState(
             isRecording = true,
             startedAtMillis = System.currentTimeMillis(),
@@ -94,6 +111,7 @@ object CallRecorder {
         val file = outputFile
         recorder = null
         outputFile = null
+        ownerCallKey = null
         var stoppedCleanly = true
         try {
             mediaRecorder?.stop()
@@ -120,4 +138,37 @@ object CallRecorder {
 
     @Synchronized
     fun stopIfRecording(): String? = if (_state.value.isRecording) stop() else null
+
+    @Synchronized
+    fun stopIfRecordingForCall(callKey: String): String? {
+        if (!_state.value.isRecording) return null
+        return if (ownerCallKey == callKey) stop() else null
+    }
+
+    @Synchronized
+    private fun handleRecorderError(mr: MediaRecorder) {
+        if (recorder !== mr) return
+        val file = outputFile
+        recorder = null
+        outputFile = null
+        ownerCallKey = null
+        try {
+            mr.reset()
+        } catch (_: Exception) {
+        }
+        try {
+            mr.release()
+        } catch (_: Exception) {
+        }
+        try {
+            file?.delete()
+        } catch (_: Exception) {
+        }
+        _state.value = RecordingState()
+    }
+
+    @Synchronized
+    private fun stopIfInstance(mr: MediaRecorder) {
+        if (recorder === mr) stop()
+    }
 }

@@ -114,12 +114,33 @@ fun dialPadPalette(preset: String?, systemDark: Boolean, accent: Color): DialPad
         "mint" -> light("mint", Color(0xFFF5FCF9), Color(0xFFD5F2E8), Color(0xFFCBEADF))
         "lavender" -> light("lavender", Color(0xFFF8F6FF), Color(0xFFE4DCFF), Color(0xFFDCD2F7))
         "warm" -> light("warm", Color(0xFFFFFAF3), Color(0xFFFFE5CC), Color(0xFFFBE2CB))
-        "accent" -> light(
-            "accent",
-            lerp(Color.White, accent, 0.07f),
-            lerp(Color.White, accent, 0.20f),
-            lerp(Color.White, accent, 0.16f)
-        )
+        "accent" -> if (systemDark) {
+            val top = lerp(Color(0xFF0F131A), accent, 0.14f)
+            val bottom = lerp(Color(0xFF151C28), accent, 0.24f)
+            val card = lerp(Color(0xFF1B2230), accent, 0.18f)
+            DialPadPalette(
+                id = "accent",
+                dark = true,
+                top = top,
+                bottom = bottom,
+                card = card,
+                cardBorder = Color.White.copy(alpha = 0.09f),
+                digit = Color(0xFFF3F5F9),
+                letter = Color(0xFF9FB0C8),
+                subtle = Color(0xFF9FB0C8),
+                topButtonBg = lerp(card, Color.White, 0.06f),
+                callDisabled = lerp(card, accent, 0.16f),
+                suggestionChip = lerp(card, accent, 0.22f),
+                scrimSheet = Color.Black
+            )
+        } else {
+            light(
+                "accent",
+                lerp(Color.White, accent, 0.07f),
+                lerp(Color.White, accent, 0.20f),
+                lerp(Color.White, accent, 0.16f)
+            )
+        }
         "midnight" -> DialPadPalette(
             id = "midnight",
             dark = true,
@@ -171,6 +192,7 @@ val DialPadVerticalPresets: List<Pair<String, Int>> = listOf(
  * background, borderless digits, a red backspace key and a green circular call button.
  */
 data class DockPalette(
+    val dark: Boolean = false,
     val pageTop: Color,
     val pageBottom: Color,
     val panel: Color,
@@ -202,6 +224,7 @@ fun dockPalette(preset: String?, systemDark: Boolean, accent: Color): DockPalett
     }
     return if (base.dark) {
         DockPalette(
+            dark = true,
             pageTop = if (neutralPage) Color(0xFF000000) else base.top,
             pageBottom = if (neutralPage) Color(0xFF090A0C) else base.bottom,
             panel = panel,
@@ -217,6 +240,7 @@ fun dockPalette(preset: String?, systemDark: Boolean, accent: Color): DockPalett
         )
     } else {
         DockPalette(
+            dark = false,
             pageTop = base.top,
             pageBottom = base.bottom,
             panel = panel,

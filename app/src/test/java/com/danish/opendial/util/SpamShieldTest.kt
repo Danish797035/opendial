@@ -87,4 +87,38 @@ class SpamShieldTest {
         )
         assertEquals(SpamShield.Decision.REJECT_PREFIX_RULE, spam)
     }
+
+    @Test
+    fun emergencyAlwaysAllowedAndForeignNumbersNotBlockedByLocalPrefix() {
+        val emergency = SpamShield.evaluate(
+            normalizedKey = "112",
+            rawNumber = "112",
+            blockedNumbers = setOf("112"),
+            blockedPrefixes = listOf("112*"),
+            blockPrivateNumbers = true,
+            vipBypassSpamShield = false,
+            isVip = false,
+            isKnownContact = false,
+            profileRejectAll = true,
+            profileRejectUnknown = true,
+            isEmergency = true
+        )
+        assertEquals(SpamShield.Decision.ALLOW, emergency)
+        assertFalse(SpamShield.matchesRule("+14045551234", "140*"))
+        assertFalse(SpamShield.matchesRule("+18005551234", "1800*"))
+
+        val anon = SpamShield.evaluate(
+            normalizedKey = "Anonymous",
+            rawNumber = "Anonymous",
+            blockedNumbers = emptySet(),
+            blockedPrefixes = emptyList(),
+            blockPrivateNumbers = true,
+            vipBypassSpamShield = true,
+            isVip = false,
+            isKnownContact = false,
+            profileRejectAll = false,
+            profileRejectUnknown = false
+        )
+        assertEquals(SpamShield.Decision.REJECT_PRIVATE, anon)
+    }
 }

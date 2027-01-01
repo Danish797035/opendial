@@ -191,4 +191,36 @@ class RecentsGroupingTest {
         assertEquals(listOf(3L, 1L), updated.items.map { it.id })
         assertEquals(1, after[1].count)
     }
+
+    @Test
+    fun consecutiveGroupingSplitsMissedFromCallbackAndPreservesChronology() {
+        val items = listOf(
+            call(1, "9876543210", 1000, CallLog.Calls.MISSED_TYPE),
+            call(2, "9876543210", 2000, CallLog.Calls.MISSED_TYPE),
+            call(3, "9876543210", 3000, CallLog.Calls.OUTGOING_TYPE),
+            call(4, "1111111111", 4000, CallLog.Calls.INCOMING_TYPE),
+            call(5, "9876543210", 5000, CallLog.Calls.OUTGOING_TYPE),
+            call(6, "9876543210", 6000, CallLog.Calls.OUTGOING_TYPE)
+        )
+        val groups = RecentsGrouping.groupConsecutive(items)
+        // Newest to oldest: Outgoing(2) to 9876, Incoming(1) from 1111, Outgoing(1) to 9876, Missed(2) from 9876.
+        assertEquals(4, groups.size)
+        assertEquals(2, groups[0].count)
+        assertEquals(CallLog.Calls.OUTGOING_TYPE, groups[0].latest.type)
+        assertEquals("1111111111", groups[1].number)
+        assertEquals(1, groups[2].count)
+        assertEquals(CallLog.Calls.OUTGOING_TYPE, groups[2].latest.type)
+        assertEquals(2, groups[3].count)
+        assertEquals(CallLog.Calls.MISSED_TYPE, groups[3].latest.type)
+    }
+
+    @Test
+    fun consecutiveGroupingDeduplicatesIdsAndKeepsUnknownsSeparate() {
+        val a = call(10, "9876543210", 2000, CallLog.Calls.MISSED_TYPE)
+        val u1 = call(11, "", 3000, CallLog.Calls.MISSED_TYPE)
+        val u2 = call(12, "", 4000, CallLog.Calls.MISSED_TYPE)
+        val groups = RecentsGrouping.groupConsecutive(listOf(a, a.copy(), u1, u2))
+        assertEquals(3, groups.size)
+        assertEquals(1, groups.first { it.number == "9876543210" }.count)
+    }
 }

@@ -1,10 +1,14 @@
 package com.danish.opendial.data
 
 import android.Manifest
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.database.ContentObserver
+import android.database.Cursor
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.CallLog
@@ -31,12 +35,18 @@ data class CallLogResult(
 
 object CallLogRepository {
 
+    private val DIALABLE_NUMBER_REGEX = Regex("^[+0-9*#()\\- ,;]{1,64}$")
+    private val CONTROL_AND_BIDI_REGEX = Regex("[\\p{Cntrl}\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]")
+
     fun loadCallLog(context: Context, limit: Int = 500): List<CallLogItem> =
         loadCallLogResult(context, limit).items
 
     fun loadCallLogResult(context: Context, limit: Int = 500): CallLogResult {
         if (!SystemState.isGranted(context, Manifest.permission.READ_CALL_LOG)) {
             return CallLogResult(emptyList(), CallLogAccess.NO_PERMISSION)
+        }
+        if (limit <= 0) {
+            return CallLogResult(emptyList(), CallLogAccess.OK)
         }
         val result = mutableListOf<CallLogItem>()
         val projection = arrayOf(
@@ -50,19 +60,16 @@ object CallLogRepository {
             CallLog.Calls.PHONE_ACCOUNT_ID
         )
         try {
-            context.contentResolver.query(
-                CallLog.Calls.CONTENT_URI,
-                projection,
-                null,
-                null,
-                "${CallLog.Calls.DATE} DESC"
-            )?.use { cursor ->
-                val idIndex = cursor.getColumnIndexOrThrow(CallLog.Calls._ID)
-                val numberIndex = cursor.getColumnIndexOrThrow(CallLog.Calls.NUMBER)
-                val nameIndex = cursor.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME)
-                val dateIndex = cursor.getColumnIndexOrThrow(CallLog.Calls.DATE)
-                val durationIndex = cursor.getColumnIndexOrThrow(CallLog.Calls.DURATION)
-                val typeIndex = cursor.getColumnIndexOrThrow(CallLog.Calls.TYPE)
+            queryCallLogCursor(context.contentResolver, projection, limit)?.use { cursor ->
+                val idIndex = cursor.getColumnIndex(CallLog.Calls._ID)
+                val numberIndex = cursor.getColumnIndex(CallLog.Calls.NUMBER)
+                if (idIndex < 0 || numberIndex < 0) {
+                    return CallLogResult(emptyList(), CallLogAccess.RESTRICTED)
+                }
+                val nameIndex = cursor.getColumnIndex(CallLog.Calls.CACHED_NAME)
+                val dateIndex = cursor.getColumnIndex(CallLog.Calls.DATE)
+                val durationIndex = cursor.getColumnIndex(CallLog.Calls.DURATION)
+                val typeIndex = cursor.getColumnIndex(CallLog.Calls.TYPE)
                 val locationIndex = cursor.getColumnIndex(CallLog.Calls.GEOCODED_LOCATION)
                 val accountIndex = cursor.getColumnIndex(CallLog.Calls.PHONE_ACCOUNT_ID)
                 while (cursor.moveToNext() && result.size < limit) {
@@ -70,10 +77,12 @@ object CallLogRepository {
                         CallLogItem(
                             id = cursor.getLong(idIndex),
                             number = cursor.getString(numberIndex)?.trim().orEmpty(),
-                            cachedName = cursor.getString(nameIndex)?.trim()?.takeIf { it.isNotEmpty() },
-                            date = cursor.getLong(dateIndex),
-                            durationSec = cursor.getLong(durationIndex),
-                            type = cursor.getInt(typeIndex),
+                            cachedName = if (nameIndex >= 0) {
+                                cursor.getString(nameIndex)?.trim()?.takeIf { it.isNotEmpty() }
+                            } else null,
+                            date = if (dateIndex >= 0) cursor.getLong(dateIndex) else 0L,
+                            durationSec = if (durationIndex >= 0) cursor.getLong(durationIndex) else 0L,
+                            type = if (typeIndex >= 0) cursor.getInt(typeIndex) else CallLog.Calls.INCOMING_TYPE,
                             location = if (locationIndex >= 0) {
                                 cursor.getString(locationIndex)?.trim()?.takeIf { it.isNotEmpty() }
                             } else null,
@@ -90,6 +99,40 @@ object CallLogRepository {
             return CallLogResult(emptyList(), CallLogAccess.RESTRICTED)
         }
         return CallLogResult(result, CallLogAccess.OK)
+    }
+
+    private fun queryCallLogCursor(
+        resolver: ContentResolver,
+        projection: Array<String>,
+        limit: Int
+    ): Cursor? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val args = Bundle().apply {
+                putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
+                putStringArray(
+                    ContentResolver.QUERY_ARG_SORT_COLUMNS,
+                    arrayOf(CallLog.Calls.DATE)
+                )
+                putInt(
+                    ContentResolver.QUERY_ARG_SORT_DIRECTION,
+                    ContentResolver.QUERY_SORT_DIRECTION_DESCENDING
+                )
+            }
+            try {
+                return resolver.query(CallLog.Calls.CONTENT_URI, projection, args, null)
+            } catch (e: SecurityException) {
+                throw e
+            } catch (_: IllegalArgumentException) {
+                // Fall back to the legacy sortOrder query for OEM providers that reject Bundle args.
+            }
+        }
+        return resolver.query(
+            CallLog.Calls.CONTENT_URI,
+            projection,
+            null,
+            null,
+            "${CallLog.Calls.DATE} DESC"
+        )
     }
 
     /**
@@ -132,6 +175,7 @@ object CallLogRepository {
     }
 
     fun loadForNumber(context: Context, rawNumber: String, limit: Int = 100): List<CallLogItem> {
+        if (limit <= 0) return emptyList()
         val key = PhoneUtils.normalize(rawNumber)
         if (key.isEmpty()) return emptyList()
         return loadCallLog(context, 1000).filter { PhoneUtils.normalize(it.number) == key }.take(limit)
@@ -139,6 +183,7 @@ object CallLogRepository {
 
     /** Deletes one entry from the system call log. The default dialer role (or WRITE_CALL_LOG) is required. */
     fun deleteFromSystem(context: Context, id: Long): Boolean {
+        if (id < 0L) return false
         if (!SystemState.isDefaultDialer(context) &&
             !SystemState.isGranted(context, Manifest.permission.WRITE_CALL_LOG)
         ) return false
@@ -153,20 +198,84 @@ object CallLogRepository {
         }
     }
 
-    /** Re-inserts a previously deleted call into the system call log. */
+    /** Re-inserts a previously deleted or restored call into the system call log with bounds and dedup checks. */
     fun restoreToSystem(context: Context, call: RecentlyDeletedRepository.DeletedCall): Boolean {
         if (!SystemState.isDefaultDialer(context) &&
             !SystemState.isGranted(context, Manifest.permission.WRITE_CALL_LOG)
         ) return false
+        val safeNumber = call.number.trim()
+        if (safeNumber.isEmpty() || safeNumber.length > 64 || !DIALABLE_NUMBER_REGEX.matches(safeNumber)) {
+            return false
+        }
+        val now = System.currentTimeMillis().coerceAtLeast(1L)
+        if (call.date <= 0L) return false
+        val safeDate = call.date.coerceIn(1L, now)
+        if (!isValidCallType(call.type)) return false
+        val safeDuration = call.durationSec.coerceIn(0L, 86_400L * 7L)
+        val safeName = call.cachedName
+            ?.let { CONTROL_AND_BIDI_REGEX.replace(it, "") }
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+            ?.take(120)
+
+        if (callLogEntryExists(context, safeNumber, safeDate, safeDuration, call.type)) {
+            return false
+        }
+
         return try {
             val values = ContentValues().apply {
-                put(CallLog.Calls.NUMBER, call.number)
-                put(CallLog.Calls.DATE, call.date)
-                put(CallLog.Calls.DURATION, call.durationSec)
+                put(CallLog.Calls.NUMBER, safeNumber)
+                if (safeName != null) {
+                    put(CallLog.Calls.CACHED_NAME, safeName)
+                }
+                put(CallLog.Calls.DATE, safeDate)
+                put(CallLog.Calls.DURATION, safeDuration)
                 put(CallLog.Calls.TYPE, call.type)
-                put(CallLog.Calls.NEW, 1)
+                put(CallLog.Calls.NEW, 0)
             }
             context.contentResolver.insert(CallLog.Calls.CONTENT_URI, values) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun isValidCallType(type: Int): Boolean = when (type) {
+        CallLog.Calls.INCOMING_TYPE,
+        CallLog.Calls.OUTGOING_TYPE,
+        CallLog.Calls.MISSED_TYPE,
+        CallLog.Calls.REJECTED_TYPE,
+        CallLog.Calls.BLOCKED_TYPE,
+        CallLog.Calls.VOICEMAIL_TYPE -> true
+        else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1 &&
+            type == CallLog.Calls.ANSWERED_EXTERNALLY_TYPE
+    }
+
+    private fun callLogEntryExists(
+        context: Context,
+        number: String,
+        date: Long,
+        durationSec: Long,
+        type: Int
+    ): Boolean {
+        if (!SystemState.isGranted(context, Manifest.permission.READ_CALL_LOG)) return false
+        val targetNorm = PhoneUtils.normalize(number).ifEmpty { number }
+        return try {
+            context.contentResolver.query(
+                CallLog.Calls.CONTENT_URI,
+                arrayOf(CallLog.Calls.NUMBER),
+                "${CallLog.Calls.DATE} = ? AND ${CallLog.Calls.DURATION} = ? AND ${CallLog.Calls.TYPE} = ?",
+                arrayOf(date.toString(), durationSec.toString(), type.toString()),
+                null
+            )?.use { cursor ->
+                val numIdx = cursor.getColumnIndex(CallLog.Calls.NUMBER)
+                if (numIdx < 0) return false
+                while (cursor.moveToNext()) {
+                    val existing = cursor.getString(numIdx)?.trim().orEmpty()
+                    val existingNorm = PhoneUtils.normalize(existing).ifEmpty { existing }
+                    if (existingNorm == targetNorm) return true
+                }
+                false
+            } ?: false
         } catch (_: Exception) {
             false
         }

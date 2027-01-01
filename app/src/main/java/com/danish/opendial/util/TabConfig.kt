@@ -40,7 +40,8 @@ object TabConfig {
     }
 
     fun moveUp(config: Config, tab: String): Config {
-        val idx = config.order.indexOf(tab)
+        val key = tab.trim().uppercase()
+        val idx = config.order.indexOf(key)
         if (idx <= 0) return config
         val next = config.order.toMutableList()
         val tmp = next[idx - 1]
@@ -50,7 +51,8 @@ object TabConfig {
     }
 
     fun moveDown(config: Config, tab: String): Config {
-        val idx = config.order.indexOf(tab)
+        val key = tab.trim().uppercase()
+        val idx = config.order.indexOf(key)
         if (idx < 0 || idx >= config.order.lastIndex) return config
         val next = config.order.toMutableList()
         val tmp = next[idx + 1]
@@ -60,13 +62,14 @@ object TabConfig {
     }
 
     fun toggleVisibility(config: Config, tab: String): Config {
-        val currentlyHidden = tab in config.hidden
+        val key = tab.trim().uppercase()
+        val currentlyHidden = key in config.hidden
         return if (currentlyHidden) {
-            normalize(config.order, config.hidden - tab, config.defaultTab)
+            normalize(config.order, config.hidden - key, config.defaultTab)
         } else {
             // Never allow hiding the last remaining visible tab.
             if (config.visible.size <= 1) return config
-            normalize(config.order, config.hidden + tab, config.defaultTab)
+            normalize(config.order, config.hidden + key, config.defaultTab)
         }
     }
 

@@ -14,9 +14,23 @@ import androidx.activity.viewModels
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,10 +38,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DrawerValue
@@ -55,11 +71,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.danish.opendial.ui.AboutScreen
@@ -73,6 +94,7 @@ import com.danish.opendial.ui.AutoRedialScreen
 import com.danish.opendial.ui.BackupScreen
 import com.danish.opendial.ui.BlockedNumbersScreen
 import com.danish.opendial.ui.BottomTab
+import com.danish.opendial.ui.CallStatsScreen
 import com.danish.opendial.ui.CallStatusScreen
 import com.danish.opendial.ui.ContactsTab
 import com.danish.opendial.ui.ContactDetailScreen
@@ -95,43 +117,65 @@ import com.danish.opendial.ui.RecentFilter
 import com.danish.opendial.ui.RecentsTab
 import com.danish.opendial.ui.RecentlyDeletedScreen
 import com.danish.opendial.ui.RecordingsScreen
+import com.danish.opendial.ui.ReturnCallsScreen
 import com.danish.opendial.ui.SearchResults
 import com.danish.opendial.ui.SettingsScreen
 import com.danish.opendial.ui.SpeedDialScreen
+import android.view.WindowManager
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
+import com.danish.opendial.ui.theme.LocalUiStyle
 import com.danish.opendial.ui.theme.OpenDialTheme
 import com.danish.opendial.util.PhoneUtils
 import com.danish.opendial.util.SystemState
 import kotlinx.coroutines.launch
+
+val LocalRequirePrivateAccess = compositionLocalOf<(() -> Unit) -> Unit> { { it() } }
+val LocalPrivateLocked = compositionLocalOf { false }
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: DialerViewModel by viewModels()
     private val pendingDial = mutableStateOf<String?>(null)
     private val openNotesRequest = mutableStateOf(false)
+    private val openReturnCallsRequest = mutableStateOf(false)
     private val pendingSharedMedia = mutableStateOf<Pair<Uri, String>?>(null)
+    private val privateUnlocked = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleDialIntent(intent)
-        handleOpenIntent(intent)
-        handleShareIntent(intent)
+        if (savedInstanceState == null) {
+            handleDialIntent(intent)
+            handleOpenIntent(intent)
+            handleShareIntent(intent)
+        }
 
         setContent {
             val vm = viewModel
             OpenDialTheme(
                 themeMode = vm.themeMode,
                 blackTheme = vm.uiPrefs.blackTheme,
-                accentColor = vm.uiPrefs.accentColor
+                accentColor = vm.uiPrefs.accentColor,
+                dynamicColor = vm.uiPrefs.dynamicColor,
+                uiDensity = vm.uiPrefs.uiDensity,
+                listCardStyle = vm.uiPrefs.listCardStyle,
+                uiFontScale = vm.uiPrefs.uiFontScale,
+                uiCornerStyle = vm.uiPrefs.uiCornerStyle,
+                bottomBarStyle = vm.uiPrefs.bottomBarStyle
             ) {
                 DialerRoot(
                     vm = vm,
                     dialRequest = pendingDial.value,
                     openNotesRequest = openNotesRequest.value,
+                    openReturnCallsRequest = openReturnCallsRequest.value,
                     sharedMediaRequest = pendingSharedMedia.value,
                     onDialRequestHandled = { pendingDial.value = null },
                     onOpenNotesHandled = { openNotesRequest.value = false },
-                    onSharedMediaHandled = { pendingSharedMedia.value = null }
+                    onOpenReturnCallsHandled = { openReturnCallsRequest.value = false },
+                    onSharedMediaHandled = { pendingSharedMedia.value = null },
+                    privateUnlocked = privateUnlocked.value,
+                    onPrivateUnlocked = { privateUnlocked.value = true }
                 )
             }
         }
@@ -157,6 +201,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         viewModel.stopCallLogObserver()
+        // Re-lock Recordings & Notes whenever app leaves foreground.
+        if (!isChangingConfigurations) privateUnlocked.value = false
         super.onStop()
     }
 
@@ -168,7 +214,13 @@ class MainActivity : ComponentActivity() {
         ) return
         val data: Uri? = intent.data
         val isTel = data != null && data.scheme.equals("tel", ignoreCase = true)
-        val number = if (isTel) data.schemeSpecificPart?.let { Uri.decode(it) }?.trim().orEmpty() else ""
+        val number = if (isTel) {
+            data.schemeSpecificPart
+                ?.replace(Regex("[\\p{Cntrl}\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]"), "")
+                ?.trim()
+                ?.take(40)
+                .orEmpty()
+        } else ""
         when {
             number.isNotEmpty() -> pendingDial.value = number
             // DIAL without a number opens the keypad (also how the system launches the role holder).
@@ -179,6 +231,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleOpenIntent(intent: Intent?) {
         if (intent?.getBooleanExtra("open_notes", false) == true) openNotesRequest.value = true
+        if (intent?.getBooleanExtra("open_return_calls", false) == true) openReturnCallsRequest.value = true
     }
 
     @Suppress("DEPRECATION")
@@ -187,21 +240,40 @@ class MainActivity : ComponentActivity() {
         val mime = intent.type.orEmpty()
         if (!mime.startsWith("image/") && !mime.startsWith("video/")) return
         val uri: Uri? = if (android.os.Build.VERSION.SDK_INT >= 33) {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            try {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } catch (_: Exception) {
+                null
+            }
         } else {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            try {
+                intent.getParcelableExtra<android.os.Parcelable>(Intent.EXTRA_STREAM) as? Uri
+            } catch (_: Exception) {
+                null
+            }
         }
         if (uri != null) {
+            // Only accept content:// URIs from external share senders (never raw file:// paths).
+            if (!uri.scheme.equals("content", ignoreCase = true)) {
+                Toast.makeText(this, "Unsupported shared media link", Toast.LENGTH_SHORT).show()
+                return
+            }
             // Copy into app-private cache immediately so rotation or Gallery URI expiry never breaks Crop 9:16.
             lifecycleScope.launch {
                 val cached = withContext(Dispatchers.IO) {
+                    var out: java.io.File? = null
                     try {
                         val dir = java.io.File(cacheDir, "shared_incoming").apply { mkdirs() }
-                        dir.listFiles()?.forEach { it.delete() }
+                        val existing = dir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }.orEmpty()
+                        val cutoff = System.currentTimeMillis() - 60 * 60_000L
+                        existing.forEachIndexed { idx, old ->
+                            if (idx >= 2 || old.lastModified() < cutoff) old.delete()
+                        }
                         val ext = if (mime.startsWith("video/")) "mp4" else "img"
-                        val out = java.io.File(dir, "share_${System.currentTimeMillis()}.$ext")
+                        val file = java.io.File(dir, "share_${System.nanoTime()}.$ext")
+                        out = file
                         contentResolver.openInputStream(uri)?.use { input ->
-                            out.outputStream().use { output ->
+                            file.outputStream().use { output ->
                                 val buf = ByteArray(64 * 1024)
                                 var total = 0L
                                 val maxBytes = 100L * 1024L * 1024L
@@ -210,19 +282,30 @@ class MainActivity : ComponentActivity() {
                                     if (n <= 0) break
                                     total += n
                                     if (total > maxBytes) {
-                                        out.delete()
+                                        file.delete()
                                         return@withContext null
                                     }
                                     output.write(buf, 0, n)
                                 }
                             }
-                        } ?: return@withContext null
-                        if (out.length() > 0L) Uri.fromFile(out) else null
+                        } ?: run {
+                            file.delete()
+                            return@withContext null
+                        }
+                        if (file.length() > 0L) Uri.fromFile(file) else {
+                            file.delete()
+                            null
+                        }
                     } catch (_: Exception) {
+                        out?.delete()
                         null
                     }
                 }
-                pendingSharedMedia.value = (cached ?: uri) to mime
+                if (cached != null) {
+                    pendingSharedMedia.value = cached to mime
+                } else {
+                    Toast.makeText(this@MainActivity, "Could not open shared media", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -234,10 +317,14 @@ private fun DialerRoot(
     vm: DialerViewModel,
     dialRequest: String?,
     openNotesRequest: Boolean,
+    openReturnCallsRequest: Boolean,
     sharedMediaRequest: Pair<Uri, String>?,
     onDialRequestHandled: () -> Unit,
     onOpenNotesHandled: () -> Unit,
-    onSharedMediaHandled: () -> Unit
+    onOpenReturnCallsHandled: () -> Unit,
+    onSharedMediaHandled: () -> Unit,
+    privateUnlocked: Boolean,
+    onPrivateUnlocked: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -273,8 +360,21 @@ private fun DialerRoot(
 
     sharedMediaRequest?.let { (uri, mime) ->
         val isVideo = mime.startsWith("video/")
+        fun cleanupShared() {
+            if (uri.scheme == "file") {
+                uri.path?.let { p ->
+                    runCatching {
+                        val f = java.io.File(p)
+                        if (f.parentFile?.name == "shared_incoming") f.delete()
+                    }
+                }
+            }
+        }
         androidx.compose.material3.AlertDialog(
-            onDismissRequest = onSharedMediaHandled,
+            onDismissRequest = {
+                cleanupShared()
+                onSharedMediaHandled()
+            },
             title = { Text("Set call-screen background?") },
             text = {
                 Text(
@@ -283,7 +383,10 @@ private fun DialerRoot(
                 )
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = onSharedMediaHandled) { Text("Cancel") }
+                androidx.compose.material3.TextButton(onClick = {
+                    cleanupShared()
+                    onSharedMediaHandled()
+                }) { Text("Cancel") }
             },
             confirmButton = {
                 Row {
@@ -328,6 +431,51 @@ private fun DialerRoot(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { vm.refreshOnResume(context) }
+    val keyguard = remember(context) { context.getSystemService(android.app.KeyguardManager::class.java) }
+    val isDeviceSecure = keyguard?.isDeviceSecure == true
+    val isPrivateLocked = vm.uiPrefs.lockPrivateSections && !privateUnlocked && isDeviceSecure
+    val hostActivity = context as? android.app.Activity
+    androidx.compose.runtime.DisposableEffect(hostActivity, vm.uiPrefs.lockPrivateSections) {
+        if (vm.uiPrefs.lockPrivateSections) {
+            hostActivity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            hostActivity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {}
+    }
+
+    var pendingUnlockAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val unlockLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            onPrivateUnlocked()
+            pendingUnlockAction?.invoke()
+        }
+        pendingUnlockAction = null
+    }
+    val requirePrivateAccess: (() -> Unit) -> Unit = { action ->
+        if (!vm.uiPrefs.lockPrivateSections || privateUnlocked || !isDeviceSecure) {
+            action()
+        } else {
+            @Suppress("DEPRECATION")
+            val intent = keyguard?.createConfirmDeviceCredentialIntent(
+                "Unlock private items",
+                "Verify to view Notes and Call Recordings"
+            )
+            if (intent != null) {
+                pendingUnlockAction = action
+                try {
+                    unlockLauncher.launch(intent)
+                } catch (_: Exception) {
+                    pendingUnlockAction = null
+                    Toast.makeText(context, "Could not open screen lock verification", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                Toast.makeText(context, "Screen lock verification unavailable", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     val defaultDialerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { vm.refreshOnResume(context) }
@@ -370,10 +518,19 @@ private fun DialerRoot(
     }
     LaunchedEffect(openNotesRequest) {
         if (openNotesRequest) {
-            stack = listOf("home")
-            selectedTabName = BottomTab.NOTES.name
-            searchActive = false
             onOpenNotesHandled()
+            requirePrivateAccess {
+                stack = listOf("home")
+                selectedTabName = BottomTab.NOTES.name
+                searchActive = false
+            }
+        }
+    }
+    LaunchedEffect(openReturnCallsRequest) {
+        if (openReturnCallsRequest) {
+            onOpenReturnCallsHandled()
+            searchActive = false
+            if (stack.lastOrNull() != "reminders") push("reminders")
         }
     }
 
@@ -386,11 +543,12 @@ private fun DialerRoot(
     val openDrawerRoute: (String) -> Unit = { target ->
         scope.launch { drawerState.close() }
         when (target) {
-            "notes" -> {
+            "notes" -> requirePrivateAccess {
                 stack = listOf("home")
                 selectedTabName = BottomTab.NOTES.name
                 searchActive = false
             }
+            "recordings" -> requirePrivateAccess { push("recordings") }
             "home" -> {
                 stack = listOf("home")
                 searchActive = false
@@ -399,6 +557,10 @@ private fun DialerRoot(
         }
     }
 
+    CompositionLocalProvider(
+        LocalRequirePrivateAccess provides requirePrivateAccess,
+        LocalPrivateLocked provides isPrivateLocked
+    ) {
     val keypadOverHome = route == "keypad"
     if (route == "home" || keypadOverHome) {
         // The dial pad opens as a floating popup over Home, so the Recents / Contacts
@@ -427,6 +589,21 @@ private fun DialerRoot(
                 )
             }
         ) {
+            val uiStyle = LocalUiStyle.current
+            val haptic = LocalHapticFeedback.current
+            val onTabSelect: (BottomTab) -> Unit = { tab ->
+                val switchTab: () -> Unit = {
+                    if (selectedTab != tab || searchActive) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    selectedTabName = tab.name
+                    searchActive = false
+                    searchQuery = ""
+                    if (tab == BottomTab.RECENTS && vm.hasCallLogPermission) vm.reloadCallLog()
+                    if (tab == BottomTab.CONTACTS && vm.hasContactsPermission) vm.reloadContacts()
+                }
+                if (tab == BottomTab.NOTES) requirePrivateAccess(switchTab) else switchTab()
+            }
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = MaterialTheme.colorScheme.background,
@@ -446,36 +623,32 @@ private fun DialerRoot(
                     )
                 },
                 bottomBar = {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 0.dp
-                    ) {
-                        visibleTabs.forEach { tab ->
-                            val active = selectedTab == tab && !searchActive
-                            NavigationBarItem(
-                                selected = active,
-                                onClick = {
-                                    selectedTabName = tab.name
-                                    searchActive = false
-                                    searchQuery = ""
-                                    if (tab == BottomTab.RECENTS && vm.hasCallLogPermission) vm.reloadCallLog()
-                                    if (tab == BottomTab.CONTACTS && vm.hasContactsPermission) vm.reloadContacts()
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                icon = {
-                                    Icon(
-                                        painterResource(if (active) tab.iconSelected else tab.icon),
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = { Text(tab.label, maxLines = 1) }
-                            )
+                    if (!uiStyle.floatingNav) {
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp
+                        ) {
+                            visibleTabs.forEach { tab ->
+                                val active = selectedTab == tab && !searchActive
+                                NavigationBarItem(
+                                    selected = active,
+                                    onClick = { onTabSelect(tab) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    icon = {
+                                        Icon(
+                                            painterResource(if (active) tab.iconSelected else tab.icon),
+                                            contentDescription = tab.label
+                                        )
+                                    },
+                                    label = { Text(tab.label, maxLines = 1) }
+                                )
+                            }
                         }
                     }
                 }
@@ -490,36 +663,67 @@ private fun DialerRoot(
                             vm = vm,
                             query = searchQuery,
                             onOpenContact = { number -> push("contact:" + Uri.encode(number)) },
-                            onOpenNote = { id -> push("note:$id") },
+                            onOpenNote = { id -> requirePrivateAccess { push("note:$id") } },
                             onCall = { number -> PhoneUtils.call(context, number) }
                         )
                     } else {
-                        when (selectedTab) {
-                            BottomTab.NOTES -> NotesTab(
-                                vm = vm,
-                                onOpenNote = { id -> push("note:$id") },
-                                onNewNote = { push("note:new") }
-                            )
-                            BottomTab.FAVOURITES -> FavouritesTab(
-                                vm = vm,
-                                onOpenContact = { number -> push("contact:" + Uri.encode(number)) }
-                            )
-                            BottomTab.RECENTS -> RecentsTab(
-                                vm = vm,
-                                filter = currentFilter,
-                                onOpenDialpad = { push("keypad") },
-                                onOpenContact = { number -> push("contact:" + Uri.encode(number)) },
-                                onOpenHistory = { number -> push("history:" + Uri.encode(number)) },
-                                onRequestPermissions = requestPermissions,
-                                onRequestDefaultDialer = requestDefaultDialer
-                            )
-                            BottomTab.CONTACTS -> ContactsTab(
-                                vm = vm,
-                                onOpenDialpad = { push("keypad") },
-                                onOpenContact = { number -> push("contact:" + Uri.encode(number)) },
-                                onRequestPermissions = requestPermissions
-                            )
+                        AnimatedContent(
+                            targetState = selectedTab,
+                            transitionSpec = {
+                                val fromIdx = visibleTabs.indexOf(initialState).coerceAtLeast(0)
+                                val toIdx = visibleTabs.indexOf(targetState).coerceAtLeast(0)
+                                val dir = if (toIdx >= fromIdx) 1 else -1
+                                (fadeIn(tween(180)) + slideInHorizontally(tween(200)) { it / 16 * dir }) togetherWith
+                                    (fadeOut(tween(140)) + slideOutHorizontally(tween(160)) { -it / 18 * dir })
+                            },
+                            label = "home_tab_transition"
+                        ) { tab ->
+                            when (tab) {
+                                BottomTab.NOTES -> if (isPrivateLocked) {
+                                    PrivateLockedScreen(
+                                        title = "Notes are locked",
+                                        onUnlock = { requirePrivateAccess {} }
+                                    )
+                                } else {
+                                    NotesTab(
+                                        vm = vm,
+                                        onOpenNote = { id -> push("note:$id") },
+                                        onNewNote = { push("note:new") }
+                                    )
+                                }
+                                BottomTab.FAVOURITES -> FavouritesTab(
+                                    vm = vm,
+                                    onOpenContact = { number -> push("contact:" + Uri.encode(number)) }
+                                )
+                                BottomTab.RECENTS -> RecentsTab(
+                                    vm = vm,
+                                    filter = currentFilter,
+                                    onOpenDialpad = { push("keypad") },
+                                    onOpenContact = { number -> push("contact:" + Uri.encode(number)) },
+                                    onOpenHistory = { number -> push("history:" + Uri.encode(number)) },
+                                    onRequestPermissions = requestPermissions,
+                                    onRequestDefaultDialer = requestDefaultDialer,
+                                    onOpenStats = { push("callstats") },
+                                    onOpenReminders = { push("reminders") }
+                                )
+                                BottomTab.CONTACTS -> ContactsTab(
+                                    vm = vm,
+                                    onOpenDialpad = { push("keypad") },
+                                    onOpenContact = { number -> push("contact:" + Uri.encode(number)) },
+                                    onRequestPermissions = requestPermissions
+                                )
+                            }
                         }
+                    }
+                    if (uiStyle.floatingNav && !searchActive) {
+                        FloatingPillNavBar(
+                            tabs = visibleTabs,
+                            selectedTab = selectedTab,
+                            onSelect = onTabSelect,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
                     }
                 }
             }
@@ -530,7 +734,7 @@ private fun DialerRoot(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.32f))
+                    .background(Color.Black.copy(alpha = 0.56f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -543,7 +747,10 @@ private fun DialerRoot(
                 onOpenSettings = { push("dialpad") },
                 onOpenContacts = {
                     stack = listOf("home")
-                    selectedTabName = BottomTab.CONTACTS.name
+                    val safeTab = visibleTabs.firstOrNull { it == BottomTab.CONTACTS }
+                        ?: visibleTabs.firstOrNull { it != BottomTab.NOTES }
+                        ?: BottomTab.RECENTS
+                    selectedTabName = safeTab.name
                     searchActive = false
                 }
             )
@@ -554,6 +761,7 @@ private fun DialerRoot(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
+                .navigationBarsPadding()
         ) {
             when {
                 route.startsWith("contact:") -> {
@@ -572,7 +780,14 @@ private fun DialerRoot(
                 }
                 route.startsWith("note:") -> {
                     val id = route.removePrefix("note:").toLongOrNull() ?: 0L
-                    NoteEditorScreen(vm = vm, noteId = id, onBack = { pop() })
+                    if (isPrivateLocked) {
+                        PrivateLockedScreen(
+                            title = "Notes are locked",
+                            onUnlock = { requirePrivateAccess {} }
+                        )
+                    } else {
+                        NoteEditorScreen(vm = vm, noteId = id, onBack = { pop() })
+                    }
                 }
                 route == "settings" -> SettingsScreen(
                     vm = vm,
@@ -669,7 +884,24 @@ private fun DialerRoot(
                 route == "appearance" -> AppearanceScreen(vm = vm, onBack = { pop() })
                 route == "backup" -> BackupScreen(vm = vm, onBack = { pop() })
                 route == "deleted" -> RecentlyDeletedScreen(vm = vm, onBack = { pop() })
-                route == "recordings" -> RecordingsScreen(onBack = { pop() })
+                route == "recordings" -> if (isPrivateLocked) {
+                    PrivateLockedScreen(
+                        title = "Recordings are locked",
+                        onUnlock = { requirePrivateAccess {} }
+                    )
+                } else {
+                    RecordingsScreen(onBack = { pop() })
+                }
+                route == "callstats" -> CallStatsScreen(
+                    vm = vm,
+                    onBack = { pop() },
+                    onOpenContact = { n -> push("contact:" + Uri.encode(n)) }
+                )
+                route == "reminders" -> ReturnCallsScreen(
+                    vm = vm,
+                    onBack = { pop() },
+                    onOpenContact = { n -> push("contact:" + Uri.encode(n)) }
+                )
                 route == "privacy" -> PrivacyScreen(onBack = { pop() })
                 route == "about" -> AboutScreen(onBack = { pop() })
                 else -> {
@@ -690,6 +922,126 @@ private fun DialerRoot(
             onDismiss = { showFilterDialog = false }
         )
     }
+    }
+}
+
+@Composable
+private fun PrivateLockedScreen(title: String, onUnlock: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_shield),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(56.dp)
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Verify your screen lock to view private Notes and Call Recordings.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        Spacer(Modifier.height(20.dp))
+        androidx.compose.material3.Button(onClick = onUnlock) {
+            Text("Unlock")
+        }
+    }
+}
+
+@Composable
+private fun FloatingPillNavBar(
+    tabs: List<BottomTab>,
+    selectedTab: BottomTab,
+    onSelect: (BottomTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.background.luminance() < 0.5f
+    val pillShape = RoundedCornerShape(30.dp)
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = if (dark) 12.dp else 10.dp,
+                shape = pillShape,
+                ambientColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.14f),
+                spotColor = scheme.primary.copy(alpha = if (dark) 0.20f else 0.16f)
+            ),
+        shape = pillShape,
+        color = scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.94f else 0.96f),
+        border = BorderStroke(
+            1.dp,
+            if (dark) Color.White.copy(alpha = 0.12f) else scheme.outlineVariant.copy(alpha = 0.85f)
+        ),
+        tonalElevation = 2.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { tab ->
+                val active = selectedTab == tab
+                val bg by animateColorAsState(
+                    targetValue = if (active) scheme.primaryContainer else Color.Transparent,
+                    animationSpec = tween(180),
+                    label = "pill_bg"
+                )
+                val fg by animateColorAsState(
+                    targetValue = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                    animationSpec = tween(180),
+                    label = "pill_fg"
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (active) 1.08f else 1.0f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "pill_scale"
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(bg)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onSelect(tab) }
+                        )
+                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        painterResource(if (active) tab.iconSelected else tab.icon),
+                        contentDescription = tab.label,
+                        tint = fg,
+                        modifier = Modifier
+                            .size(21.dp)
+                            .scale(iconScale)
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = tab.label,
+                        fontSize = 11.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        color = fg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -697,94 +1049,142 @@ private fun DrawerContent(
     onNavigate: (String) -> Unit,
     onShare: () -> Unit
 ) {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val textPrimary = if (dark) Color.White else Color.Black
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.surface.luminance() < 0.5f
+    val textPrimary = if (dark) Color.White else scheme.onSurface
     ModalDrawerSheet(
-        drawerContainerColor = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.width(304.dp)
+        drawerContainerColor = scheme.surface,
+        modifier = Modifier.width(308.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(top = 20.dp)
+                .padding(top = 18.dp, bottom = 12.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp)
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
-                Text(
-                    "OpenDial",
-                    fontSize = 35.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = textPrimary
-                )
-                Text(
-                    "The customizable offline dialer",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = textPrimary
-                )
-                Text(
-                    "Version ${BuildConfigInfo.VERSION_NAME}",
-                    fontSize = 12.sp,
-                    color = com.danish.opendial.ui.theme.TextGrey
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(scheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_call),
+                            contentDescription = null,
+                            tint = scheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            "OpenDial",
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = textPrimary
+                        )
+                        Text(
+                            "v${BuildConfigInfo.VERSION_NAME} · Offline",
+                            fontSize = 12.sp,
+                            color = scheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(scheme.surfaceContainerHigh)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        "No ads · No tracking · 0 Internet",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.primary
+                    )
+                }
             }
+            DrawerSectionHeader("Look & Feel")
+            DrawerItem(R.drawable.palette_fill_w200, "Appearance & theme", textPrimary) { onNavigate("appearance") }
             DrawerItem(R.drawable.ic_phonelink_setup_fill_2, "Customize call screen", textPrimary) { onNavigate("customize") }
-            DrawerItem(R.drawable.palette_fill_w200, "Personalize", textPrimary) { onNavigate("personalize") }
+            DrawerItem(R.drawable.ic_dialpad, "Personalize controls", textPrimary) { onNavigate("personalize") }
+
+            DrawerSectionHeader("Calling & Tools")
+            DrawerItem(R.drawable.phone_callback_fill, "Return calls", textPrimary) { onNavigate("reminders") }
+            DrawerItem(R.drawable.ic_block, "Spam shield & blocked", textPrimary) { onNavigate("blocked") }
+            DrawerItem(R.drawable.ic_history, "Call Analytics", textPrimary) { onNavigate("callstats") }
             DrawerItem(R.drawable.stream_apps_fill, "Call Status", textPrimary) { onNavigate("status") }
             DrawerItem(R.drawable.event_note_fill, "Notes", textPrimary) { onNavigate("notes") }
             DrawerItem(R.drawable.ic_record, "Recordings", textPrimary) { onNavigate("recordings") }
             DrawerItem(R.drawable.ic_settings_phone_fill, "Manage Calls", textPrimary) { onNavigate("manage") }
             DrawerItem(R.drawable.rule_settings_fill, "After Call Options", textPrimary) { onNavigate("aftercall") }
-            DrawerItem(R.drawable.settings_fill, "Settings", textPrimary) { onNavigate("settings") }
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.padding(vertical = 5.dp)
-            )
-            DrawerItem(R.drawable.ic_contact_support_fill, "Contact us", textPrimary) { onNavigate("about") }
-            DrawerItem(R.drawable.ic_ios_share_fill, "Share OpenDial", textPrimary) { onShare() }
-            DrawerItem(R.drawable.ic_favorite_fill, "Give feedback", textPrimary) { onNavigate("about") }
-            DrawerItem(R.drawable.privacy_tip_fill, "Privacy policy", textPrimary) { onNavigate("privacy") }
+            DrawerItem(R.drawable.settings_fill, "All Settings", textPrimary) { onNavigate("settings") }
 
-            // Reference-style filled "Having trouble?" card at the bottom of the list.
+            HorizontalDivider(
+                color = scheme.outlineVariant.copy(alpha = 0.6f),
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
+            )
+            DrawerSectionHeader("Privacy & Support")
+            DrawerItem(R.drawable.ic_ios_share_fill, "Share OpenDial", textPrimary) { onShare() }
+            DrawerItem(R.drawable.privacy_tip_fill, "Privacy policy", textPrimary) { onNavigate("privacy") }
+            DrawerItem(R.drawable.ic_contact_support_fill, "About & feedback", textPrimary) { onNavigate("about") }
+
             val troubleRed = Color(0xFFE04231)
             Surface(
                 onClick = { onNavigate("about") },
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                shape = RoundedCornerShape(16.dp),
+                color = scheme.surfaceContainerHighest,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 15.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 15.dp, end = 22.dp, top = 15.dp, bottom = 15.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         painterResource(R.drawable.ic_report_fill),
                         contentDescription = null,
                         tint = troubleRed,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(22.dp)
                     )
-                    Spacer(Modifier.width(20.dp))
+                    Spacer(Modifier.width(14.dp))
                     Text(
                         "Having trouble or issue?",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = troubleRed
                     )
                 }
             }
             Text(
-                "OpenDial ${BuildConfigInfo.VERSION_NAME} · GPL-3.0\nNo ads · No tracking · No INTERNET permission",
-                fontSize = 12.sp,
-                color = com.danish.opendial.ui.theme.TextGrey,
-                modifier = Modifier.padding(horizontal = 25.dp, vertical = 18.dp)
+                "OpenDial ${BuildConfigInfo.VERSION_NAME} · GPL-3.0",
+                fontSize = 11.sp,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
             )
         }
     }
+}
+
+@Composable
+private fun DrawerSectionHeader(label: String) {
+    Text(
+        text = label.uppercase(),
+        fontSize = 10.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.9.sp,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp)
+    )
 }
 
 @Composable
@@ -792,20 +1192,23 @@ private fun DrawerItem(iconRes: Int, label: String, tint: Color, onClick: () -> 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 1.dp)
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 25.dp, vertical = 15.dp),
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             painterResource(iconRes),
             contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(26.dp)
+            tint = tint.copy(alpha = 0.88f),
+            modifier = Modifier.size(22.dp)
         )
-        Spacer(Modifier.width(20.dp))
+        Spacer(Modifier.width(16.dp))
         Text(
             label,
             fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
             color = tint
         )
     }
